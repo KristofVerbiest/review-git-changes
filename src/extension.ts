@@ -121,6 +121,8 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
   private initialized = false;
   private reviewGeneration = 0;
+  private treeNodes: readonly SerializedTreeNode[] = [];
+  private statusMessage = '';
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
@@ -152,6 +154,10 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
       if (!this.initialized) {
         this.initialized = true;
         await this.initialize();
+      } else {
+        this.postControls();
+        this.postNodes(this.treeNodes);
+        this.postStatus(this.statusMessage);
       }
       return;
     }
@@ -398,10 +404,12 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
   }
 
   private postNodes(nodes: readonly SerializedTreeNode[]): void {
+    this.treeNodes = nodes;
     this.post({ type: 'nodes', nodes });
   }
 
   private postStatus(message: string): void {
+    this.statusMessage = message;
     this.post({ type: 'status', message });
   }
 
