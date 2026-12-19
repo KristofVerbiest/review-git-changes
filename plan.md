@@ -14,7 +14,7 @@
 
 Create the VS Code extension project and establish the basic extension structure.
 
-Evaluation: the extension builds, launches in a VS Code development host, and has a verified way to identify the active local repository.
+Detailed plan: [milestone-1-plan.md](./milestone-1-plan.md).
 
 ### 2. Git comparison engine
 
