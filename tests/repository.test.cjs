@@ -40,3 +40,20 @@ test('selects the nearest repository when repositories are nested', () => {
     nestedRepository,
   );
 });
+
+test('finds a single repository nested in the workspace folder', () => {
+  const workspace = path.resolve('workspace');
+  const repository = path.join(workspace, 'project');
+
+  assert.equal(findRepositoryRoot(workspace, [repository]), repository);
+});
+
+test('does not guess between multiple repositories nested in the workspace folder', () => {
+  const workspace = path.resolve('workspace');
+  const repositories = [
+    path.join(workspace, 'project-a'),
+    path.join(workspace, 'project-b'),
+  ];
+
+  assert.equal(findRepositoryRoot(workspace, repositories), undefined);
+});

@@ -25,14 +25,18 @@ Build a VS Code extension for reviewing local Git changes with the code navigati
 
 The user should be able to select a review mode:
 
-1. **Branch changes** — compare the selected branch with a target/base branch using their merge base.
-2. **Commit changes** — compare a selected commit with its parent.
-3. **Uncommitted changes** — inspect working-tree changes, including staged and unstaged changes where available, inside the extension.
+1. **Local changes** — inspect working-tree changes, including staged and unstaged changes where available, inside the extension.
+2. **Branch changes** — compare the selected local branch with a target/base branch using their merge base.
+3. **Commit changes** — compare a selected commit on the current branch with its parent.
 
 ## Functional requirements
 
 ### Diff and code navigation
 
+- Keep the Source Control review view title as **Change review**.
+- Place a review-mode dropdown under the title, ordered Local changes, Branch changes, then Commit changes.
+- When Branch changes is selected, show dropdowns for the branch being reviewed and its target/base branch. Default the reviewed branch to the current local branch and prefer `develop`, then `main`, as the target when available.
+- When Commit changes is selected, show a dropdown containing all commits reachable from the current local branch.
 - Show the changed files for the selected review mode.
 - Present changed files in a hierarchical directory tree that reflects their paths in the repository, rather than as a flat list.
 - Automatically refresh the active review when VS Code detects changes to its Git repository.
@@ -69,6 +73,8 @@ The extension is based on the current local checkout. Code navigation and langua
 
 - A user can select a branch comparison and see its changed files and diffs against the configured base.
 - A user can select a commit and see the changes introduced by that commit.
+- The Source Control review view is titled **Change review** and presents the three review modes in the specified order.
+- Branch mode defaults to the current local branch and a `develop` or `main` target when available; commit mode lists commits from the current branch.
 - Changed files appear under directory nodes matching their repository paths.
 - A user can inspect uncommitted changes without losing existing VS Code Source Control functionality.
 - Diff content corresponds to the selected comparison, including when reviewing a commit that is not checked out.

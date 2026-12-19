@@ -10,7 +10,15 @@ export function findRepositoryRoot(
     .filter((root) => containsPath(root, resolvedWorkspacePath))
     .sort((left, right) => right.length - left.length);
 
-  return matchingRoots[0];
+  if (matchingRoots.length > 0) {
+    return matchingRoots[0];
+  }
+
+  const nestedRoots = repositoryRoots
+    .map((root) => path.resolve(root))
+    .filter((root) => containsPath(resolvedWorkspacePath, root));
+
+  return nestedRoots.length === 1 ? nestedRoots[0] : undefined;
 }
 
 function containsPath(root: string, candidate: string): boolean {

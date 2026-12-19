@@ -216,14 +216,19 @@ test('lists local branches and recent commits for review selection', async (t) =
   git(repositoryPath, ['switch', '-c', 'feature/selector-test']);
   await writeRepositoryFile(repositoryPath, 'file.txt', 'feature\n');
   const secondCommit = await commitFiles(repositoryPath, 'second commit');
+  git(repositoryPath, ['switch', 'main']);
+  await writeRepositoryFile(repositoryPath, 'file.txt', 'main-only\n');
+  const mainOnlyCommit = await commitFiles(repositoryPath, 'main-only commit');
 
   const engine = new GitComparisonEngine(repositoryPath);
   const branches = await engine.listLocalBranches();
-  const commits = await engine.listRecentCommits(1);
+  const commits = await engine.listCommitsOnBranch('feature/selector-test');
 
   assert.deepEqual(branches, ['feature/selector-test', 'main']);
-  assert.equal(commits.length, 1);
-  assert.equal(commits[0].revision, secondCommit);
+  assert.deepEqual(
+    commits.map((commit) => commit.revision),
+    [secondCommit, firstCommit],
+  );
   assert.equal(commits[0].subject, 'second commit');
-  assert.notEqual(commits[0].revision, firstCommit);
+  assert.equal(commits.some((commit) => commit.revision === mainOnlyCommit), false);
 });

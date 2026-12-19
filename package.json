@@ -12,36 +12,16 @@
     "Other"
   ],
   "activationEvents": [
-    "onCommand:gitChangeReview.showRepository",
-    "onCommand:gitChangeReview.startReview",
     "onView:gitChangeReview.changes"
   ],
   "main": "./out/extension.js",
   "contributes": {
-    "commands": [
-      {
-        "command": "gitChangeReview.showRepository",
-        "title": "Git Change Review: Show Current Repository"
-      },
-      {
-        "command": "gitChangeReview.startReview",
-        "title": "Git Change Review: Start Review"
-      }
-    ],
     "views": {
       "scm": [
         {
           "id": "gitChangeReview.changes",
-          "name": "Git Change Review"
-        }
-      ]
-    },
-    "menus": {
-      "view/title": [
-        {
-          "command": "gitChangeReview.startReview",
-          "when": "view == gitChangeReview.changes",
-          "group": "navigation"
+          "name": "Change review",
+          "type": "webview"
         }
       ]
     },

@@ -80,18 +80,28 @@ export class GitComparisonEngine {
     return output.toString('utf8').split(/\r?\n/).filter((branch) => branch.length > 0);
   }
 
-  async listRecentCommits(limit = 50): Promise<CommitSummary[]> {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
-      throw new RangeError('Commit history limit must be an integer between 1 and 500.');
-    }
-
+  async getCurrentBranch(): Promise<string | undefined> {
     const repositoryRoot = await this.getRepositoryRoot();
+    try {
+      return await this.gitText(repositoryRoot, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+    } catch (error) {
+      if (error instanceof ComparisonError && error.exitCode === 1) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  async listCommitsOnBranch(branch?: string): Promise<CommitSummary[]> {
+    const repositoryRoot = await this.getRepositoryRoot();
+    const revision = branch
+      ? await this.resolveBranch(repositoryRoot, branch)
+      : 'HEAD';
     const output = await this.git(repositoryRoot, [
       'log',
-      '--all',
       '--no-show-signature',
-      `--max-count=${limit}`,
       '--format=%H%x09%s',
+      revision,
     ]);
     return output.toString('utf8').split(/\r?\n/).filter(Boolean).map((line) => {
       const separatorIndex = line.indexOf('\t');
