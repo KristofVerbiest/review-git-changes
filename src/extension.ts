@@ -92,7 +92,6 @@ type SerializedTreeNode =
     readonly label: string;
     readonly path: string;
     readonly checked: boolean;
-    readonly indeterminate: boolean;
     readonly children: readonly SerializedTreeNode[];
   }
   | {
@@ -101,7 +100,6 @@ type SerializedTreeNode =
     readonly label: string;
     readonly path: string;
     readonly checked: boolean;
-    readonly indeterminate: boolean;
     readonly status: string;
     readonly layer?: string;
     readonly addedLines?: number;
@@ -469,7 +467,6 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
         label: node.label,
         path: node.path,
         checked: this.checkedFileKeys.has(getReviewFileKey(node)),
-        indeterminate: false,
         status: node.change.status,
         layer: node.change.layer,
         addedLines: lineChanges?.added,
@@ -820,7 +817,6 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     .review-checkbox input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
     .review-checkbox span { box-sizing: border-box; position: absolute; inset: 0; border: 1px solid var(--vscode-checkbox-border, var(--vscode-contrastBorder, var(--vscode-foreground))); border-radius: 2px; background: var(--vscode-checkbox-background, var(--vscode-input-background)); pointer-events: none; }
     .review-checkbox input:checked + span::after { content: ""; position: absolute; left: 3px; top: 0; width: 4px; height: 7px; border: solid var(--vscode-checkbox-foreground, var(--vscode-foreground)); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-    .review-checkbox input:indeterminate + span::after { content: ""; position: absolute; top: 5px; right: 2px; left: 2px; height: 2px; background: var(--vscode-checkbox-foreground, var(--vscode-foreground)); }
     .review-checkbox input:focus-visible + span { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
     .directory-label { flex: 1; }
     .file-row { box-sizing: border-box; position: relative; display: flex; align-items: center; width: 100%; }
@@ -908,7 +904,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         if (node.kind === 'directory') {
           const directoryRow = document.createElement('div');
           directoryRow.className = 'directory-row';
-          directoryRow.append(createReviewCheckbox(node));
+          directoryRow.append(createReviewCheckbox(node, depth));
           const details = document.createElement('details');
           details.className = 'directory-details';
           details.open = true;
@@ -936,7 +932,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
           row.style.setProperty('--row-indent', ((depth + 1) * 16 + depth * 20) + 'px');
           row.setAttribute('aria-selected', String(node.id === selectedKey));
           if (node.id === selectedKey) row.classList.add('selected');
-          row.append(createReviewCheckbox(node));
+          row.append(createReviewCheckbox(node, depth));
           const button = document.createElement('button');
           button.className = 'file';
           button.type = 'button';
@@ -1012,14 +1008,14 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       parent.append(list);
     }
 
-    function createReviewCheckbox(node) {
+    function createReviewCheckbox(node, depth) {
       const wrapper = document.createElement('label');
       wrapper.className = 'review-checkbox';
+      wrapper.style.transform = 'translateX(' + (-depth * 36) + 'px)';
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.dataset.checkId = node.id;
       checkbox.checked = node.checked;
-      checkbox.indeterminate = node.indeterminate;
       checkbox.title = node.checked ? 'Mark as not reviewed' : 'Mark as reviewed';
       checkbox.setAttribute(
         'aria-label',
@@ -1028,18 +1024,6 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       );
       wrapper.append(checkbox, document.createElement('span'));
       return wrapper;
-    }
-
-    function alignReviewCheckboxes() {
-      const checkboxes = [...tree.querySelectorAll('.review-checkbox')]
-        .filter((checkbox) => checkbox.getClientRects().length > 0);
-      if (checkboxes.length === 0) return;
-
-      const left = checkboxes[0].getBoundingClientRect().left;
-      checkboxes.forEach((checkbox) => {
-        checkbox.style.transform = 'translateX('
-          + (left - checkbox.getBoundingClientRect().left) + 'px)';
-      });
     }
 
     mode.addEventListener('change', () => {
@@ -1079,7 +1063,6 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         if (path !== undefined) vscode.postMessage({ type: 'openDirectory', path });
       }
     });
-    tree.addEventListener('toggle', () => requestAnimationFrame(alignReviewCheckboxes), true);
 
     function sendSelection() {
       vscode.postMessage({
@@ -1102,7 +1085,6 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       } else if (message.type === 'nodes') {
         tree.replaceChildren();
         renderNodes(message.nodes, tree);
-        alignReviewCheckboxes();
       } else if (message.type === 'status') {
         status.textContent = message.message;
       }

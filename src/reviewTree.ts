@@ -20,7 +20,6 @@ export type ReviewTreeNode = DirectoryNode | FileNode;
 
 export interface ReviewCheckState {
   readonly checked: boolean;
-  readonly indeterminate: boolean;
 }
 
 export const allChangesNodeId = 'directory:all-changes';
@@ -125,10 +124,7 @@ export function getDirectoryCheckState(
   children: readonly ReviewCheckState[],
 ): ReviewCheckState {
   const checked = children.length > 0 && children.every((child) => child.checked);
-  return {
-    checked,
-    indeterminate: !checked && children.some((child) => child.checked || child.indeterminate),
-  };
+  return { checked };
 }
 
 function toSortedNodes(directory: MutableDirectory): ReviewTreeNode[] {

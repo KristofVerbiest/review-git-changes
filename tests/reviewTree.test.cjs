@@ -75,9 +75,8 @@ test('checking a folder checks every descendant file', () => {
   assert.deepEqual(
     getDirectoryCheckState(checkedLeaves.map((node) => ({
       checked: checked.has(getReviewFileKey(node)),
-      indeterminate: false,
     }))),
-    { checked: true, indeterminate: false },
+    { checked: true },
   );
   assert.equal(checked.has(getReviewFileKey(tree[1])), false);
 });
@@ -94,13 +93,12 @@ test('checking all changes includes each staged and unstaged file entry', () => 
   assert.deepEqual(
     getDirectoryCheckState(tree[0].children.map((node) => ({
       checked: checked.has(getReviewFileKey(node)),
-      indeterminate: false,
     }))),
-    { checked: true, indeterminate: false },
+    { checked: true },
   );
 });
 
-test('parent check state is partial until every descendant is checked', () => {
+test('parent remains unchecked until every descendant is checked', () => {
   const tree = buildReviewTree([
     change('src/a.ts'),
     change('src/b.ts'),
@@ -109,15 +107,15 @@ test('parent check state is partial until every descendant is checked', () => {
   const checked = setReviewedFiles(tree, first.id, new Set(), true);
 
   assert.deepEqual(getDirectoryCheckState([
-    { checked: checked.has(getReviewFileKey(first)), indeterminate: false },
-    { checked: checked.has(getReviewFileKey(second)), indeterminate: false },
-  ]), { checked: false, indeterminate: true });
+    { checked: checked.has(getReviewFileKey(first)) },
+    { checked: checked.has(getReviewFileKey(second)) },
+  ]), { checked: false });
 
   const allChecked = setReviewedFiles(tree, second.id, checked, true);
   assert.deepEqual(getDirectoryCheckState([
-    { checked: allChecked.has(getReviewFileKey(first)), indeterminate: false },
-    { checked: allChecked.has(getReviewFileKey(second)), indeterminate: false },
-  ]), { checked: true, indeterminate: false });
+    { checked: allChecked.has(getReviewFileKey(first)) },
+    { checked: allChecked.has(getReviewFileKey(second)) },
+  ]), { checked: true });
 
   const unchecked = setReviewedFiles(tree, 'directory:src', allChecked, false);
   assert.equal(unchecked.size, 0);
