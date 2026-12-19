@@ -100,7 +100,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const treeProvider = new ReviewTreeDataProvider();
   const treeView = vscode.window.createTreeView(changesViewId, {
     treeDataProvider: treeProvider,
-    showCollapseAll: true,
+    showCollapseAll: false,
   });
   treeView.message = 'Start a review to list changed files.';
   const contentProvider: vscode.TextDocumentContentProvider = {
