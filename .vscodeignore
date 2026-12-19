@@ -1,0 +1,10 @@
+.github/**
+.vscode/**
+.git/**
+.gitignore
+src/**
+tests/**
+tsconfig.json
+package-lock.json
+requirements.md
+**/*.map
