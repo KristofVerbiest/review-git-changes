@@ -10,3 +10,5 @@ Local-first VS Code extension for reviewing Git changes.
 4. Run `npm test` to compile the extension and run its focused repository-detection tests.
 
 The current command reports the Git repository associated with the active editor's workspace folder. If there is no active editor in a multi-root workspace, it prompts for a folder. Repository discovery uses VS Code's built-in Git extension.
+
+The comparison engine uses local Git commands to read branch, commit, and uncommitted changes. It compares branches from their merge base, commits to their first parent, and reports staged and unstaged changes separately. The engine is not yet connected to a review interface.

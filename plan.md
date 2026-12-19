@@ -20,6 +20,8 @@ Detailed plan: [milestone-1-plan.md](./milestone-1-plan.md).
 
 Use local Git tooling to provide branch, commit, and uncommitted change data.
 
+Detailed plan: [milestone-2-plan.md](./milestone-2-plan.md).
+
 Evaluation: each review mode produces the correct changed-file set and revision content, including the merge-base rule and clear handling when no merge base exists.
 
 ### 3. Review interface

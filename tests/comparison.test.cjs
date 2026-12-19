@@ -1,0 +1,210 @@
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const { mkdtemp, mkdir, readFile, rename, rm, writeFile } = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { ComparisonError, GitComparisonEngine } = require('../out/comparison.js');
+
+async function createRepository(t) {
+  const repositoryPath = await mkdtemp(path.join(os.tmpdir(), 'git-change-review-'));
+  t.after(() => rm(repositoryPath, { recursive: true, force: true }));
+
+  git(repositoryPath, ['init', '--initial-branch=main']);
+  git(repositoryPath, ['config', 'user.name', 'Git Change Review Tests']);
+  git(repositoryPath, ['config', 'user.email', 'tests@example.invalid']);
+  git(repositoryPath, ['config', 'core.autocrlf', 'false']);
+  return repositoryPath;
+}
+
+function git(repositoryPath, args) {
+  return execFileSync('git', args, {
+    cwd: repositoryPath,
+    encoding: 'utf8',
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+async function commitFiles(repositoryPath, message) {
+  git(repositoryPath, ['add', '--all']);
+  git(repositoryPath, ['commit', '-m', message]);
+  return git(repositoryPath, ['rev-parse', 'HEAD']);
+}
+
+async function writeRepositoryFile(repositoryPath, filePath, contents) {
+  const absolutePath = path.join(repositoryPath, filePath);
+  await mkdir(path.dirname(absolutePath), { recursive: true });
+  await writeFile(absolutePath, contents);
+}
+
+function findChange(comparison, filePath, layer) {
+  return comparison.files.find(
+    (file) => file.path === filePath && (layer === undefined || file.layer === layer),
+  );
+}
+
+test('compares a branch from its merge base and reads both revisions', async (t) => {
+  const repositoryPath = await createRepository(t);
+  await writeRepositoryFile(repositoryPath, 'shared.txt', 'base\n');
+  await writeRepositoryFile(repositoryPath, 'delete-me.txt', 'delete\n');
+  await writeRepositoryFile(repositoryPath, 'rename-old.txt', 'rename content\n');
+  const mergeBase = await commitFiles(repositoryPath, 'base');
+
+  git(repositoryPath, ['switch', '-c', 'feature']);
+  await writeRepositoryFile(repositoryPath, 'shared.txt', 'feature\n');
+  await writeRepositoryFile(repositoryPath, 'added.txt', 'added\n');
+  await rm(path.join(repositoryPath, 'delete-me.txt'));
+  await rename(
+    path.join(repositoryPath, 'rename-old.txt'),
+    path.join(repositoryPath, 'rename-new.txt'),
+  );
+  const featureRevision = await commitFiles(repositoryPath, 'feature changes');
+
+  git(repositoryPath, ['switch', 'main']);
+  await writeRepositoryFile(repositoryPath, 'base-only.txt', 'base branch change\n');
+  await commitFiles(repositoryPath, 'base branch changes');
+
+  const comparison = await new GitComparisonEngine(repositoryPath)
+    .compareBranches('feature', 'main');
+
+  assert.equal(comparison.mode, 'branch');
+  assert.equal(comparison.baseRevision, mergeBase);
+  assert.equal(comparison.targetRevision, featureRevision);
+  assert.equal(findChange(comparison, 'shared.txt').previousContent.toString(), 'base\n');
+  assert.equal(findChange(comparison, 'shared.txt').currentContent.toString(), 'feature\n');
+  assert.equal(findChange(comparison, 'added.txt').previousContent, undefined);
+  assert.equal(findChange(comparison, 'added.txt').currentContent.toString(), 'added\n');
+  assert.equal(findChange(comparison, 'delete-me.txt').currentContent, undefined);
+  assert.equal(findChange(comparison, 'rename-new.txt').previousPath, 'rename-old.txt');
+  assert.equal(findChange(comparison, 'base-only.txt'), undefined);
+});
+
+test('reports branches with no merge base', async (t) => {
+  const repositoryPath = await createRepository(t);
+  await writeRepositoryFile(repositoryPath, 'main.txt', 'main\n');
+  await commitFiles(repositoryPath, 'main root');
+
+  git(repositoryPath, ['switch', '--orphan', 'unrelated']);
+  await rm(path.join(repositoryPath, 'main.txt'), { force: true });
+  await writeRepositoryFile(repositoryPath, 'unrelated.txt', 'unrelated\n');
+  await commitFiles(repositoryPath, 'unrelated root');
+
+  await assert.rejects(
+    () => new GitComparisonEngine(repositoryPath).compareBranches('unrelated', 'main'),
+    (error) => error instanceof ComparisonError && error.code === 'no-merge-base',
+  );
+});
+
+test('compares a commit to its parent even when it is not checked out', async (t) => {
+  const repositoryPath = await createRepository(t);
+  await writeRepositoryFile(repositoryPath, 'file.txt', 'parent\n');
+  const parent = await commitFiles(repositoryPath, 'parent');
+
+  git(repositoryPath, ['switch', '-c', 'feature']);
+  await writeRepositoryFile(repositoryPath, 'file.txt', 'commit content\n');
+  const selectedCommit = await commitFiles(repositoryPath, 'selected commit');
+  git(repositoryPath, ['switch', 'main']);
+
+  const comparison = await new GitComparisonEngine(repositoryPath)
+    .compareCommit(selectedCommit);
+
+  assert.equal(comparison.mode, 'commit');
+  assert.equal(comparison.baseRevision, parent);
+  assert.equal(comparison.targetRevision, selectedCommit);
+  assert.equal(findChange(comparison, 'file.txt').previousContent.toString(), 'parent\n');
+  assert.equal(findChange(comparison, 'file.txt').currentContent.toString(), 'commit content\n');
+});
+
+test('reports a root commit without a parent', async (t) => {
+  const repositoryPath = await createRepository(t);
+  await writeRepositoryFile(repositoryPath, 'root.txt', 'root\n');
+  const rootCommit = await commitFiles(repositoryPath, 'root');
+
+  await assert.rejects(
+    () => new GitComparisonEngine(repositoryPath).compareCommit(rootCommit),
+    (error) => error instanceof ComparisonError && error.code === 'commit-without-parent',
+  );
+});
+
+test('returns staged, unstaged, and untracked content without altering the index', async (t) => {
+  const repositoryPath = await createRepository(t);
+  await writeRepositoryFile(repositoryPath, 'tracked.txt', 'committed\n');
+  const base = await commitFiles(repositoryPath, 'base');
+  await writeRepositoryFile(repositoryPath, 'tracked.txt', 'staged\n');
+  git(repositoryPath, ['add', '--', 'tracked.txt']);
+  await writeRepositoryFile(repositoryPath, 'tracked.txt', 'working tree\n');
+  await writeRepositoryFile(repositoryPath, 'new file.txt', 'untracked\n');
+
+  const indexBefore = await readFile(path.join(repositoryPath, '.git', 'index'));
+  const comparison = await new GitComparisonEngine(repositoryPath).getUncommittedChanges();
+  const indexAfter = await readFile(path.join(repositoryPath, '.git', 'index'));
+
+  assert.equal(comparison.mode, 'uncommitted');
+  assert.equal(comparison.baseRevision, base);
+  assert.equal(findChange(comparison, 'tracked.txt', 'staged').previousContent.toString(), 'committed\n');
+  assert.equal(findChange(comparison, 'tracked.txt', 'staged').currentContent.toString(), 'staged\n');
+  assert.equal(findChange(comparison, 'tracked.txt', 'unstaged').previousContent.toString(), 'staged\n');
+  assert.equal(findChange(comparison, 'tracked.txt', 'unstaged').currentContent.toString(), 'working tree\n');
+  assert.equal(findChange(comparison, 'new file.txt', 'untracked').previousContent, undefined);
+  assert.equal(findChange(comparison, 'new file.txt', 'untracked').currentContent.toString(), 'untracked\n');
+  assert.equal(
+    createHash('sha256').update(indexAfter).digest('hex'),
+    createHash('sha256').update(indexBefore).digest('hex'),
+  );
+});
+
+test('returns staged additions and deletions accurately', async (t) => {
+  const repositoryPath = await createRepository(t);
+  await writeRepositoryFile(repositoryPath, 'remove.txt', 'remove\n');
+  await commitFiles(repositoryPath, 'base');
+
+  await rm(path.join(repositoryPath, 'remove.txt'));
+  await writeRepositoryFile(repositoryPath, 'add.txt', 'add\n');
+  git(repositoryPath, ['add', '--all']);
+
+  const comparison = await new GitComparisonEngine(repositoryPath).getUncommittedChanges();
+
+  assert.equal(findChange(comparison, 'add.txt', 'staged').status, 'added');
+  assert.equal(findChange(comparison, 'add.txt', 'staged').previousContent, undefined);
+  assert.equal(findChange(comparison, 'add.txt', 'staged').currentContent.toString(), 'add\n');
+  assert.equal(findChange(comparison, 'remove.txt', 'staged').status, 'deleted');
+  assert.equal(findChange(comparison, 'remove.txt', 'staged').previousContent.toString(), 'remove\n');
+  assert.equal(findChange(comparison, 'remove.txt', 'staged').currentContent, undefined);
+});
+
+test('supports staged changes in a repository with no commits', async (t) => {
+  const repositoryPath = await createRepository(t);
+  await writeRepositoryFile(repositoryPath, 'first.txt', 'first commit content\n');
+  git(repositoryPath, ['add', '--', 'first.txt']);
+
+  const comparison = await new GitComparisonEngine(repositoryPath).getUncommittedChanges();
+
+  assert.equal(comparison.baseRevision, undefined);
+  assert.equal(findChange(comparison, 'first.txt', 'staged').status, 'added');
+  assert.equal(findChange(comparison, 'first.txt', 'staged').currentContent.toString(), 'first commit content\n');
+});
+
+test('reports invalid branch, commit, and repository inputs', async (t) => {
+  const repositoryPath = await createRepository(t);
+  await writeRepositoryFile(repositoryPath, 'file.txt', 'base\n');
+  await commitFiles(repositoryPath, 'base');
+  const engine = new GitComparisonEngine(repositoryPath);
+
+  await assert.rejects(
+    () => engine.compareBranches('missing', 'main'),
+    (error) => error instanceof ComparisonError && error.code === 'invalid-branch',
+  );
+  await assert.rejects(
+    () => engine.compareCommit('not-a-commit'),
+    (error) => error instanceof ComparisonError && error.code === 'invalid-commit',
+  );
+
+  const nonRepository = await mkdtemp(path.join(os.tmpdir(), 'not-a-git-repository-'));
+  t.after(() => rm(nonRepository, { recursive: true, force: true }));
+  await assert.rejects(
+    () => new GitComparisonEngine(nonRepository).compareCommit('HEAD'),
+    (error) => error instanceof ComparisonError && error.code === 'git-command',
+  );
+});
