@@ -5,6 +5,10 @@
   "license": "MIT",
   "publisher": "local",
   "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KristofVerbiest/review-git-changes.git"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
