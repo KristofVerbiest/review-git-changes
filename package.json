@@ -1,0 +1,36 @@
+{
+  "name": "git-change-review",
+  "displayName": "Git Change Review",
+  "description": "Review local Git changes with VS Code navigation.",
+  "publisher": "local",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:gitChangeReview.showRepository"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "gitChangeReview.showRepository",
+        "title": "Git Change Review: Show Current Repository"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "test": "npm run compile && node --test tests/*.test.cjs",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/vscode": "^1.150.0",
+    "typescript": "^7.1.2"
+  }
+}
