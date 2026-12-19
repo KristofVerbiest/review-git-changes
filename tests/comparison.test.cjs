@@ -208,3 +208,22 @@ test('reports invalid branch, commit, and repository inputs', async (t) => {
     (error) => error instanceof ComparisonError && error.code === 'git-command',
   );
 });
+
+test('lists local branches and recent commits for review selection', async (t) => {
+  const repositoryPath = await createRepository(t);
+  await writeRepositoryFile(repositoryPath, 'file.txt', 'base\n');
+  const firstCommit = await commitFiles(repositoryPath, 'initial commit');
+  git(repositoryPath, ['switch', '-c', 'feature/selector-test']);
+  await writeRepositoryFile(repositoryPath, 'file.txt', 'feature\n');
+  const secondCommit = await commitFiles(repositoryPath, 'second commit');
+
+  const engine = new GitComparisonEngine(repositoryPath);
+  const branches = await engine.listLocalBranches();
+  const commits = await engine.listRecentCommits(1);
+
+  assert.deepEqual(branches, ['feature/selector-test', 'main']);
+  assert.equal(commits.length, 1);
+  assert.equal(commits[0].revision, secondCommit);
+  assert.equal(commits[0].subject, 'second commit');
+  assert.notEqual(commits[0].revision, firstCommit);
+});

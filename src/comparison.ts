@@ -34,6 +34,11 @@ export interface GitComparison {
   readonly files: readonly FileChange[];
 }
 
+export interface CommitSummary {
+  readonly revision: string;
+  readonly subject: string;
+}
+
 export type ComparisonErrorCode =
   | 'git-command'
   | 'invalid-branch'
@@ -64,6 +69,38 @@ interface GitChange {
 
 export class GitComparisonEngine {
   constructor(private readonly repositoryPath: string) {}
+
+  async listLocalBranches(): Promise<string[]> {
+    const repositoryRoot = await this.getRepositoryRoot();
+    const output = await this.git(repositoryRoot, [
+      'for-each-ref',
+      '--format=%(refname:short)',
+      'refs/heads/',
+    ]);
+    return output.toString('utf8').split(/\r?\n/).filter((branch) => branch.length > 0);
+  }
+
+  async listRecentCommits(limit = 50): Promise<CommitSummary[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+      throw new RangeError('Commit history limit must be an integer between 1 and 500.');
+    }
+
+    const repositoryRoot = await this.getRepositoryRoot();
+    const output = await this.git(repositoryRoot, [
+      'log',
+      '--all',
+      '--no-show-signature',
+      `--max-count=${limit}`,
+      '--format=%H%x09%s',
+    ]);
+    return output.toString('utf8').split(/\r?\n/).filter(Boolean).map((line) => {
+      const separatorIndex = line.indexOf('\t');
+      return {
+        revision: line.slice(0, separatorIndex),
+        subject: separatorIndex < 0 ? '' : line.slice(separatorIndex + 1),
+      };
+    });
+  }
 
   async compareBranches(targetBranch: string, baseBranch: string): Promise<GitComparison> {
     const repositoryRoot = await this.getRepositoryRoot();

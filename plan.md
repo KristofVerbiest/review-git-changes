@@ -28,6 +28,8 @@ Evaluation: each review mode produces the correct changed-file set and revision 
 
 Add the review UI and editor diff navigation for the local changed files.
 
+Detailed plan: [milestone-3-plan.md](./milestone-3-plan.md).
+
 Evaluation: reviewers can select a comparison, browse changed files, open accurate diffs, and navigate using the current checkout's normal VS Code features.
 
 ### 4. Viewed-file state

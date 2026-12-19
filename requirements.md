@@ -34,6 +34,7 @@ The user should be able to select a review mode:
 ### Diff and code navigation
 
 - Show the changed files for the selected review mode.
+- Present changed files in a hierarchical directory tree that reflects their paths in the repository, rather than as a flat list.
 - Open file changes in an editor diff view.
 - Allow the reviewer to navigate to related files and symbols using VS Code's normal editor features where possible.
 - Keep the displayed diff aligned with the selected branch or commit, rather than silently showing different file contents from the current checkout.
@@ -67,6 +68,7 @@ The extension is based on the current local checkout. Code navigation and langua
 
 - A user can select a branch comparison and see its changed files and diffs against the configured base.
 - A user can select a commit and see the changes introduced by that commit.
+- Changed files appear under directory nodes matching their repository paths.
 - A user can inspect uncommitted changes without losing existing VS Code Source Control functionality.
 - Diff content corresponds to the selected comparison, including when reviewing a commit that is not checked out.
 - Users can mark a file as viewed or not viewed in every review mode.
