@@ -811,16 +811,16 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     details > summary.selected::after, .file-row.selected::after { content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: calc(-1 * var(--row-indent)); border-radius: 2px; background: var(--vscode-list-hoverBackground); box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); pointer-events: none; }
     details > summary::before { content: ""; flex: 0 0 6px; height: 6px; margin: 0 8px 0 4px; border-right: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); border-bottom: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); transform: rotate(-45deg); }
     details[open] > summary::before { transform: rotate(45deg); }
-    .directory-row { display: flex; align-items: flex-start; width: 100%; }
+    .directory-row { position: relative; display: flex; align-items: flex-start; width: 100%; }
     .directory-details { flex: 1; min-width: 0; }
-    .review-checkbox { position: relative; flex: 0 0 14px; width: 14px; height: 14px; margin: 3px 6px 0 0; cursor: pointer; }
+    .review-checkbox { position: absolute; z-index: 1; left: 0; width: 14px; height: 14px; margin: 3px 0 0; cursor: pointer; }
     .review-checkbox input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
     .review-checkbox span { box-sizing: border-box; position: absolute; inset: 0; border: 1px solid var(--vscode-checkbox-border, var(--vscode-contrastBorder, var(--vscode-foreground))); border-radius: 2px; background: var(--vscode-checkbox-background, var(--vscode-input-background)); pointer-events: none; }
     .review-checkbox input:checked + span::after { content: ""; position: absolute; left: 3px; top: 0; width: 4px; height: 7px; border: solid var(--vscode-checkbox-foreground, var(--vscode-foreground)); border-width: 0 2px 2px 0; transform: rotate(45deg); }
     .review-checkbox input:focus-visible + span { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
     .directory-label { flex: 1; }
     .file-row { box-sizing: border-box; position: relative; display: flex; align-items: center; width: 100%; }
-    .file { box-sizing: border-box; display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0; cursor: pointer; font: inherit; }
+    .file { box-sizing: border-box; display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0 3px 12px; cursor: pointer; font: inherit; }
     .file:hover { background: var(--vscode-list-hoverBackground); }
     .open-file { display: none; flex: 0 0 24px; align-items: center; justify-content: center; height: 22px; padding: 2px; color: var(--vscode-icon-foreground, var(--vscode-foreground)); background: transparent; border: 0; border-radius: 3px; cursor: pointer; }
     .file-row:hover .open-file, .file-row.selected .open-file, .file-row:focus-within .open-file { display: inline-flex; }
@@ -910,7 +910,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
           details.open = true;
           const summary = document.createElement('summary');
           summary.dataset.treeKey = node.id;
-          summary.style.setProperty('--row-indent', ((depth + 1) * 36) + 'px');
+          summary.style.setProperty('--row-indent', (depth * 16) + 'px');
           summary.setAttribute('aria-selected', String(node.id === selectedKey));
           if (node.id === selectedKey) summary.classList.add('selected');
           const label = document.createElement('span');
@@ -929,7 +929,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
           row.dataset.id = node.id;
           row.dataset.treeKey = node.id;
           row.dataset.unsupported = String(node.unsupported);
-          row.style.setProperty('--row-indent', ((depth + 1) * 16 + depth * 20) + 'px');
+          row.style.setProperty('--row-indent', (depth * 16) + 'px');
           row.setAttribute('aria-selected', String(node.id === selectedKey));
           if (node.id === selectedKey) row.classList.add('selected');
           row.append(createReviewCheckbox(node, depth));
@@ -1011,7 +1011,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     function createReviewCheckbox(node, depth) {
       const wrapper = document.createElement('label');
       wrapper.className = 'review-checkbox';
-      wrapper.style.transform = 'translateX(' + (-depth * 36) + 'px)';
+      wrapper.style.transform = 'translateX(' + (-depth * 16) + 'px)';
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.dataset.checkId = node.id;
