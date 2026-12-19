@@ -4,22 +4,11 @@ export class DiffContentStore {
   private readonly contentByUri = new Map<string, string>();
 
   register(uri: string, filePath: string, content: Buffer | undefined): void {
-    const bytes = content ?? Buffer.alloc(0);
-    if (bytes.includes(0)) {
+    const text = decodeDiffContent(content);
+    if (text === undefined) {
       throw new UnsupportedDiffContentError(filePath);
     }
-
-    try {
-      this.contentByUri.set(
-        uri,
-        new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes),
-      );
-    } catch (error) {
-      if (error instanceof UnsupportedDiffContentError) {
-        throw error;
-      }
-      throw new UnsupportedDiffContentError(filePath, { cause: error });
-    }
+    this.contentByUri.set(uri, text);
   }
 
   get(uri: string): string {
@@ -32,6 +21,26 @@ export class DiffContentStore {
 
   release(uri: string): void {
     this.contentByUri.delete(uri);
+  }
+}
+
+export function isDiffContentSupported(content: Buffer | undefined): boolean {
+  return decodeDiffContent(content) !== undefined;
+}
+
+function decodeDiffContent(content: Buffer | undefined): string | undefined {
+  const bytes = content ?? Buffer.alloc(0);
+  if (bytes.includes(0)) {
+    return undefined;
+  }
+
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      return undefined;
+    }
+    throw error;
   }
 }
 

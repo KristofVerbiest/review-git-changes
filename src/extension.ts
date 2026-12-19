@@ -5,7 +5,11 @@ import {
   type CommitSummary,
   type GitComparison,
 } from './comparison';
-import { DiffContentStore, UnsupportedDiffContentError } from './diffContent';
+import {
+  DiffContentStore,
+  isDiffContentSupported,
+  UnsupportedDiffContentError,
+} from './diffContent';
 import { getLineChangeCounts } from './lineChanges';
 import { findRepositoryRoot } from './repository';
 import {
@@ -91,6 +95,7 @@ type SerializedTreeNode =
     readonly layer?: string;
     readonly addedLines?: number;
     readonly removedLines?: number;
+    readonly unsupported: boolean;
   };
 
 interface ReviewRequest {
@@ -362,6 +367,8 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
         node.change.previousContent,
         node.change.currentContent,
       );
+      const unsupported = !isDiffContentSupported(node.change.previousContent)
+        || !isDiffContentSupported(node.change.currentContent);
       return {
         kind: 'file',
         id: node.id,
@@ -371,6 +378,7 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
         layer: node.change.layer,
         addedLines: lineChanges?.added,
         removedLines: lineChanges?.removed,
+        unsupported,
       };
     });
   }
@@ -403,6 +411,12 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
   private async openDiff(node: FileNode): Promise<void> {
     if (!this.activeReview) {
       throw new Error('Select a review to open a change diff.');
+    }
+    if (
+      !isDiffContentSupported(node.change.previousContent)
+      || !isDiffContentSupported(node.change.currentContent)
+    ) {
+      return;
     }
 
     const sequence = ++diffSequence;
@@ -438,10 +452,11 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 
     const entries: [vscode.Uri, vscode.Uri | undefined, vscode.Uri | undefined][] = [];
     const registeredUris: string[] = [];
-    let unsupportedCount = 0;
     for (const node of nodes) {
-      if (path.extname(node.path).toLowerCase() === '.bin') {
-        unsupportedCount++;
+      if (
+        !isDiffContentSupported(node.change.previousContent)
+        || !isDiffContentSupported(node.change.currentContent)
+      ) {
         continue;
       }
 
@@ -464,7 +479,6 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
           }
         }
         if (error instanceof UnsupportedDiffContentError) {
-          unsupportedCount++;
           continue;
         }
         for (const uri of registeredUris) {
@@ -475,9 +489,6 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     }
 
     if (entries.length === 0) {
-      void vscode.window.showWarningMessage(
-        `No supported text files in "${directoryLabel}" could be opened. ${unsupportedCount} binary or non-UTF-8 file(s) were skipped.`,
-      );
       return;
     }
 
@@ -494,11 +505,6 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
       throw error;
     }
 
-    if (unsupportedCount > 0) {
-      void vscode.window.showWarningMessage(
-        `Opened ${entries.length} text diffs from "${directoryLabel}"; ${unsupportedCount} binary or non-UTF-8 file(s) were skipped.`,
-      );
-    }
   }
 
   private post(message: ViewControls | ViewNodes | ViewStatus): void {
@@ -709,6 +715,7 @@ function getWebviewHtml(): string {
     .file { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0; cursor: pointer; font: inherit; }
     .file:hover { background: var(--vscode-list-hoverBackground); }
     .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .unsupported-warning { flex: 0 0 auto; color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground)); cursor: help; }
     .detail { display: flex; align-items: center; gap: 8px; margin-left: auto; padding-left: 4px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
     .status { min-width: 12px; margin-right: 8px; text-align: right; font-weight: 600; }
     .status[data-status="added"], .status[data-layer="untracked"] { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
@@ -791,6 +798,17 @@ function getWebviewHtml(): string {
           const name = document.createElement('span');
           name.className = 'file-name';
           name.textContent = node.label;
+          button.dataset.unsupported = String(node.unsupported);
+          if (node.unsupported) {
+            const warning = document.createElement('span');
+            warning.className = 'unsupported-warning';
+            warning.textContent = '⚠';
+            warning.title = 'Binary or non-UTF-8 file "' + node.path + '"; text diff is unavailable';
+            warning.setAttribute('aria-label', warning.title);
+            button.append(name, warning);
+          } else {
+            button.append(name);
+          }
           const detail = document.createElement('span');
           detail.className = 'detail';
           if (node.layer) {
@@ -827,7 +845,6 @@ function getWebviewHtml(): string {
             counts.append(removed);
           }
           detail.append(counts, status);
-          button.append(name);
           button.append(detail);
           item.append(button);
         }
@@ -845,7 +862,9 @@ function getWebviewHtml(): string {
     commit.addEventListener('change', sendSelection);
     tree.addEventListener('click', (event) => {
       const button = event.target.closest('button[data-id]');
-      if (button) vscode.postMessage({ type: 'open', id: button.dataset.id });
+      if (button && button.dataset.unsupported !== 'true') {
+        vscode.postMessage({ type: 'open', id: button.dataset.id });
+      }
       const label = event.target.closest('.directory-label');
       if (label) {
         event.preventDefault();

@@ -1,6 +1,10 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { DiffContentStore, UnsupportedDiffContentError } = require('../out/diffContent.js');
+const {
+  DiffContentStore,
+  isDiffContentSupported,
+  UnsupportedDiffContentError,
+} = require('../out/diffContent.js');
 
 test('serves registered text and empty sides and releases closed documents', () => {
   const store = new DiffContentStore();
@@ -28,4 +32,11 @@ test('rejects binary and non-UTF-8 data instead of corrupting the text diff', ()
     () => store.register('review://invalid', 'legacy.txt', Buffer.from([0xff, 0xfe])),
     (error) => error instanceof UnsupportedDiffContentError,
   );
+});
+
+test('identifies whether content can be shown as a text diff', () => {
+  assert.equal(isDiffContentSupported(undefined), true);
+  assert.equal(isDiffContentSupported(Buffer.from('text\n')), true);
+  assert.equal(isDiffContentSupported(Buffer.from([0, 1, 2])), false);
+  assert.equal(isDiffContentSupported(Buffer.from([0xff, 0xfe])), false);
 });
