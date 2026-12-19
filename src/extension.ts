@@ -71,7 +71,8 @@ type WebviewMessage =
     readonly baseBranch?: string;
     readonly commit?: string;
   }
-  | { readonly type: 'open'; readonly id: string };
+  | { readonly type: 'open'; readonly id: string }
+  | { readonly type: 'openDirectory'; readonly path: string };
 
 type SerializedTreeNode =
   | {
@@ -192,6 +193,17 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
         throw new Error('That changed file is no longer in the active review.');
       }
       await this.openDiff(node);
+      return;
+    }
+
+    if (message.type === 'openDirectory') {
+      if (!this.engine || !this.repository) {
+        throw new Error('The review is not ready yet.');
+      }
+      const nodes = [...this.fileNodes.values()].filter(
+        (node) => message.path === '' || node.path.startsWith(`${message.path}/`),
+      );
+      await this.openDirectoryDiff(nodes, message.path);
     }
   }
 
@@ -323,7 +335,13 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
       title: getComparisonTitle(comparison),
     };
     const tree = buildReviewTree(comparison.files);
-    this.postNodes(this.serializeNodes(tree));
+    this.postNodes([{
+      kind: 'directory',
+      id: 'directory:all-changes',
+      label: 'All changes',
+      path: '',
+      children: this.serializeNodes(tree),
+    }]);
     this.postStatus(comparison.files.length === 0 ? 'No changes in this comparison.' : '');
   }
 
@@ -405,6 +423,81 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
       diffContentStore.release(before.toString());
       diffContentStore.release(after.toString());
       throw error;
+    }
+  }
+
+  private async openDirectoryDiff(nodes: readonly FileNode[], directoryPath: string): Promise<void> {
+    if (!this.activeReview || !this.repository) {
+      throw new Error('Select a review before opening directory changes.');
+    }
+    const directoryLabel = directoryPath || 'All changes';
+    if (nodes.length === 0) {
+      this.postStatus(`No changed files in "${directoryLabel}".`);
+      return;
+    }
+
+    const entries: [vscode.Uri, vscode.Uri | undefined, vscode.Uri | undefined][] = [];
+    const registeredUris: string[] = [];
+    let unsupportedCount = 0;
+    for (const node of nodes) {
+      if (path.extname(node.path).toLowerCase() === '.bin') {
+        unsupportedCount++;
+        continue;
+      }
+
+      const sequence = ++diffSequence;
+      const before = createDiffUri(sequence, 'before', node.path);
+      const after = createDiffUri(sequence, 'after', node.path);
+      try {
+        diffContentStore.register(before.toString(), node.path, node.change.previousContent);
+        registeredUris.push(before.toString());
+        diffContentStore.register(after.toString(), node.path, node.change.currentContent);
+        registeredUris.push(after.toString());
+        entries.push([after, before, after]);
+      } catch (error) {
+        diffContentStore.release(before.toString());
+        diffContentStore.release(after.toString());
+        for (const uri of [before.toString(), after.toString()]) {
+          const index = registeredUris.indexOf(uri);
+          if (index >= 0) {
+            registeredUris.splice(index, 1);
+          }
+        }
+        if (error instanceof UnsupportedDiffContentError) {
+          unsupportedCount++;
+          continue;
+        }
+        for (const uri of registeredUris) {
+          diffContentStore.release(uri);
+        }
+        throw error;
+      }
+    }
+
+    if (entries.length === 0) {
+      void vscode.window.showWarningMessage(
+        `No supported text files in "${directoryLabel}" could be opened. ${unsupportedCount} binary or non-UTF-8 file(s) were skipped.`,
+      );
+      return;
+    }
+
+    try {
+      await vscode.commands.executeCommand(
+        'vscode.changes',
+        `${directoryLabel} — ${this.activeReview.title}`,
+        entries,
+      );
+    } catch (error) {
+      for (const uri of registeredUris) {
+        diffContentStore.release(uri);
+      }
+      throw error;
+    }
+
+    if (unsupportedCount > 0) {
+      void vscode.window.showWarningMessage(
+        `Opened ${entries.length} text diffs from "${directoryLabel}"; ${unsupportedCount} binary or non-UTF-8 file(s) were skipped.`,
+      );
     }
   }
 
@@ -579,7 +672,11 @@ function getComparisonTitle(comparison: GitComparison): string {
   }
 }
 
-function createDiffUri(sequence: number, side: 'before' | 'after', filePath: string): vscode.Uri {
+function createDiffUri(
+  sequence: number,
+  side: 'before' | 'after',
+  filePath: string,
+): vscode.Uri {
   return vscode.Uri.from({
     scheme: diffScheme,
     path: `/${sequence}/${side}/${filePath}`,
@@ -608,6 +705,7 @@ function getWebviewHtml(): string {
     details > summary::-webkit-details-marker { display: none; }
     details > summary::before { content: ""; flex: 0 0 6px; height: 6px; margin: 0 8px 0 4px; border-right: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); border-bottom: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); transform: rotate(-45deg); }
     details[open] > summary::before { transform: rotate(45deg); }
+    .directory-label { flex: 1; }
     .file { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0; cursor: pointer; font: inherit; }
     .file:hover { background: var(--vscode-list-hoverBackground); }
     .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -675,7 +773,12 @@ function getWebviewHtml(): string {
           const details = document.createElement('details');
           details.open = true;
           const summary = document.createElement('summary');
-          summary.textContent = node.label;
+          const label = document.createElement('span');
+          label.className = 'directory-label';
+          label.textContent = node.label;
+          label.dataset.path = node.path;
+          label.title = 'Open all changed files in this folder';
+          summary.append(label);
           details.append(summary);
           renderNodes(node.children, details);
           item.append(details);
@@ -743,6 +846,12 @@ function getWebviewHtml(): string {
     tree.addEventListener('click', (event) => {
       const button = event.target.closest('button[data-id]');
       if (button) vscode.postMessage({ type: 'open', id: button.dataset.id });
+      const label = event.target.closest('.directory-label');
+      if (label) {
+        event.preventDefault();
+        const path = label.dataset.path;
+        if (path !== undefined) vscode.postMessage({ type: 'openDirectory', path });
+      }
     });
 
     function sendSelection() {
