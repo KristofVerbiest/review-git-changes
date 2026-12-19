@@ -705,14 +705,17 @@ function getWebviewHtml(): string {
     #branch-controls[hidden], #commit-controls[hidden] { display: none; }
     #branch-controls select { flex: 1; min-width: 0; }
     #status { margin: 6px 0; color: var(--vscode-descriptionForeground); white-space: pre-wrap; }
-    ul { list-style: none; margin: 0; padding-left: 16px; }
+    ul { box-sizing: border-box; width: 100%; list-style: none; margin: 0; padding-left: 16px; }
     #tree { margin: 8px -8px 0; }
-    details > summary { display: flex; align-items: center; cursor: pointer; list-style: none; }
+    li, details { box-sizing: border-box; width: 100%; }
+    details > summary { box-sizing: border-box; display: flex; align-items: center; width: 100%; cursor: pointer; list-style: none; }
     details > summary::-webkit-details-marker { display: none; }
+    details > summary.selected, .file.selected { position: relative; z-index: 0; background: transparent; color: var(--vscode-foreground); outline: none; }
+    details > summary.selected::after, .file.selected::after { content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: calc(-1 * var(--row-indent)); border-radius: 2px; background: var(--vscode-list-hoverBackground); box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); pointer-events: none; }
     details > summary::before { content: ""; flex: 0 0 6px; height: 6px; margin: 0 8px 0 4px; border-right: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); border-bottom: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); transform: rotate(-45deg); }
     details[open] > summary::before { transform: rotate(45deg); }
     .directory-label { flex: 1; }
-    .file { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0; cursor: pointer; font: inherit; }
+    .file { box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0; cursor: pointer; font: inherit; }
     .file:hover { background: var(--vscode-list-hoverBackground); }
     .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .unsupported-warning { flex: 0 0 auto; color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground)); cursor: help; }
@@ -754,6 +757,7 @@ function getWebviewHtml(): string {
     const commit = document.getElementById('commit');
     const status = document.getElementById('status');
     const tree = document.getElementById('tree');
+    let selectedKey = vscode.getState()?.selectedKey;
 
     function updateVisibility() {
       branchControls.hidden = mode.value !== 'branch';
@@ -773,7 +777,18 @@ function getWebviewHtml(): string {
       if (!select.value && items.length) select.selectedIndex = 0;
     }
 
-    function renderNodes(nodes, parent) {
+    function selectRow(row) {
+      tree.querySelectorAll('.selected').forEach((selected) => {
+        selected.classList.remove('selected');
+        selected.removeAttribute('aria-selected');
+      });
+      selectedKey = row.dataset.treeKey;
+      row.classList.add('selected');
+      row.setAttribute('aria-selected', 'true');
+      vscode.setState({ selectedKey });
+    }
+
+    function renderNodes(nodes, parent, depth = 0) {
       const list = document.createElement('ul');
       for (const node of nodes) {
         const item = document.createElement('li');
@@ -781,6 +796,10 @@ function getWebviewHtml(): string {
           const details = document.createElement('details');
           details.open = true;
           const summary = document.createElement('summary');
+          summary.dataset.treeKey = node.id;
+          summary.style.setProperty('--row-indent', ((depth + 1) * 16) + 'px');
+          summary.setAttribute('aria-selected', String(node.id === selectedKey));
+          if (node.id === selectedKey) summary.classList.add('selected');
           const label = document.createElement('span');
           label.className = 'directory-label';
           label.textContent = node.label;
@@ -788,7 +807,7 @@ function getWebviewHtml(): string {
           label.title = 'Open all changed files in this folder';
           summary.append(label);
           details.append(summary);
-          renderNodes(node.children, details);
+          renderNodes(node.children, details, depth + 1);
           item.append(details);
         } else {
           const button = document.createElement('button');
@@ -796,6 +815,10 @@ function getWebviewHtml(): string {
           button.type = 'button';
           button.title = node.path;
           button.dataset.id = node.id;
+          button.dataset.treeKey = node.id;
+          button.style.setProperty('--row-indent', ((depth + 1) * 16) + 'px');
+          button.setAttribute('aria-selected', String(node.id === selectedKey));
+          if (node.id === selectedKey) button.classList.add('selected');
           const name = document.createElement('span');
           name.className = 'file-name';
           name.textContent = node.label;
@@ -866,6 +889,9 @@ function getWebviewHtml(): string {
     commit.addEventListener('change', sendSelection);
     tree.addEventListener('click', (event) => {
       const button = event.target.closest('button[data-id]');
+      if (button) selectRow(button);
+      const summary = event.target.closest('summary[data-tree-key]');
+      if (summary) selectRow(summary);
       if (button && button.dataset.unsupported !== 'true') {
         vscode.postMessage({ type: 'open', id: button.dataset.id });
       }
