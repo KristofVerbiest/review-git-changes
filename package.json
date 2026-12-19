@@ -54,6 +54,17 @@
           "group": "navigation"
         }
       ]
+    },
+    "configuration": {
+      "title": "Git Change Review",
+      "properties": {
+        "gitChangeReview.developmentWorkspace": {
+          "type": "string",
+          "default": "",
+          "scope": "window",
+          "description": "Folder to open in the Extension Development Host when starting the extension with F5."
+        }
+      }
     }
   },
   "scripts": {

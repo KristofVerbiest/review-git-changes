@@ -7,7 +7,7 @@
       "request": "launch",
       "args": [
         "--extensionDevelopmentPath=${workspaceFolder}",
-        "${workspaceFolder}"
+        "${config:gitChangeReview.developmentWorkspace}"
       ],
       "outFiles": [
         "${workspaceFolder}/out/**/*.js"
