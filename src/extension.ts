@@ -14,13 +14,16 @@ import {
 
 const showRepositoryCommand = 'gitChangeReview.showRepository';
 const startReviewCommand = 'gitChangeReview.startReview';
-const refreshReviewCommand = 'gitChangeReview.refreshReview';
 const openDiffCommand = 'gitChangeReview.openDiff';
 const changesViewId = 'gitChangeReview.changes';
 const diffScheme = 'git-change-review-diff';
+const refreshDebounceMilliseconds = 300;
 
 interface GitRepository {
   readonly rootUri: vscode.Uri;
+  readonly state: {
+    readonly onDidChange: vscode.Event<void>;
+  };
 }
 
 interface GitApi {
@@ -89,6 +92,8 @@ class ReviewTreeDataProvider implements vscode.TreeDataProvider<ReviewTreeNode> 
 
 const diffContentStore = new DiffContentStore();
 let activeReview: ActiveReview | undefined;
+let repositoryChangeSubscription: vscode.Disposable | undefined;
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let diffSequence = 0;
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -115,9 +120,14 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(startReviewCommand, () => {
       void reportCommandErrors(() => startReview(treeProvider, treeView));
     }),
-    vscode.commands.registerCommand(refreshReviewCommand, () => {
-      void reportCommandErrors(() => refreshReview(treeProvider, treeView));
-    }),
+    {
+      dispose: () => {
+        repositoryChangeSubscription?.dispose();
+        if (refreshTimer) {
+          clearTimeout(refreshTimer);
+        }
+      },
+    },
     vscode.commands.registerCommand(openDiffCommand, (node: FileNode) => {
       void reportCommandErrors(() => openDiff(node, activeReview));
     }),
@@ -127,9 +137,9 @@ export function activate(context: vscode.ExtensionContext): void {
 export function deactivate(): void {}
 
 async function showCurrentRepository(): Promise<void> {
-  const repositoryRoot = await selectRepositoryRoot();
-  if (repositoryRoot) {
-    void vscode.window.showInformationMessage(`Git repository: ${repositoryRoot}`);
+  const repository = await selectGitRepository();
+  if (repository) {
+    void vscode.window.showInformationMessage(`Git repository: ${repository.rootPath}`);
   }
 }
 
@@ -137,34 +147,19 @@ async function startReview(
   treeProvider: ReviewTreeDataProvider,
   treeView: vscode.TreeView<ReviewTreeNode>,
 ): Promise<void> {
-  const repositoryRoot = await selectRepositoryRoot();
-  if (!repositoryRoot) {
+  const repository = await selectGitRepository();
+  if (!repository) {
     return;
   }
 
-  const engine = new GitComparisonEngine(repositoryRoot);
+  const engine = new GitComparisonEngine(repository.rootPath);
   const request = await selectReviewRequest(engine);
   if (!request) {
     return;
   }
 
-  await loadReview(repositoryRoot, request, treeProvider, treeView);
-}
-
-async function refreshReview(
-  treeProvider: ReviewTreeDataProvider,
-  treeView: vscode.TreeView<ReviewTreeNode>,
-): Promise<void> {
-  if (!activeReview) {
-    void vscode.window.showInformationMessage('Start a review before refreshing it.');
-    return;
-  }
-  await loadReview(
-    activeReview.repositoryRoot,
-    activeReview.request,
-    treeProvider,
-    treeView,
-  );
+  watchRepositoryChanges(repository.repository, treeProvider, treeView);
+  await loadReview(repository.rootPath, request, treeProvider, treeView);
 }
 
 async function selectReviewRequest(engine: GitComparisonEngine): Promise<ReviewRequest | undefined> {
@@ -284,9 +279,38 @@ async function loadReview(
   activeReview = { repositoryRoot, request, title };
   treeProvider.setComparison(comparison);
   treeView.message = comparison.files.length === 0
-    ? 'No changes in this comparison.'
+    ? 'No changes in this comparison. Updates automatically when the repository changes.'
     : undefined;
   treeView.title = title;
+}
+
+function watchRepositoryChanges(
+  repository: GitRepository,
+  treeProvider: ReviewTreeDataProvider,
+  treeView: vscode.TreeView<ReviewTreeNode>,
+): void {
+  repositoryChangeSubscription?.dispose();
+  repositoryChangeSubscription = repository.state.onDidChange(() => {
+    if (activeReview?.repositoryRoot !== repository.rootUri.fsPath) {
+      return;
+    }
+
+    if (refreshTimer) {
+      clearTimeout(refreshTimer);
+    }
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined;
+      const review = activeReview;
+      if (review?.repositoryRoot === repository.rootUri.fsPath) {
+        void reportCommandErrors(() => loadReview(
+          review.repositoryRoot,
+          review.request,
+          treeProvider,
+          treeView,
+        ));
+      }
+    }, refreshDebounceMilliseconds);
+  });
 }
 
 async function runComparison(
@@ -360,7 +384,9 @@ function reportCommandErrors(command: () => Promise<void>): Promise<void> {
   });
 }
 
-async function selectRepositoryRoot(): Promise<string | undefined> {
+async function selectGitRepository(): Promise<
+  { readonly repository: GitRepository; readonly rootPath: string } | undefined
+> {
   const workspaceFolder = await selectWorkspaceFolder();
   if (!workspaceFolder) {
     return undefined;
@@ -374,8 +400,8 @@ async function selectRepositoryRoot(): Promise<string | undefined> {
     await gitExtension.activate();
   }
 
-  const repositoryRoots = gitExtension.exports.getAPI(1).repositories
-    .map((repository) => repository.rootUri.fsPath);
+  const repositories = gitExtension.exports.getAPI(1).repositories;
+  const repositoryRoots = repositories.map((repository) => repository.rootUri.fsPath);
   const repositoryRoot = findRepositoryRoot(workspaceFolder.uri.fsPath, repositoryRoots);
   if (!repositoryRoot) {
     void vscode.window.showInformationMessage(
@@ -383,7 +409,13 @@ async function selectRepositoryRoot(): Promise<string | undefined> {
     );
     return undefined;
   }
-  return repositoryRoot;
+  const repository = repositories.find(
+    (candidate) => candidate.rootUri.fsPath === repositoryRoot,
+  );
+  if (!repository) {
+    throw new Error(`The built-in Git extension no longer has repository "${repositoryRoot}" open.`);
+  }
+  return { repository, rootPath: repositoryRoot };
 }
 
 async function selectWorkspaceFolder(): Promise<vscode.WorkspaceFolder | undefined> {

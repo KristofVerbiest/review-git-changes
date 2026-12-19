@@ -14,7 +14,6 @@
   "activationEvents": [
     "onCommand:gitChangeReview.showRepository",
     "onCommand:gitChangeReview.startReview",
-    "onCommand:gitChangeReview.refreshReview",
     "onView:gitChangeReview.changes"
   ],
   "main": "./out/extension.js",
@@ -27,10 +26,6 @@
       {
         "command": "gitChangeReview.startReview",
         "title": "Git Change Review: Start Review"
-      },
-      {
-        "command": "gitChangeReview.refreshReview",
-        "title": "Git Change Review: Refresh Review"
       }
     ],
     "views": {
@@ -45,11 +40,6 @@
       "view/title": [
         {
           "command": "gitChangeReview.startReview",
-          "when": "view == gitChangeReview.changes",
-          "group": "navigation"
-        },
-        {
-          "command": "gitChangeReview.refreshReview",
           "when": "view == gitChangeReview.changes",
           "group": "navigation"
         }

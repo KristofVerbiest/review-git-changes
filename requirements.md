@@ -35,6 +35,7 @@ The user should be able to select a review mode:
 
 - Show the changed files for the selected review mode.
 - Present changed files in a hierarchical directory tree that reflects their paths in the repository, rather than as a flat list.
+- Automatically refresh the active review when VS Code detects changes to its Git repository.
 - Open file changes in an editor diff view.
 - Allow the reviewer to navigate to related files and symbols using VS Code's normal editor features where possible.
 - Keep the displayed diff aligned with the selected branch or commit, rather than silently showing different file contents from the current checkout.
