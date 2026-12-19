@@ -38,6 +38,7 @@ The user should be able to select a review mode:
 - When Branch changes is selected, show dropdowns for the branch being reviewed and its target/base branch. Default the reviewed branch to the current local branch and prefer `develop`, then `main`, as the target when available.
 - When Commit changes is selected, show a dropdown containing all commits reachable from the current local branch.
 - Show the changed files for the selected review mode.
+- Show added and removed line counts for text files with green up and red down indicators.
 - Present changed files in a hierarchical directory tree that reflects their paths in the repository, rather than as a flat list.
 - Automatically refresh the active review when VS Code detects changes to its Git repository.
 - Open file changes in an editor diff view.

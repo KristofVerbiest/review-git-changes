@@ -6,6 +6,7 @@ import {
   type GitComparison,
 } from './comparison';
 import { DiffContentStore, UnsupportedDiffContentError } from './diffContent';
+import { getLineChangeCounts } from './lineChanges';
 import { findRepositoryRoot } from './repository';
 import {
   buildReviewTree,
@@ -87,6 +88,8 @@ type SerializedTreeNode =
     readonly path: string;
     readonly status: string;
     readonly layer?: string;
+    readonly addedLines?: number;
+    readonly removedLines?: number;
   };
 
 interface ReviewRequest {
@@ -337,6 +340,10 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
       }
 
       this.fileNodes.set(node.id, node);
+      const lineChanges = getLineChangeCounts(
+        node.change.previousContent,
+        node.change.currentContent,
+      );
       return {
         kind: 'file',
         id: node.id,
@@ -344,6 +351,8 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
         path: node.path,
         status: node.change.status,
         layer: node.change.layer,
+        addedLines: lineChanges?.added,
+        removedLines: lineChanges?.removed,
       };
     });
   }
@@ -608,6 +617,10 @@ function getWebviewHtml(): string {
     .status[data-status="deleted"] { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-foreground)); }
     .status[data-status="modified"] { color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-foreground)); }
     .status[data-status="renamed"] { color: var(--vscode-gitDecoration-renamedResourceForeground, var(--vscode-foreground)); }
+    .line-counts { display: flex; gap: 6px; margin-left: auto; font-size: 0.9em; }
+    .line-count { white-space: nowrap; }
+    .line-count.added { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
+    .line-count.removed { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-foreground)); }
   </style>
 </head>
 <body>
@@ -692,7 +705,25 @@ function getWebviewHtml(): string {
           status.title = node.status.charAt(0).toUpperCase() + node.status.slice(1)
             + (node.layer ? ' · ' + node.layer : '');
           status.setAttribute('aria-label', status.title);
-          detail.append(status);
+          const counts = document.createElement('span');
+          counts.className = 'line-counts';
+          if (node.addedLines !== undefined && node.addedLines > 0) {
+            const added = document.createElement('span');
+            added.className = 'line-count added';
+            added.textContent = '↑ ' + node.addedLines;
+            added.title = node.addedLines + ' lines added';
+            added.setAttribute('aria-label', added.title);
+            counts.append(added);
+          }
+          if (node.removedLines !== undefined && node.removedLines > 0) {
+            const removed = document.createElement('span');
+            removed.className = 'line-count removed';
+            removed.textContent = '↓ ' + node.removedLines;
+            removed.title = node.removedLines + ' lines removed';
+            removed.setAttribute('aria-label', removed.title);
+            counts.append(removed);
+          }
+          detail.append(counts, status);
           button.append(name);
           button.append(detail);
           item.append(button);
