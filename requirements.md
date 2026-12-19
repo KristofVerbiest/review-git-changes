@@ -39,6 +39,7 @@ The user should be able to select a review mode:
 - When Commit changes is selected, show a dropdown containing all commits reachable from the current local branch.
 - Show the changed files for the selected review mode.
 - Show added and removed line counts for text files with green up and red down indicators.
+- Mark staged changes with a compact **S** badge and explanatory tooltip; untracked files use their existing **U** status.
 - Mark binary and non-UTF-8 files with a compact warning icon and tooltip instead of displaying a large error message; skip them in multi-file diffs.
 - Present changed files in a hierarchical directory tree that reflects their paths in the repository, rather than as a flat list.
 - Group the review tree beneath one expanded **All changes** root.

@@ -717,6 +717,7 @@ function getWebviewHtml(): string {
     .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .unsupported-warning { flex: 0 0 auto; color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground)); cursor: help; }
     .detail { display: flex; align-items: center; gap: 8px; margin-left: auto; padding-left: 4px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
+    .layer-badge { min-width: 10px; text-align: center; font-size: 0.9em; font-weight: 600; cursor: help; }
     .status { min-width: 12px; margin-right: 8px; text-align: right; font-weight: 600; }
     .status[data-status="added"], .status[data-layer="untracked"] { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
     .status[data-status="deleted"] { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-foreground)); }
@@ -811,9 +812,12 @@ function getWebviewHtml(): string {
           }
           const detail = document.createElement('span');
           detail.className = 'detail';
-          if (node.layer) {
+          if (node.layer === 'staged') {
             const layer = document.createElement('span');
-            layer.textContent = node.layer;
+            layer.className = 'layer-badge';
+            layer.textContent = 'S';
+            layer.title = 'Staged';
+            layer.setAttribute('aria-label', layer.title);
             detail.append(layer);
           }
           const status = document.createElement('span');
