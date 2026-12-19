@@ -599,9 +599,15 @@ function getWebviewHtml(): string {
     details > summary::-webkit-details-marker { display: none; }
     details > summary::before { content: ""; flex: 0 0 6px; height: 6px; margin: 0 8px 0 4px; border-right: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); border-bottom: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); transform: rotate(-45deg); }
     details[open] > summary::before { transform: rotate(45deg); }
-    .file { display: block; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0; cursor: pointer; font: inherit; }
+    .file { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0; cursor: pointer; font: inherit; }
     .file:hover { background: var(--vscode-list-hoverBackground); }
-    .detail { color: var(--vscode-descriptionForeground); padding-left: 4px; }
+    .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .detail { display: flex; align-items: center; gap: 8px; margin-left: auto; padding-left: 4px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
+    .status { min-width: 12px; margin-right: 8px; text-align: right; font-weight: 600; }
+    .status[data-status="added"], .status[data-layer="untracked"] { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
+    .status[data-status="deleted"] { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-foreground)); }
+    .status[data-status="modified"] { color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-foreground)); }
+    .status[data-status="renamed"] { color: var(--vscode-gitDecoration-renamedResourceForeground, var(--vscode-foreground)); }
   </style>
 </head>
 <body>
@@ -666,10 +672,28 @@ function getWebviewHtml(): string {
           button.type = 'button';
           button.title = node.path;
           button.dataset.id = node.id;
-          button.textContent = node.label;
+          const name = document.createElement('span');
+          name.className = 'file-name';
+          name.textContent = node.label;
           const detail = document.createElement('span');
           detail.className = 'detail';
-          detail.textContent = [node.status, node.layer].filter(Boolean).join(' · ');
+          if (node.layer) {
+            const layer = document.createElement('span');
+            layer.textContent = node.layer;
+            detail.append(layer);
+          }
+          const status = document.createElement('span');
+          status.className = 'status';
+          status.dataset.status = node.status;
+          if (node.layer) status.dataset.layer = node.layer;
+          status.textContent = node.status === 'added'
+            ? (node.layer === 'untracked' ? 'U' : 'A')
+            : ({ deleted: 'D', modified: 'M', renamed: 'R', copied: 'C', 'type-changed': 'T' }[node.status] ?? node.status.slice(0, 1).toUpperCase());
+          status.title = node.status.charAt(0).toUpperCase() + node.status.slice(1)
+            + (node.layer ? ' · ' + node.layer : '');
+          status.setAttribute('aria-label', status.title);
+          detail.append(status);
+          button.append(name);
           button.append(detail);
           item.append(button);
         }
