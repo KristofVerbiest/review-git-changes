@@ -44,6 +44,7 @@ The user should be able to select a review mode:
 - Present changed files in a hierarchical directory tree that reflects their paths in the repository, rather than as a flat list.
 - Group the review tree beneath one expanded **All changes** root.
 - Open all changed descendant files together in a Multi-file Diff Editor when a directory label is selected.
+- Show an Open File action on hovered or selected file rows to open the corresponding file from the local checkout.
 - Automatically refresh the active review when VS Code detects changes to its Git repository.
 - Open file changes in an editor diff view.
 - Allow the reviewer to navigate to related files and symbols using VS Code's normal editor features where possible.

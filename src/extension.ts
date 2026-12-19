@@ -76,6 +76,7 @@ type WebviewMessage =
     readonly commit?: string;
   }
   | { readonly type: 'open'; readonly id: string }
+  | { readonly type: 'openFile'; readonly id: string }
   | { readonly type: 'openDirectory'; readonly path: string };
 
 type SerializedTreeNode =
@@ -113,6 +114,8 @@ const diffContentStore = new DiffContentStore();
 let diffSequence = 0;
 
 class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
+  constructor(private readonly extensionUri: vscode.Uri) {}
+
   private view: vscode.WebviewView | undefined;
   private repository: SelectedRepository | undefined;
   private engine: GitComparisonEngine | undefined;
@@ -141,7 +144,7 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     this.messageSubscription = view.webview.onDidReceiveMessage((message: WebviewMessage) => {
       void this.handleMessage(message).catch((error: unknown) => this.reportError(error));
     });
-    view.webview.html = getWebviewHtml();
+    view.webview.html = getWebviewHtml(view.webview, this.extensionUri);
     view.onDidDispose(() => {
       this.view = undefined;
       this.initialized = false;
@@ -198,6 +201,24 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
         throw new Error('That changed file is no longer in the active review.');
       }
       await this.openDiff(node);
+      return;
+    }
+
+    if (message.type === 'openFile') {
+      if (!this.repository) {
+        throw new Error('The review is not ready yet.');
+      }
+      const node = this.fileNodes.get(message.id);
+      if (!node) {
+        throw new Error('That changed file is no longer in the active review.');
+      }
+      if (node.change.status === 'deleted') {
+        return;
+      }
+      await vscode.commands.executeCommand(
+        'vscode.open',
+        vscode.Uri.file(path.join(this.repository.rootPath, node.path)),
+      );
       return;
     }
 
@@ -533,7 +554,7 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 }
 
 export function activate(context: vscode.ExtensionContext): void {
-  const provider = new ChangeReviewViewProvider();
+  const provider = new ChangeReviewViewProvider(context.extensionUri);
   const contentProvider: vscode.TextDocumentContentProvider = {
     provideTextDocumentContent: (uri) => diffContentStore.get(uri.toString()),
   };
@@ -689,14 +710,18 @@ function createDiffUri(
   });
 }
 
-function getWebviewHtml(): string {
+function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
   const nonce = createNonce();
+  const codiconsCssUri = webview.asWebviewUri(
+    vscode.Uri.joinPath(extensionUri, 'node_modules', '@vscode', 'codicons', 'dist', 'codicon.css'),
+  );
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}' ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="${codiconsCssUri}">
   <style nonce="${nonce}">
     body { color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 0 8px; }
     select { box-sizing: border-box; width: 100%; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border); padding: 4px; }
@@ -710,16 +735,21 @@ function getWebviewHtml(): string {
     li, details { box-sizing: border-box; width: 100%; }
     details > summary { box-sizing: border-box; display: flex; align-items: center; width: 100%; cursor: pointer; list-style: none; }
     details > summary::-webkit-details-marker { display: none; }
-    details > summary.selected, .file.selected { position: relative; z-index: 0; background: transparent; color: var(--vscode-foreground); outline: none; }
-    details > summary.selected::after, .file.selected::after { content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: calc(-1 * var(--row-indent)); border-radius: 2px; background: var(--vscode-list-hoverBackground); box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); pointer-events: none; }
+    details > summary.selected, .file-row.selected { position: relative; z-index: 0; background: transparent; color: var(--vscode-foreground); outline: none; }
+    details > summary.selected::after, .file-row.selected::after { content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: calc(-1 * var(--row-indent)); border-radius: 2px; background: var(--vscode-list-hoverBackground); box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); pointer-events: none; }
     details > summary::before { content: ""; flex: 0 0 6px; height: 6px; margin: 0 8px 0 4px; border-right: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); border-bottom: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); transform: rotate(-45deg); }
     details[open] > summary::before { transform: rotate(45deg); }
     .directory-label { flex: 1; }
-    .file { box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0; cursor: pointer; font: inherit; }
+    .file-row { box-sizing: border-box; position: relative; display: flex; align-items: center; width: 100%; }
+    .file { box-sizing: border-box; display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0; cursor: pointer; font: inherit; }
     .file:hover { background: var(--vscode-list-hoverBackground); }
+    .open-file { display: none; flex: 0 0 24px; align-items: center; justify-content: center; height: 22px; padding: 2px; color: var(--vscode-icon-foreground, var(--vscode-foreground)); background: transparent; border: 0; border-radius: 3px; cursor: pointer; }
+    .file-row:hover .open-file, .file-row.selected .open-file, .file-row:focus-within .open-file { display: inline-flex; }
+    .open-file:hover { background: var(--vscode-toolbar-hoverBackground); }
+    .open-file .codicon { font-size: 16px; }
     .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .unsupported-warning { flex: 0 0 auto; color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground)); cursor: help; }
-    .detail { display: flex; align-items: center; gap: 8px; margin-left: auto; padding-left: 4px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
+    .detail { display: flex; align-items: center; gap: 8px; padding-left: 4px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
     .layer-badge { min-width: 10px; text-align: center; font-size: 0.9em; font-weight: 600; cursor: help; }
     .status { min-width: 12px; margin-right: 8px; text-align: right; font-weight: 600; }
     .status[data-status="added"], .status[data-layer="untracked"] { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
@@ -810,19 +840,21 @@ function getWebviewHtml(): string {
           renderNodes(node.children, details, depth + 1);
           item.append(details);
         } else {
+          const row = document.createElement('div');
+          row.className = 'file-row';
+          row.dataset.id = node.id;
+          row.dataset.treeKey = node.id;
+          row.dataset.unsupported = String(node.unsupported);
+          row.style.setProperty('--row-indent', ((depth + 1) * 16) + 'px');
+          row.setAttribute('aria-selected', String(node.id === selectedKey));
+          if (node.id === selectedKey) row.classList.add('selected');
           const button = document.createElement('button');
           button.className = 'file';
           button.type = 'button';
           button.title = node.path;
-          button.dataset.id = node.id;
-          button.dataset.treeKey = node.id;
-          button.style.setProperty('--row-indent', ((depth + 1) * 16) + 'px');
-          button.setAttribute('aria-selected', String(node.id === selectedKey));
-          if (node.id === selectedKey) button.classList.add('selected');
           const name = document.createElement('span');
           name.className = 'file-name';
           name.textContent = node.label;
-          button.dataset.unsupported = String(node.unsupported);
           if (node.unsupported) {
             const warning = document.createElement('span');
             warning.className = 'unsupported-warning';
@@ -872,8 +904,19 @@ function getWebviewHtml(): string {
             counts.append(removed);
           }
           detail.append(counts, status);
-          button.append(detail);
-          item.append(button);
+          row.append(button);
+          if (node.status !== 'deleted') {
+            const openFile = document.createElement('button');
+            openFile.className = 'open-file';
+            openFile.type = 'button';
+            openFile.title = 'Open file';
+            openFile.setAttribute('aria-label', 'Open ' + node.path);
+            openFile.dataset.openFile = 'true';
+            openFile.innerHTML = '<span class="codicon codicon-go-to-file" aria-hidden="true"></span>';
+            row.append(openFile);
+          }
+          row.append(detail);
+          item.append(row);
         }
         list.append(item);
       }
@@ -888,12 +931,16 @@ function getWebviewHtml(): string {
     baseBranch.addEventListener('change', sendSelection);
     commit.addEventListener('change', sendSelection);
     tree.addEventListener('click', (event) => {
-      const button = event.target.closest('button[data-id]');
-      if (button) selectRow(button);
+      const fileRow = event.target.closest('.file-row[data-id]');
+      const openFile = event.target.closest('button[data-open-file]');
+      if (fileRow) selectRow(fileRow);
       const summary = event.target.closest('summary[data-tree-key]');
       if (summary) selectRow(summary);
-      if (button && button.dataset.unsupported !== 'true') {
-        vscode.postMessage({ type: 'open', id: button.dataset.id });
+      if (openFile && fileRow) {
+        event.stopPropagation();
+        vscode.postMessage({ type: 'openFile', id: fileRow.dataset.id });
+      } else if (fileRow && event.target.closest('.file') && fileRow.dataset.unsupported !== 'true') {
+        vscode.postMessage({ type: 'open', id: fileRow.dataset.id });
       }
       const label = event.target.closest('.directory-label');
       if (label) {
