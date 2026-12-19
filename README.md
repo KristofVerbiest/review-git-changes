@@ -6,7 +6,7 @@ Local-first VS Code extension for reviewing Git changes.
 
 - Review local changes, branch comparisons, and commits.
 - Browse changed files in a directory tree and open single-file or multi-file diffs.
-- Keep viewed-file state associated with the local checkout.
+- Mark reviewed files with cascading folder checkboxes, with state remembered for each comparison.
 - Navigate from a changed file into the file in the local checkout.
 
 The extension reads local Git data and does not integrate with Azure DevOps or

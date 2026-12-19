@@ -1,6 +1,12 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { buildReviewTree } = require('../out/reviewTree.js');
+const {
+  allChangesNodeId,
+  buildReviewTree,
+  getDirectoryCheckState,
+  getReviewFileKey,
+  setReviewedFiles,
+} = require('../out/reviewTree.js');
 
 function change(filePath, layer = undefined) {
   return {
@@ -52,4 +58,67 @@ test('sorts folders before files within each directory', () => {
     ['file', 'b-file.ts'],
     ['file', 'z-file.ts'],
   ]);
+});
+
+test('checking a folder checks every descendant file', () => {
+  const tree = buildReviewTree([
+    change('src/feature/review.ts'),
+    change('src/index.ts'),
+    change('README.md'),
+  ]);
+  const checked = setReviewedFiles(tree, 'directory:src', new Set(), true);
+  const checkedLeaves = [tree[0].children[0].children[0], tree[0].children[1]];
+
+  assert.deepEqual([...checked].sort(), [
+    ...checkedLeaves.map(getReviewFileKey),
+  ].sort());
+  assert.deepEqual(
+    getDirectoryCheckState(checkedLeaves.map((node) => ({
+      checked: checked.has(getReviewFileKey(node)),
+      indeterminate: false,
+    }))),
+    { checked: true, indeterminate: false },
+  );
+  assert.equal(checked.has(getReviewFileKey(tree[1])), false);
+});
+
+test('checking all changes includes each staged and unstaged file entry', () => {
+  const tree = buildReviewTree([
+    change('src/file.ts', 'staged'),
+    change('src/file.ts', 'unstaged'),
+  ]);
+  const checked = setReviewedFiles(tree, allChangesNodeId, new Set(), true);
+
+  assert.equal(checked.size, 2);
+  assert.notEqual(getReviewFileKey(tree[0].children[0]), getReviewFileKey(tree[0].children[1]));
+  assert.deepEqual(
+    getDirectoryCheckState(tree[0].children.map((node) => ({
+      checked: checked.has(getReviewFileKey(node)),
+      indeterminate: false,
+    }))),
+    { checked: true, indeterminate: false },
+  );
+});
+
+test('parent check state is partial until every descendant is checked', () => {
+  const tree = buildReviewTree([
+    change('src/a.ts'),
+    change('src/b.ts'),
+  ]);
+  const [first, second] = tree[0].children;
+  const checked = setReviewedFiles(tree, first.id, new Set(), true);
+
+  assert.deepEqual(getDirectoryCheckState([
+    { checked: checked.has(getReviewFileKey(first)), indeterminate: false },
+    { checked: checked.has(getReviewFileKey(second)), indeterminate: false },
+  ]), { checked: false, indeterminate: true });
+
+  const allChecked = setReviewedFiles(tree, second.id, checked, true);
+  assert.deepEqual(getDirectoryCheckState([
+    { checked: allChecked.has(getReviewFileKey(first)), indeterminate: false },
+    { checked: allChecked.has(getReviewFileKey(second)), indeterminate: false },
+  ]), { checked: true, indeterminate: false });
+
+  const unchecked = setReviewedFiles(tree, 'directory:src', allChecked, false);
+  assert.equal(unchecked.size, 0);
 });

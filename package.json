@@ -20,7 +20,7 @@
       "scm": [
         {
           "id": "reviewGitChanges.changes",
-          "name": "Change review",
+          "name": "Review Git Changes",
           "type": "webview"
         }
       ]

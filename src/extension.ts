@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import {
@@ -13,7 +14,11 @@ import {
 import { getLineChangeCounts } from './lineChanges';
 import { findRepositoryRoot } from './repository';
 import {
+  allChangesNodeId,
   buildReviewTree,
+  getDirectoryCheckState,
+  getReviewFileKey,
+  setReviewedFiles,
   type FileNode,
   type ReviewTreeNode,
 } from './reviewTree';
@@ -77,7 +82,8 @@ type WebviewMessage =
   }
   | { readonly type: 'open'; readonly id: string }
   | { readonly type: 'openFile'; readonly id: string }
-  | { readonly type: 'openDirectory'; readonly path: string };
+  | { readonly type: 'openDirectory'; readonly path: string }
+  | { readonly type: 'check'; readonly id: string; readonly checked: boolean };
 
 type SerializedTreeNode =
   | {
@@ -85,6 +91,8 @@ type SerializedTreeNode =
     readonly id: string;
     readonly label: string;
     readonly path: string;
+    readonly checked: boolean;
+    readonly indeterminate: boolean;
     readonly children: readonly SerializedTreeNode[];
   }
   | {
@@ -92,6 +100,8 @@ type SerializedTreeNode =
     readonly id: string;
     readonly label: string;
     readonly path: string;
+    readonly checked: boolean;
+    readonly indeterminate: boolean;
     readonly status: string;
     readonly layer?: string;
     readonly addedLines?: number;
@@ -114,7 +124,7 @@ const diffContentStore = new DiffContentStore();
 let diffSequence = 0;
 
 class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
-  constructor(private readonly extensionUri: vscode.Uri) {}
+  constructor(private readonly context: vscode.ExtensionContext) {}
 
   private view: vscode.WebviewView | undefined;
   private repository: SelectedRepository | undefined;
@@ -128,6 +138,10 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
   private selectedCommit: string | undefined;
   private activeReview: ActiveReview | undefined;
   private readonly fileNodes = new Map<string, FileNode>();
+  private reviewTree: readonly ReviewTreeNode[] = [];
+  private checkedFileKeys = new Set<string>();
+  private reviewStateStorageKey: string | undefined;
+  private reviewStateWriteQueue: Promise<void> = Promise.resolve();
   private messageSubscription: vscode.Disposable | undefined;
   private repositorySubscription: vscode.Disposable | undefined;
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -144,7 +158,7 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     this.messageSubscription = view.webview.onDidReceiveMessage((message: WebviewMessage) => {
       void this.handleMessage(message).catch((error: unknown) => this.reportError(error));
     });
-    view.webview.html = getWebviewHtml(view.webview, this.extensionUri);
+    view.webview.html = getWebviewHtml(view.webview, this.context.extensionUri);
     view.onDidDispose(() => {
       this.view = undefined;
       this.initialized = false;
@@ -230,15 +244,37 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
         (node) => message.path === '' || node.path.startsWith(`${message.path}/`),
       );
       await this.openDirectoryDiff(nodes, message.path);
+      return;
+    }
+
+    if (message.type === 'check') {
+      const storageKey = this.reviewStateStorageKey;
+      if (!storageKey) {
+        throw new Error('The review is not ready yet.');
+      }
+      const checkedFileKeys = setReviewedFiles(
+        this.reviewTree,
+        message.id,
+        this.checkedFileKeys,
+        message.checked,
+      );
+      this.checkedFileKeys = checkedFileKeys;
+      this.postReviewTree();
+      await this.persistReviewState(storageKey, [...checkedFileKeys]);
     }
   }
 
   private async initialize(): Promise<void> {
+    if (!vscode.workspace.workspaceFolders?.length) {
+      this.postStatus('');
+      return;
+    }
+
     this.postStatus('Loading repository…');
     const repository = await selectGitRepository();
     if (!repository) {
       this.postStatus(
-        'Could not find a Git repository for this workspace. If it is visible in Source Control, reopen Change review after Git finishes detecting repositories.',
+        'Could not find a Git repository for this workspace. If it is visible in Source Control, reopen Review Git Changes after Git finishes detecting repositories.',
       );
       return;
     }
@@ -306,22 +342,21 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     const generation = ++this.reviewGeneration;
     this.postControls();
     if (this.mode === 'branch' && (!this.targetBranch || !this.baseBranch)) {
-      this.activeReview = undefined;
-      this.fileNodes.clear();
+      this.clearReviewState();
       this.postNodes([]);
       this.postStatus('Select two local branches to compare.');
       return;
     }
     if (this.mode === 'commit' && !this.selectedCommit) {
-      this.activeReview = undefined;
-      this.fileNodes.clear();
+      this.clearReviewState();
       this.postNodes([]);
       this.postStatus('No commits are available on the current branch.');
       return;
     }
 
     this.postStatus('Loading changes…');
-    this.fileNodes.clear();
+    this.clearReviewState();
+    this.postNodes([]);
 
     let comparison: GitComparison;
     try {
@@ -343,7 +378,7 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
       if (generation !== this.reviewGeneration) {
         return;
       }
-      this.activeReview = undefined;
+      this.clearReviewState();
       this.postNodes([]);
       this.postStatus(error instanceof Error ? error.message : String(error));
       throw error;
@@ -360,26 +395,64 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
       commit: this.selectedCommit,
       title: getComparisonTitle(comparison),
     };
-    const tree = buildReviewTree(comparison.files);
+    this.reviewTree = buildReviewTree(comparison.files);
+    this.reviewStateStorageKey = getReviewStateStorageKey(
+      this.repository.rootPath,
+      comparison,
+    );
+    this.checkedFileKeys = new Set(
+      this.context.globalState.get<string[]>(this.reviewStateStorageKey, []),
+    );
+    this.postReviewTree();
+    this.postStatus(comparison.files.length === 0 ? 'No changes in this comparison.' : '');
+  }
+
+  private postReviewTree(): void {
+    const children = this.serializeNodes(this.reviewTree);
     this.postNodes([{
       kind: 'directory',
-      id: 'directory:all-changes',
+      id: allChangesNodeId,
       label: 'All changes',
       path: '',
-      children: this.serializeNodes(tree),
+      ...getDirectoryCheckState(children),
+      children,
     }]);
-    this.postStatus(comparison.files.length === 0 ? 'No changes in this comparison.' : '');
+  }
+
+  private clearReviewState(): void {
+    this.activeReview = undefined;
+    this.fileNodes.clear();
+    this.reviewTree = [];
+    this.checkedFileKeys = new Set();
+    this.reviewStateStorageKey = undefined;
+  }
+
+  private async persistReviewState(
+    storageKey: string,
+    checkedFileKeys: string[],
+  ): Promise<void> {
+    const write = this.reviewStateWriteQueue.then(async () => {
+      try {
+        await this.context.globalState.update(storageKey, checkedFileKeys);
+      } catch (error) {
+        this.reportError(error);
+      }
+    });
+    this.reviewStateWriteQueue = write;
+    await write;
   }
 
   private serializeNodes(nodes: readonly ReviewTreeNode[]): SerializedTreeNode[] {
     return nodes.map((node): SerializedTreeNode => {
       if (node.kind === 'directory') {
+        const children = this.serializeNodes(node.children);
         return {
           kind: 'directory',
           id: node.id,
           label: node.label,
           path: node.path,
-          children: this.serializeNodes(node.children),
+          ...getDirectoryCheckState(children),
+          children,
         };
       }
 
@@ -395,6 +468,8 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
         id: node.id,
         label: node.label,
         path: node.path,
+        checked: this.checkedFileKeys.has(getReviewFileKey(node)),
+        indeterminate: false,
         status: node.change.status,
         layer: node.change.layer,
         addedLines: lineChanges?.added,
@@ -554,7 +629,7 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 }
 
 export function activate(context: vscode.ExtensionContext): void {
-  const provider = new ChangeReviewViewProvider(context.extensionUri);
+  const provider = new ChangeReviewViewProvider(context);
   const contentProvider: vscode.TextDocumentContentProvider = {
     provideTextDocumentContent: (uri) => diffContentStore.get(uri.toString()),
   };
@@ -739,6 +814,14 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     details > summary.selected::after, .file-row.selected::after { content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: calc(-1 * var(--row-indent)); border-radius: 2px; background: var(--vscode-list-hoverBackground); box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); pointer-events: none; }
     details > summary::before { content: ""; flex: 0 0 6px; height: 6px; margin: 0 8px 0 4px; border-right: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); border-bottom: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); transform: rotate(-45deg); }
     details[open] > summary::before { transform: rotate(45deg); }
+    .directory-row { display: flex; align-items: flex-start; width: 100%; }
+    .directory-details { flex: 1; min-width: 0; }
+    .review-checkbox { position: relative; flex: 0 0 14px; width: 14px; height: 14px; margin: 3px 6px 0 0; cursor: pointer; }
+    .review-checkbox input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .review-checkbox span { box-sizing: border-box; position: absolute; inset: 0; border: 1px solid var(--vscode-checkbox-border, var(--vscode-contrastBorder, var(--vscode-foreground))); border-radius: 2px; background: var(--vscode-checkbox-background, var(--vscode-input-background)); pointer-events: none; }
+    .review-checkbox input:checked + span::after { content: ""; position: absolute; left: 3px; top: 0; width: 4px; height: 7px; border: solid var(--vscode-checkbox-foreground, var(--vscode-foreground)); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+    .review-checkbox input:indeterminate + span::after { content: ""; position: absolute; top: 5px; right: 2px; left: 2px; height: 2px; background: var(--vscode-checkbox-foreground, var(--vscode-foreground)); }
+    .review-checkbox input:focus-visible + span { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
     .directory-label { flex: 1; }
     .file-row { box-sizing: border-box; position: relative; display: flex; align-items: center; width: 100%; }
     .file { box-sizing: border-box; display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0; cursor: pointer; font: inherit; }
@@ -823,11 +906,15 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       for (const node of nodes) {
         const item = document.createElement('li');
         if (node.kind === 'directory') {
+          const directoryRow = document.createElement('div');
+          directoryRow.className = 'directory-row';
+          directoryRow.append(createReviewCheckbox(node));
           const details = document.createElement('details');
+          details.className = 'directory-details';
           details.open = true;
           const summary = document.createElement('summary');
           summary.dataset.treeKey = node.id;
-          summary.style.setProperty('--row-indent', ((depth + 1) * 16) + 'px');
+          summary.style.setProperty('--row-indent', ((depth + 1) * 36) + 'px');
           summary.setAttribute('aria-selected', String(node.id === selectedKey));
           if (node.id === selectedKey) summary.classList.add('selected');
           const label = document.createElement('span');
@@ -838,16 +925,18 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
           summary.append(label);
           details.append(summary);
           renderNodes(node.children, details, depth + 1);
-          item.append(details);
+          directoryRow.append(details);
+          item.append(directoryRow);
         } else {
           const row = document.createElement('div');
           row.className = 'file-row';
           row.dataset.id = node.id;
           row.dataset.treeKey = node.id;
           row.dataset.unsupported = String(node.unsupported);
-          row.style.setProperty('--row-indent', ((depth + 1) * 16) + 'px');
+          row.style.setProperty('--row-indent', ((depth + 1) * 16 + depth * 20) + 'px');
           row.setAttribute('aria-selected', String(node.id === selectedKey));
           if (node.id === selectedKey) row.classList.add('selected');
+          row.append(createReviewCheckbox(node));
           const button = document.createElement('button');
           button.className = 'file';
           button.type = 'button';
@@ -923,6 +1012,36 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       parent.append(list);
     }
 
+    function createReviewCheckbox(node) {
+      const wrapper = document.createElement('label');
+      wrapper.className = 'review-checkbox';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.dataset.checkId = node.id;
+      checkbox.checked = node.checked;
+      checkbox.indeterminate = node.indeterminate;
+      checkbox.title = node.checked ? 'Mark as not reviewed' : 'Mark as reviewed';
+      checkbox.setAttribute(
+        'aria-label',
+        'Mark ' + node.kind + ' "' + node.label + '" as '
+          + (node.checked ? 'not reviewed' : 'reviewed'),
+      );
+      wrapper.append(checkbox, document.createElement('span'));
+      return wrapper;
+    }
+
+    function alignReviewCheckboxes() {
+      const checkboxes = [...tree.querySelectorAll('.review-checkbox')]
+        .filter((checkbox) => checkbox.getClientRects().length > 0);
+      if (checkboxes.length === 0) return;
+
+      const left = checkboxes[0].getBoundingClientRect().left;
+      checkboxes.forEach((checkbox) => {
+        checkbox.style.transform = 'translateX('
+          + (left - checkbox.getBoundingClientRect().left) + 'px)';
+      });
+    }
+
     mode.addEventListener('change', () => {
       updateVisibility();
       vscode.postMessage({ type: 'mode', mode: mode.value });
@@ -931,6 +1050,17 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     baseBranch.addEventListener('change', sendSelection);
     commit.addEventListener('change', sendSelection);
     tree.addEventListener('click', (event) => {
+      const checkbox = event.target.closest('.review-checkbox input[data-check-id]');
+      if (checkbox) {
+        event.stopPropagation();
+        vscode.postMessage({
+          type: 'check',
+          id: checkbox.dataset.checkId,
+          checked: checkbox.checked
+        });
+        return;
+      }
+
       const fileRow = event.target.closest('.file-row[data-id]');
       const openFile = event.target.closest('button[data-open-file]');
       if (fileRow) selectRow(fileRow);
@@ -949,6 +1079,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
         if (path !== undefined) vscode.postMessage({ type: 'openDirectory', path });
       }
     });
+    tree.addEventListener('toggle', () => requestAnimationFrame(alignReviewCheckboxes), true);
 
     function sendSelection() {
       vscode.postMessage({
@@ -971,6 +1102,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
       } else if (message.type === 'nodes') {
         tree.replaceChildren();
         renderNodes(message.nodes, tree);
+        alignReviewCheckboxes();
       } else if (message.type === 'status') {
         status.textContent = message.message;
       }
@@ -980,6 +1112,45 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
   </script>
 </body>
 </html>`;
+}
+
+function getReviewStateStorageKey(
+  repositoryPath: string,
+  comparison: GitComparison,
+): string {
+  const resolvedRepositoryPath = path.resolve(repositoryPath);
+  const repositoryIdentity = process.platform === 'win32'
+    ? resolvedRepositoryPath.toLowerCase()
+    : resolvedRepositoryPath;
+  const comparisonIdentity = comparison.mode === 'uncommitted'
+    ? JSON.stringify([
+      comparison.mode,
+      comparison.baseRevision ?? null,
+      comparison.files.map((file) => JSON.stringify([
+        file.path,
+        file.previousPath ?? null,
+        file.status,
+        file.layer ?? null,
+        getContentHash(file.previousContent),
+        getContentHash(file.currentContent),
+      ])).sort(),
+    ])
+    : JSON.stringify([
+      comparison.mode,
+      comparison.baseRevision ?? null,
+      comparison.targetRevision ?? null,
+      comparison.commit ?? null,
+    ]);
+
+  return `reviewed-files:${createHash('sha256')
+    .update(JSON.stringify([repositoryIdentity, comparisonIdentity]))
+    .digest('hex')}`;
+}
+
+function getContentHash(content: Buffer | undefined): string | null {
+  return content
+    ? createHash('sha256').update(content).digest('hex')
+    : null;
 }
 
 function createNonce(): string {
