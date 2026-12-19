@@ -579,33 +579,35 @@ function getWebviewHtml(): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style nonce="${nonce}">
     body { color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 0 8px; }
-    label { display: block; margin: 10px 0 4px; }
     select { box-sizing: border-box; width: 100%; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border); padding: 4px; }
-    #status { margin: 10px 0; color: var(--vscode-descriptionForeground); white-space: pre-wrap; }
+    #mode, #commit { margin-top: 6px; }
+    #branch-controls { display: flex; gap: 6px; margin-top: 6px; }
+    #branch-controls[hidden], #commit-controls[hidden] { display: none; }
+    #branch-controls select { flex: 1; min-width: 0; }
+    #status { margin: 6px 0; color: var(--vscode-descriptionForeground); white-space: pre-wrap; }
     ul { list-style: none; margin: 0; padding-left: 16px; }
-    #tree { margin: 12px -8px 0; }
-    details > summary { cursor: pointer; list-style-position: outside; }
+    #tree { margin: 8px -8px 0; }
+    details > summary { display: flex; align-items: center; cursor: pointer; list-style: none; }
+    details > summary::-webkit-details-marker { display: none; }
+    details > summary::before { content: ""; flex: 0 0 6px; height: 6px; margin: 0 8px 0 4px; border-right: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); border-bottom: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); transform: rotate(-45deg); }
+    details[open] > summary::before { transform: rotate(45deg); }
     .file { display: block; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0; cursor: pointer; font: inherit; }
     .file:hover { background: var(--vscode-list-hoverBackground); }
     .detail { color: var(--vscode-descriptionForeground); padding-left: 4px; }
   </style>
 </head>
 <body>
-  <label for="mode">Review mode</label>
-  <select id="mode">
+  <select id="mode" aria-label="Review mode">
     <option value="local">Local changes</option>
     <option value="branch">Branch changes</option>
     <option value="commit">Commit changes</option>
   </select>
   <section id="branch-controls" hidden>
-    <label for="target-branch">Branch</label>
-    <select id="target-branch"></select>
-    <label for="base-branch">Compare with</label>
-    <select id="base-branch"></select>
+    <select id="target-branch" aria-label="Branch to review"></select>
+    <select id="base-branch" aria-label="Compare with branch"></select>
   </section>
   <section id="commit-controls" hidden>
-    <label id="commit-label" for="commit">Commit</label>
-    <select id="commit"></select>
+    <select id="commit" aria-label="Commit"></select>
   </section>
   <div id="status" role="status" aria-live="polite"></div>
   <div id="tree"></div>
@@ -617,7 +619,6 @@ function getWebviewHtml(): string {
     const targetBranch = document.getElementById('target-branch');
     const baseBranch = document.getElementById('base-branch');
     const commit = document.getElementById('commit');
-    const commitLabel = document.getElementById('commit-label');
     const status = document.getElementById('status');
     const tree = document.getElementById('tree');
 
@@ -698,7 +699,7 @@ function getWebviewHtml(): string {
         setOptions(targetBranch, message.branches, message.targetBranch, (value) => value, (value) => value);
         setOptions(baseBranch, message.branches, message.baseBranch, (value) => value, (value) => value);
         setOptions(commit, message.commits, message.selectedCommit, (value) => value.revision, (value) => value.subject + ' — ' + value.revision.slice(0, 8));
-        commitLabel.textContent = message.currentBranch ? 'Commit on ' + message.currentBranch : 'Commit';
+        commit.setAttribute('aria-label', message.currentBranch ? 'Commit on ' + message.currentBranch : 'Commit');
       } else if (message.type === 'nodes') {
         tree.replaceChildren();
         renderNodes(message.nodes, tree);
