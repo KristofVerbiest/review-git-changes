@@ -24,6 +24,22 @@ export class DiffContentStore {
   }
 }
 
+export class DiffContentSession {
+  private readonly uris = new Set<string>();
+
+  constructor(private readonly store: DiffContentStore) {}
+
+  register(uri: string, filePath: string, content: Buffer | undefined): void {
+    this.store.register(uri, filePath, content);
+    this.uris.add(uri);
+  }
+
+  releaseAll(): void {
+    this.uris.forEach((uri) => this.store.release(uri));
+    this.uris.clear();
+  }
+}
+
 export function isDiffContentSupported(content: Buffer | undefined): boolean {
   return decodeDiffContent(content) !== undefined;
 }

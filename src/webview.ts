@@ -1,0 +1,54 @@
+import * as vscode from 'vscode';
+
+export function getWebviewHtml(
+  webview: vscode.Webview,
+  extensionUri: vscode.Uri,
+): string {
+  const nonce = createNonce();
+  const codiconsCssUri = webview.asWebviewUri(
+    vscode.Uri.joinPath(extensionUri, 'node_modules', '@vscode', 'codicons', 'dist', 'codicon.css'),
+  );
+  const styleUri = webview.asWebviewUri(
+    vscode.Uri.joinPath(extensionUri, 'media', 'review.css'),
+  );
+  const scriptUri = webview.asWebviewUri(
+    vscode.Uri.joinPath(extensionUri, 'media', 'review.js'),
+  );
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}' ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}' ${webview.cspSource};">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="${codiconsCssUri}">
+  <link rel="stylesheet" href="${styleUri}">
+</head>
+<body>
+  <select id="mode" aria-label="Review mode">
+    <option value="local">Local changes</option>
+    <option value="branch">Branch changes</option>
+    <option value="commit">Commit changes</option>
+  </select>
+  <section id="branch-controls" hidden>
+    <select id="target-branch" aria-label="Branch to review"></select>
+    <select id="base-branch" aria-label="Compare with branch"></select>
+  </section>
+  <section id="commit-controls" hidden>
+    <select id="commit" aria-label="Commit"></select>
+  </section>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="tree"></div>
+  <script nonce="${nonce}" src="${scriptUri}"></script>
+</body>
+</html>`;
+}
+
+function createNonce(): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let nonce = '';
+  for (let index = 0; index < 32; index++) {
+    nonce += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
+  }
+  return nonce;
+}

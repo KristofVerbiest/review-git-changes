@@ -1,0 +1,45 @@
+body { color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 0 8px; }
+select { box-sizing: border-box; width: 100%; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border); padding: 4px; }
+#mode, #commit { margin-top: 6px; }
+#branch-controls { display: flex; gap: 6px; margin-top: 6px; }
+#branch-controls[hidden], #commit-controls[hidden] { display: none; }
+#branch-controls select { flex: 1; min-width: 0; }
+#status { margin: 6px 0; color: var(--vscode-descriptionForeground); white-space: pre-wrap; }
+ul { box-sizing: border-box; width: 100%; list-style: none; margin: 0; padding-left: 16px; }
+#tree { margin: 8px -8px 0; }
+li, details { box-sizing: border-box; width: 100%; }
+details > summary { box-sizing: border-box; display: flex; align-items: center; width: 100%; cursor: pointer; list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary.selected, .file-row.selected { position: relative; z-index: 0; background: transparent; color: var(--vscode-foreground); outline: none; }
+details > summary.selected::after, .file-row.selected::after { content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: calc(-1 * var(--row-indent)); border-radius: 2px; background: var(--vscode-list-hoverBackground); box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); pointer-events: none; }
+details > summary::before { content: ""; flex: 0 0 6px; height: 6px; margin: 0 8px 0 4px; border-right: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); border-bottom: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); transform: rotate(-45deg); }
+details[open] > summary::before { transform: rotate(45deg); }
+.directory-row { position: relative; display: flex; align-items: flex-start; width: 100%; }
+.directory-details { flex: 1; min-width: 0; }
+.review-checkbox { position: absolute; z-index: 1; left: 0; width: 14px; height: 14px; margin: 3px 0 0; cursor: pointer; }
+.review-checkbox input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.review-checkbox span { box-sizing: border-box; position: absolute; inset: 0; border: 1px solid var(--vscode-checkbox-border, var(--vscode-contrastBorder, var(--vscode-foreground))); border-radius: 2px; background: var(--vscode-checkbox-background, var(--vscode-input-background)); pointer-events: none; }
+.review-checkbox input:checked + span::after { content: ""; position: absolute; left: 3px; top: 0; width: 4px; height: 7px; border: solid var(--vscode-checkbox-foreground, var(--vscode-foreground)); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.review-checkbox input:focus-visible + span { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+.directory-label { flex: 1; }
+.file-row { box-sizing: border-box; position: relative; display: flex; align-items: center; width: 100%; }
+.file { box-sizing: border-box; display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0 3px 12px; cursor: pointer; font: inherit; }
+.file:hover { background: var(--vscode-list-hoverBackground); }
+.open-file { display: none; flex: 0 0 24px; align-items: center; justify-content: center; height: 22px; padding: 2px; color: var(--vscode-icon-foreground, var(--vscode-foreground)); background: transparent; border: 0; border-radius: 3px; cursor: pointer; }
+.file-row:hover .open-file, .file-row.selected .open-file, .file-row:focus-within .open-file { display: inline-flex; }
+.open-file:hover { background: var(--vscode-toolbar-hoverBackground); }
+.open-file .codicon { font-size: 16px; }
+.file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-row[data-status="deleted"] .file-name { text-decoration: line-through; }
+.unsupported-warning { flex: 0 0 auto; color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground)); cursor: help; }
+.detail { display: flex; align-items: center; gap: 8px; padding-left: 4px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
+.layer-badge { min-width: 10px; text-align: center; font-size: 0.9em; font-weight: 600; cursor: help; }
+.status { min-width: 12px; margin-right: 8px; text-align: right; font-weight: 600; }
+.status[data-status="added"], .status[data-layer="untracked"] { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
+.status[data-status="deleted"] { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-foreground)); }
+.status[data-status="modified"] { color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-foreground)); }
+.status[data-status="renamed"] { color: var(--vscode-gitDecoration-renamedResourceForeground, var(--vscode-foreground)); }
+.line-counts { display: flex; gap: 6px; margin-left: auto; font-size: 0.9em; }
+.line-count { white-space: nowrap; }
+.line-count.added { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
+.line-count.removed { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-foreground)); }

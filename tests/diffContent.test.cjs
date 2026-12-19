@@ -1,10 +1,22 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
+  DiffContentSession,
   DiffContentStore,
   isDiffContentSupported,
   UnsupportedDiffContentError,
 } = require('../out/diffContent.js');
+
+test('diff sessions release every registered URI together', () => {
+  const store = new DiffContentStore();
+  const session = new DiffContentSession(store);
+  session.register('review://one/before', 'one.ts', Buffer.from('before'));
+  session.register('review://one/after', 'one.ts', Buffer.from('after'));
+
+  session.releaseAll();
+  assert.throws(() => store.get('review://one/before'), /no longer available/);
+  assert.throws(() => store.get('review://one/after'), /no longer available/);
+});
 
 test('serves registered text and empty sides and releases closed documents', () => {
   const store = new DiffContentStore();
