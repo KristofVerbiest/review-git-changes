@@ -827,6 +827,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
     .open-file:hover { background: var(--vscode-toolbar-hoverBackground); }
     .open-file .codicon { font-size: 16px; }
     .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .file-row[data-status="deleted"] .file-name { text-decoration: line-through; }
     .unsupported-warning { flex: 0 0 auto; color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground)); cursor: help; }
     .detail { display: flex; align-items: center; gap: 8px; padding-left: 4px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
     .layer-badge { min-width: 10px; text-align: center; font-size: 0.9em; font-weight: 600; cursor: help; }
@@ -929,6 +930,7 @@ function getWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): stri
           row.dataset.id = node.id;
           row.dataset.treeKey = node.id;
           row.dataset.unsupported = String(node.unsupported);
+          row.dataset.status = node.status;
           row.style.setProperty('--row-indent', (depth * 16) + 'px');
           row.setAttribute('aria-selected', String(node.id === selectedKey));
           if (node.id === selectedKey) row.classList.add('selected');
