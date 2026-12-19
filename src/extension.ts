@@ -54,11 +54,10 @@ class ReviewTreeDataProvider implements vscode.TreeDataProvider<ReviewTreeNode> 
     if (element.kind === 'directory') {
       const directory = new vscode.TreeItem(
         element.label,
-        vscode.TreeItemCollapsibleState.Collapsed,
+        vscode.TreeItemCollapsibleState.Expanded,
       );
       directory.id = element.id;
       directory.contextValue = 'gitChangeReview.directory';
-      directory.iconPath = vscode.ThemeIcon.Folder;
       directory.tooltip = element.path;
       return directory;
     }
@@ -66,7 +65,6 @@ class ReviewTreeDataProvider implements vscode.TreeDataProvider<ReviewTreeNode> 
     const item = new vscode.TreeItem(element.label, vscode.TreeItemCollapsibleState.None);
     item.id = element.id;
     item.contextValue = 'gitChangeReview.file';
-    item.iconPath = new vscode.ThemeIcon('file');
     item.description = fileDescription(element);
     item.tooltip = `${element.path} (${fileDescription(element)})`;
     item.command = {
