@@ -12,7 +12,10 @@
     "Other"
   ],
   "activationEvents": [
-    "onCommand:gitChangeReview.showRepository"
+    "onCommand:gitChangeReview.showRepository",
+    "onCommand:gitChangeReview.startReview",
+    "onCommand:gitChangeReview.refreshReview",
+    "onView:gitChangeReview.changes"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -20,8 +23,38 @@
       {
         "command": "gitChangeReview.showRepository",
         "title": "Git Change Review: Show Current Repository"
+      },
+      {
+        "command": "gitChangeReview.startReview",
+        "title": "Git Change Review: Start Review"
+      },
+      {
+        "command": "gitChangeReview.refreshReview",
+        "title": "Git Change Review: Refresh Review"
       }
-    ]
+    ],
+    "views": {
+      "scm": [
+        {
+          "id": "gitChangeReview.changes",
+          "name": "Git Change Review"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "gitChangeReview.startReview",
+          "when": "view == gitChangeReview.changes",
+          "group": "navigation"
+        },
+        {
+          "command": "gitChangeReview.refreshReview",
+          "when": "view == gitChangeReview.changes",
+          "group": "navigation"
+        }
+      ]
+    }
   },
   "scripts": {
     "compile": "tsc -p ./",
