@@ -8,11 +8,11 @@ const test = require('node:test');
 const { ComparisonError, GitComparisonEngine } = require('../out/comparison.js');
 
 async function createRepository(t) {
-  const repositoryPath = await mkdtemp(path.join(os.tmpdir(), 'git-change-review-'));
+  const repositoryPath = await mkdtemp(path.join(os.tmpdir(), 'review-git-changes-'));
   t.after(() => rm(repositoryPath, { recursive: true, force: true }));
 
   git(repositoryPath, ['init', '--initial-branch=main']);
-  git(repositoryPath, ['config', 'user.name', 'Git Change Review Tests']);
+  git(repositoryPath, ['config', 'user.name', 'Review Git Changes Tests']);
   git(repositoryPath, ['config', 'user.email', 'tests@example.invalid']);
   git(repositoryPath, ['config', 'core.autocrlf', 'false']);
   return repositoryPath;

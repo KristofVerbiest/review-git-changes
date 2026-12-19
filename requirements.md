@@ -1,4 +1,4 @@
-# VS Code Git Change Review
+# VS Code Review Git Changes
 
 ## Purpose
 

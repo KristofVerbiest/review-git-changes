@@ -18,8 +18,8 @@ import {
   type ReviewTreeNode,
 } from './reviewTree';
 
-const viewId = 'gitChangeReview.changes';
-const diffScheme = 'git-change-review-diff';
+const viewId = 'reviewGitChanges.changes';
+const diffScheme = 'review-git-changes-diff';
 const refreshDebounceMilliseconds = 300;
 
 interface GitRepository {
@@ -547,7 +547,7 @@ class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Dis
     if (error instanceof UnsupportedDiffContentError) {
       void vscode.window.showWarningMessage(message);
     } else {
-      void vscode.window.showErrorMessage(`Git Change Review: ${message}`);
+      void vscode.window.showErrorMessage(`Review Git Changes: ${message}`);
     }
     this.postStatus(message);
   }

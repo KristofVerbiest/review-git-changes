@@ -2,12 +2,12 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run Git Change Review Extension",
+      "name": "Run Review Git Changes Extension",
       "type": "extensionHost",
       "request": "launch",
       "args": [
         "--extensionDevelopmentPath=${workspaceFolder}",
-        "${config:gitChangeReview.developmentWorkspace}"
+        "${config:reviewGitChanges.developmentWorkspace}"
       ],
       "outFiles": [
         "${workspaceFolder}/out/**/*.js"

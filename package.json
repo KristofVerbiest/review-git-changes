@@ -1,6 +1,6 @@
 {
-  "name": "git-change-review",
-  "displayName": "Git Change Review",
+  "name": "review-git-changes",
+  "displayName": "Review Git Changes",
   "description": "Review local Git changes with VS Code navigation.",
   "license": "MIT",
   "publisher": "local",
@@ -12,23 +12,23 @@
     "Other"
   ],
   "activationEvents": [
-    "onView:gitChangeReview.changes"
+    "onView:reviewGitChanges.changes"
   ],
   "main": "./out/extension.js",
   "contributes": {
     "views": {
       "scm": [
         {
-          "id": "gitChangeReview.changes",
+          "id": "reviewGitChanges.changes",
           "name": "Change review",
           "type": "webview"
         }
       ]
     },
     "configuration": {
-      "title": "Git Change Review",
+      "title": "Review Git Changes",
       "properties": {
-        "gitChangeReview.developmentWorkspace": {
+        "reviewGitChanges.developmentWorkspace": {
           "type": "string",
           "default": "",
           "scope": "window",
