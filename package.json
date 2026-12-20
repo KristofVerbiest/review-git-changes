@@ -3,7 +3,7 @@
   "displayName": "Review Git Changes",
   "description": "Review local Git changes with VS Code navigation.",
   "license": "MIT",
-  "publisher": "local",
+  "publisher": "kristofverbiest",
   "version": "0.1.0",
   "repository": {
     "type": "git",
