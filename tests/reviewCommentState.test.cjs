@@ -1,0 +1,51 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const {
+  appendReviewComment,
+  getReviewCommentsStorageKey,
+  getUnresolvedReviewCommentCount,
+} = require('../out/reviewCommentState.js');
+
+function thread(overrides = {}) {
+  return {
+    id: 'thread',
+    path: 'src/file.ts',
+    side: 'after',
+    startLine: 0,
+    endLine: 0,
+    resolved: false,
+    comments: [{ body: 'Review this', author: 'You', timestamp: 0 }],
+    ...overrides,
+  };
+}
+
+test('stores comments separately for each review comparison', () => {
+  assert.notEqual(
+    getReviewCommentsStorageKey('review-a'),
+    getReviewCommentsStorageKey('review-b'),
+  );
+});
+
+test('counts only unresolved comment threads on the matching file and layer', () => {
+  const threads = [
+    thread(),
+    thread({ id: 'resolved', resolved: true }),
+    thread({ id: 'empty', comments: [] }),
+    thread({ id: 'other-file', path: 'src/other.ts' }),
+    thread({ id: 'staged', layer: 'staged' }),
+  ];
+
+  assert.equal(getUnresolvedReviewCommentCount(threads, 'src/file.ts'), 1);
+  assert.equal(getUnresolvedReviewCommentCount(threads, 'src/file.ts', 'staged'), 1);
+});
+
+test('adding a reply appends it and reopens a resolved thread', () => {
+  const resolved = thread({ resolved: true });
+  const reply = { body: 'Fixed in the next commit', author: 'Coding Agent', timestamp: 1 };
+
+  assert.deepEqual(appendReviewComment(resolved, reply), {
+    ...resolved,
+    resolved: false,
+    comments: [...resolved.comments, reply],
+  });
+});

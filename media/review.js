@@ -130,6 +130,20 @@ function renderNodes(nodes, parent, depth = 0) {
         removed.setAttribute('aria-label', removed.title);
         counts.append(removed);
       }
+      if (node.unresolvedComments > 0) {
+        const comments = document.createElement('span');
+        comments.className = 'comment-count';
+        comments.title = node.unresolvedComments + ' unresolved review comment'
+          + (node.unresolvedComments === 1 ? '' : 's') + '; click to open the diff';
+        comments.setAttribute('aria-label', comments.title);
+        const icon = document.createElement('span');
+        icon.className = 'codicon codicon-comment-discussion';
+        icon.setAttribute('aria-hidden', 'true');
+        const count = document.createElement('span');
+        count.textContent = String(node.unresolvedComments);
+        comments.append(icon, count);
+        detail.append(comments);
+      }
       detail.append(counts, status);
       row.append(button);
       if (node.status !== 'deleted') {

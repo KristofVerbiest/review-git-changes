@@ -12,6 +12,8 @@ import {
   UnsupportedDiffContentError,
 } from './diffContent';
 import { getLineChangeCounts } from './lineChanges';
+import { ReviewCommentController } from './reviewComments';
+import type { StoredReviewCommentThread } from './reviewCommentState';
 import {
   selectGitRepository as selectRepository,
   type SelectedRepository,
@@ -111,6 +113,7 @@ type SerializedTreeNode =
     readonly addedLines?: number;
     readonly removedLines?: number;
     readonly unsupported: boolean;
+    readonly unresolvedComments: number;
   };
 
 interface ReviewRequest {
@@ -129,7 +132,10 @@ export const diffContentStore = new DiffContentStore();
 let diffSequence = 0;
 
 export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
-  constructor(private readonly context: vscode.ExtensionContext) {}
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly comments: ReviewCommentController,
+  ) {}
 
   private view: vscode.WebviewView | undefined;
   private repository: SelectedRepository | undefined;
@@ -468,6 +474,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       );
       const unsupported = !isDiffContentSupported(node.change.previousContent)
         || !isDiffContentSupported(node.change.currentContent);
+      const reviewStorageKey = this.reviewStateStorageKey;
       return {
         kind: 'file',
         id: node.id,
@@ -479,6 +486,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         addedLines: lineChanges?.added,
         removedLines: lineChanges?.removed,
         unsupported,
+        unresolvedComments: reviewStorageKey
+          ? this.comments.getUnresolvedCount(
+            reviewStorageKey,
+            node.path,
+            node.change.layer,
+          )
+          : 0,
       };
     });
   }
@@ -509,7 +523,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   }
 
   private async openDiff(node: FileNode): Promise<void> {
-    if (!this.activeReview) {
+    if (!this.activeReview || !this.reviewStateStorageKey) {
       throw new Error('Select a review to open a change diff.');
     }
     if (
@@ -526,6 +540,18 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     try {
       session.register(before.toString(), node.path, node.change.previousContent);
       session.register(after.toString(), node.path, node.change.currentContent);
+      this.comments.attach(before, {
+        reviewStorageKey: this.reviewStateStorageKey,
+        path: node.path,
+        layer: node.change.layer,
+        side: 'before',
+      });
+      this.comments.attach(after, {
+        reviewStorageKey: this.reviewStateStorageKey,
+        path: node.path,
+        layer: node.change.layer,
+        side: 'after',
+      });
       const layer = node.change.layer ? ` (${node.change.layer})` : '';
       await vscode.commands.executeCommand(
         'vscode.diff',
@@ -535,13 +561,15 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         { preview: false },
       );
     } catch (error) {
+      this.comments.disposeDocument(before);
+      this.comments.disposeDocument(after);
       session.releaseAll();
       throw error;
     }
   }
 
   private async openDirectoryDiff(nodes: readonly FileNode[], directoryPath: string): Promise<void> {
-    if (!this.activeReview || !this.repository) {
+    if (!this.activeReview || !this.repository || !this.reviewStateStorageKey) {
       throw new Error('Select a review before opening directory changes.');
     }
     const directoryLabel = directoryPath || 'All changes';
@@ -552,6 +580,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
 
     const entries: [vscode.Uri, vscode.Uri | undefined, vscode.Uri | undefined][] = [];
     const session = new DiffContentSession(diffContentStore);
+    const commentUris: vscode.Uri[] = [];
     for (const node of nodes) {
       if (
         !isDiffContentSupported(node.change.previousContent)
@@ -566,11 +595,25 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       try {
         session.register(before.toString(), node.path, node.change.previousContent);
         session.register(after.toString(), node.path, node.change.currentContent);
+        this.comments.attach(before, {
+          reviewStorageKey: this.reviewStateStorageKey,
+          path: node.path,
+          layer: node.change.layer,
+          side: 'before',
+        });
+        this.comments.attach(after, {
+          reviewStorageKey: this.reviewStateStorageKey,
+          path: node.path,
+          layer: node.change.layer,
+          side: 'after',
+        });
+        commentUris.push(before, after);
         entries.push([after, before, after]);
       } catch (error) {
         if (error instanceof UnsupportedDiffContentError) {
           continue;
         }
+        commentUris.forEach((uri) => this.comments.disposeDocument(uri));
         session.releaseAll();
         throw error;
       }
@@ -587,10 +630,44 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         entries,
       );
     } catch (error) {
+      commentUris.forEach((uri) => this.comments.disposeDocument(uri));
       session.releaseAll();
       throw error;
     }
 
+  }
+
+  refreshComments(): void {
+    if (this.activeReview) {
+      this.postReviewTree();
+    }
+  }
+
+  async getReviewComments(
+    includeResolved = false,
+  ): Promise<{ readonly comparison: string; readonly threads: readonly StoredReviewCommentThread[] }> {
+    if (!this.activeReview) {
+      await this.initialize();
+    }
+    if (!this.activeReview || !this.reviewStateStorageKey) {
+      throw new Error('Open Review Git Changes and load a comparison before asking the agent to read review comments.');
+    }
+
+    return {
+      comparison: this.activeReview.title,
+      threads: this.comments.getThreads(this.reviewStateStorageKey, includeResolved),
+    };
+  }
+
+  async replyToReviewComment(threadId: string, reply: string): Promise<void> {
+    if (!this.activeReview) {
+      await this.initialize();
+    }
+    if (!this.activeReview || !this.reviewStateStorageKey) {
+      throw new Error('Open Review Git Changes and load a comparison before replying to review comments.');
+    }
+
+    await this.comments.addAgentReply(this.reviewStateStorageKey, threadId, reply);
   }
 
   private post(message: ViewControls | ViewNodes | ViewStatus): void {

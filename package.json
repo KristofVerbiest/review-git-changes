@@ -10,16 +10,126 @@
     "url": "https://github.com/KristofVerbiest/review-git-changes.git"
   },
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.100.0"
   },
   "categories": [
     "Other"
   ],
   "activationEvents": [
-    "onView:reviewGitChanges.changes"
+    "onView:reviewGitChanges.changes",
+    "onLanguageModelTool:review-git-changes_get_review_comments",
+    "onLanguageModelTool:review-git-changes_reply_to_review_comment"
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "languageModelTools": [
+      {
+        "name": "review-git-changes_get_review_comments",
+        "toolReferenceName": "getReviewComments",
+        "displayName": "Get Review Comments",
+        "userDescription": "Read comment threads in the active Git review.",
+        "modelDescription": "Read inline review comments for the active Review Git Changes comparison, including file path, diff side, line number, thread ID, resolution state, and replies. If no comparison is loaded, initializes local changes. Select a branch or commit comparison in the Review Git Changes view before asking about its comments.",
+        "canBeReferencedInPrompt": true,
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "includeResolved": {
+              "type": "boolean",
+              "description": "Include resolved comment threads as well as unresolved ones."
+            }
+          }
+        }
+      },
+      {
+        "name": "review-git-changes_reply_to_review_comment",
+        "toolReferenceName": "replyToReviewComment",
+        "displayName": "Reply to Review Comment",
+        "userDescription": "Post a reply to an existing inline review comment.",
+        "modelDescription": "Post a reply to an existing thread from the currently loaded Review Git Changes comparison. First call getReviewComments to obtain a valid thread ID. Replies are stored with the local review comments; this does not post to a Git hosting service.",
+        "canBeReferencedInPrompt": true,
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "threadId": {
+              "type": "string",
+              "description": "Thread ID returned by getReviewComments for the active comparison."
+            },
+            "reply": {
+              "type": "string",
+              "description": "Reply text to add to that comment thread."
+            }
+          },
+          "required": [
+            "threadId",
+            "reply"
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "reviewGitChanges.createComment",
+        "title": "Add Review Comment",
+        "enablement": "!commentIsEmpty"
+      },
+      {
+        "command": "reviewGitChanges.replyComment",
+        "title": "Reply to Review Comment",
+        "enablement": "!commentIsEmpty"
+      },
+      {
+        "command": "reviewGitChanges.resolveComment",
+        "title": "Resolve Review Comment"
+      },
+      {
+        "command": "reviewGitChanges.reopenComment",
+        "title": "Reopen Review Comment"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "reviewGitChanges.createComment",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.replyComment",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.resolveComment",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.reopenComment",
+          "when": "false"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "reviewGitChanges.createComment",
+          "group": "inline",
+          "when": "commentController == review-git-changes.comments && commentThreadIsEmpty"
+        },
+        {
+          "command": "reviewGitChanges.replyComment",
+          "group": "inline",
+          "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "reviewGitChanges.resolveComment",
+          "group": "navigation",
+          "when": "commentController == review-git-changes.comments && commentThread == unresolved"
+        },
+        {
+          "command": "reviewGitChanges.reopenComment",
+          "group": "navigation",
+          "when": "commentController == review-git-changes.comments && commentThread == resolved"
+        }
+      ]
+    },
     "views": {
       "scm": [
         {
@@ -52,7 +162,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "@types/vscode": "~1.90.0",
+    "@types/vscode": "~1.100.0",
     "@vscode/vsce": "^4.1.1",
     "typescript": "^7.1.2"
   }

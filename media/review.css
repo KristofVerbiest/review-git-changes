@@ -41,5 +41,6 @@ details[open] > summary::before { transform: rotate(45deg); }
 .status[data-status="renamed"] { color: var(--vscode-gitDecoration-renamedResourceForeground, var(--vscode-foreground)); }
 .line-counts { display: flex; gap: 6px; margin-left: auto; font-size: 0.9em; }
 .line-count { white-space: nowrap; }
+.comment-count { display: inline-flex; align-items: center; gap: 3px; color: var(--vscode-editorInfo-foreground, var(--vscode-descriptionForeground)); }
 .line-count.added { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
 .line-count.removed { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-foreground)); }
