@@ -617,7 +617,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         'vscode.diff',
         before,
         after,
-        `${node.path}${layer} â€” ${this.activeReview.title}`,
+        `${node.path}${layer} ${this.activeReview.title}`,
         { preview: false },
       );
       if (this.comments.getThreads(reviewStorageKey, true).some((thread) =>
@@ -692,7 +692,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     try {
       await vscode.commands.executeCommand(
         'vscode.changes',
-        `${directoryLabel} â€” ${this.activeReview.title}`,
+        `${directoryLabel} ${this.activeReview.title}`,
         entries,
       );
       if (nodes.some((node) => this.comments.getThreads(reviewStorageKey, true).some((thread) =>
