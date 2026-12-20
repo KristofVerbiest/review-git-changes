@@ -522,7 +522,63 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       && !this.commits.some((commit) => commit.revision === this.selectedCommit)) {
       this.selectedCommit = this.commits[0]?.revision;
     }
-    await this.runSelectedReview();
+    
+    // If we have an active review and the mode is not changing, perform a more efficient refresh
+    if (this.activeReview && this.engine && this.repository) {
+      try {
+        await this.refreshReviewTree();
+      } catch (error) {
+        // Fall back to full refresh if incremental fails
+        await this.runSelectedReview();
+      }
+    } else {
+      await this.runSelectedReview();
+    }
+  }
+
+  private async refreshReviewTree(): Promise<void> {
+    if (!this.engine || !this.repository || !this.activeReview) {
+      return;
+    }
+
+    // Get the current comparison without clearing state
+    let comparison: GitComparison;
+    try {
+      switch (this.mode) {
+        case 'local':
+          comparison = await this.engine.getUncommittedChanges();
+          break;
+        case 'branch':
+          if (!this.targetBranch || !this.baseBranch) {
+            throw new Error('Branches not selected');
+          }
+          comparison = await this.engine.compareBranches(this.targetBranch, this.baseBranch);
+          break;
+        case 'commit':
+          if (!this.selectedCommit) {
+            throw new Error('Commit not selected');
+          }
+          comparison = await this.engine.compareCommit(this.selectedCommit);
+          break;
+        default:
+          throw new Error(`Unknown mode: ${this.mode}`);
+      }
+    } catch (error) {
+      // If we can't get the comparison, just re-use existing data
+      return;
+    }
+
+    if (comparison.files.length === 0) {
+      this.postStatus('No changes in this comparison.');
+      return;
+    }
+
+    // Build new tree without clearing state - this avoids posting empty nodes that cause flashes
+    const newTree = buildReviewTree(comparison.files);
+    
+    // Update the tree directly and post the updated tree (avoiding empty node posting)
+    this.reviewTree = newTree;
+    this.postReviewTree();
   }
 
   private async openDiff(node: FileNode): Promise<void> {
