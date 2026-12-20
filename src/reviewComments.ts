@@ -191,10 +191,22 @@ export class ReviewCommentController implements vscode.Disposable {
     }
 
     const savedBody = stored.comments[reference.index].body;
-    this.savedBodiesByComment.set(comment, savedBody);
-    comment.body = savedBody;
-    comment.mode = vscode.CommentMode.Editing;
-    comment.contextValue = 'editing';
+    const liveThread = this.threadsById.get(reference.threadId);
+    if (!liveThread) {
+      throw new Error('This comment is no longer available.');
+    }
+
+    const editingComment: vscode.Comment = {
+      ...comment,
+      body: savedBody,
+      mode: vscode.CommentMode.Editing,
+      contextValue: 'editing',
+    };
+    this.referencesByComment.set(editingComment, reference);
+    this.savedBodiesByComment.set(editingComment, savedBody);
+    liveThread.comments = liveThread.comments.map((entry) =>
+      entry === comment ? editingComment : entry,
+    );
   }
 
   async saveEdit(comment: vscode.Comment): Promise<void> {
@@ -214,28 +226,31 @@ export class ReviewCommentController implements vscode.Disposable {
         index === reference.index ? { ...entry, body } : entry,
       ),
     };
-    await this.updateStoredThread(reference.reviewStorageKey, updatedThread);
-
     const liveThread = this.threadsById.get(reference.threadId);
-    if (liveThread) {
-      liveThread.comments = this.toComments(reference.reviewStorageKey, updatedThread);
-    } else {
-      comment.body = body;
-      comment.mode = vscode.CommentMode.Preview;
-      comment.contextValue = 'editable';
+    if (!liveThread) {
+      throw new Error('This comment is no longer available.');
     }
+    await this.updateStoredThread(reference.reviewStorageKey, updatedThread);
+    liveThread.comments = this.toComments(reference.reviewStorageKey, updatedThread);
     this.savedBodiesByComment.delete(comment);
     this.onDidChange();
   }
 
   cancelEdit(comment: vscode.Comment): void {
+    const reference = this.referencesByComment.get(comment);
     const savedBody = this.savedBodiesByComment.get(comment);
-    if (savedBody === undefined || !this.referencesByComment.has(comment)) {
+    const liveThread = reference ? this.threadsById.get(reference.threadId) : undefined;
+    if (savedBody === undefined || !reference || !liveThread) {
       throw new Error('This comment is not being edited.');
     }
-    comment.body = savedBody;
-    comment.mode = vscode.CommentMode.Preview;
-    comment.contextValue = 'editable';
+    liveThread.comments = liveThread.comments.map((entry) => entry === comment
+      ? {
+        ...entry,
+        body: savedBody,
+        mode: vscode.CommentMode.Preview,
+        contextValue: 'editable',
+      }
+      : entry);
     this.savedBodiesByComment.delete(comment);
   }
 
