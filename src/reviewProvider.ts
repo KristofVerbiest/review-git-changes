@@ -114,6 +114,7 @@ type SerializedTreeNode =
     readonly removedLines?: number;
     readonly unsupported: boolean;
     readonly unresolvedComments: number;
+    readonly resolvedComments: number;
   };
 
 interface ReviewRequest {
@@ -475,6 +476,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       const unsupported = !isDiffContentSupported(node.change.previousContent)
         || !isDiffContentSupported(node.change.currentContent);
       const reviewStorageKey = this.reviewStateStorageKey;
+      const commentCounts = reviewStorageKey
+        ? this.comments.getCommentCounts(
+          reviewStorageKey,
+          node.path,
+          node.change.layer,
+        )
+        : { unresolved: 0, resolved: 0 };
       return {
         kind: 'file',
         id: node.id,
@@ -486,13 +494,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         addedLines: lineChanges?.added,
         removedLines: lineChanges?.removed,
         unsupported,
-        unresolvedComments: reviewStorageKey
-          ? this.comments.getUnresolvedCount(
-            reviewStorageKey,
-            node.path,
-            node.change.layer,
-          )
-          : 0,
+        unresolvedComments: commentCounts.unresolved,
+        resolvedComments: commentCounts.resolved,
       };
     });
   }

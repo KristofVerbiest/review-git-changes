@@ -3,6 +3,7 @@ const test = require('node:test');
 const {
   appendReviewComment,
   findStoredCommentIndex,
+  getReviewCommentCounts,
   getLastUserCommentIndex,
   getReviewCommentsStorageKey,
   getUnresolvedReviewCommentCount,
@@ -40,6 +41,10 @@ test('counts only unresolved comment threads on the matching file and layer', ()
 
   assert.equal(getUnresolvedReviewCommentCount(threads, 'src/file.ts'), 1);
   assert.equal(getUnresolvedReviewCommentCount(threads, 'src/file.ts', 'staged'), 1);
+  assert.deepEqual(getReviewCommentCounts(threads, 'src/file.ts'), {
+    unresolved: 1,
+    resolved: 1,
+  });
 });
 
 test('adding a reply appends it and reopens a resolved thread', () => {

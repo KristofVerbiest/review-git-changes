@@ -3,8 +3,8 @@ import * as vscode from 'vscode';
 import {
   appendReviewComment,
   findStoredCommentIndex,
+  getReviewCommentCounts,
   getLastUserCommentIndex,
-  getUnresolvedReviewCommentCount,
   getReviewCommentsStorageKey,
   removeReviewCommentThread,
   type StoredReviewComment,
@@ -316,16 +316,16 @@ export class ReviewCommentController implements vscode.Disposable {
     this.controller.dispose();
   }
 
-  getUnresolvedCount(
+  getCommentCounts(
     reviewStorageKey: string,
     path: string,
     layer?: string,
-  ): number {
+  ): { readonly unresolved: number; readonly resolved: number } {
     const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(
       getReviewCommentsStorageKey(reviewStorageKey),
       [],
     );
-    return getUnresolvedReviewCommentCount(threads, path, layer);
+    return getReviewCommentCounts(threads, path, layer);
   }
 
   private getCommentReference(comment: vscode.Comment): ReviewCommentReference {

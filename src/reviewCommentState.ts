@@ -81,10 +81,26 @@ export function getUnresolvedReviewCommentCount(
   filePath: string,
   layer?: string,
 ): number {
-  return threads.filter((thread) =>
-    thread.path === filePath
-    && thread.layer === layer
-    && !thread.resolved
-    && thread.comments.length > 0,
-  ).length;
+  return getReviewCommentCounts(threads, filePath, layer).unresolved;
+}
+
+export function getReviewCommentCounts(
+  threads: readonly StoredReviewCommentThread[],
+  filePath: string,
+  layer?: string,
+): { readonly unresolved: number; readonly resolved: number } {
+  return threads.reduce(
+    (counts, thread) => {
+      if (thread.path !== filePath || thread.layer !== layer || thread.comments.length === 0) {
+        return counts;
+      }
+      if (thread.resolved) {
+        counts.resolved++;
+      } else {
+        counts.unresolved++;
+      }
+      return counts;
+    },
+    { unresolved: 0, resolved: 0 },
+  );
 }
