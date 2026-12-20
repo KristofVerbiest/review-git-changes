@@ -41,7 +41,7 @@ class GetReviewCommentsTool implements vscode.LanguageModelTool<GetReviewComment
     _options: vscode.LanguageModelToolInvocationPrepareOptions<GetReviewCommentsInput>,
     _token: vscode.CancellationToken,
   ): Promise<vscode.PreparedToolInvocation> {
-    return { invocationMessage: 'Reading review comments' };
+    return { invocationMessage: 'Reading comments' };
   }
 }
 
@@ -55,7 +55,7 @@ class ReplyToReviewCommentTool implements vscode.LanguageModelTool<ReplyToReview
     await this.host.replyToReviewComment(options.input.threadId, options.input.reply);
     return new vscode.LanguageModelToolResult([
       new vscode.LanguageModelTextPart(
-        `Reply added to review comment thread ${options.input.threadId}.`,
+        `Reply added to comment thread ${options.input.threadId}.`,
       ),
     ]);
   }
@@ -65,9 +65,9 @@ class ReplyToReviewCommentTool implements vscode.LanguageModelTool<ReplyToReview
     _token: vscode.CancellationToken,
   ): Promise<vscode.PreparedToolInvocation> {
     return {
-      invocationMessage: 'Replying to a review comment',
+      invocationMessage: 'Replying to a comment',
       confirmationMessages: {
-        title: 'Post a reply to this review comment?',
+        title: 'Post a reply to this comment?',
         message: new vscode.MarkdownString(
           `Reply to thread \`${options.input.threadId}\`?\n\n> ${options.input.reply.replace(/\n/g, '\n> ')}`,
         ),

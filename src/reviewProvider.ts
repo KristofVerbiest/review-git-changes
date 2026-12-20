@@ -662,7 +662,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       await this.initialize();
     }
     if (!this.activeReview || !this.reviewStateStorageKey) {
-      throw new Error('Open Review Git Changes and load a comparison before asking the agent to read review comments.');
+      throw new Error('Open Review Git Changes and load a comparison before asking the agent to read comments.');
     }
 
     return {
@@ -676,7 +676,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       await this.initialize();
     }
     if (!this.activeReview || !this.reviewStateStorageKey) {
-      throw new Error('Open Review Git Changes and load a comparison before replying to review comments.');
+      throw new Error('Open Review Git Changes and load a comparison before replying to comments.');
     }
 
     await this.comments.addAgentReply(this.reviewStateStorageKey, threadId, reply);

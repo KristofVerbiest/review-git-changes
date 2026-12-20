@@ -25,10 +25,10 @@
     "languageModelTools": [
       {
         "name": "review-git-changes_get_review_comments",
-        "toolReferenceName": "getReviewComments",
-        "displayName": "Get Review Comments",
+        "toolReferenceName": "getComments",
+        "displayName": "Get Comments",
         "userDescription": "Read comment threads in the active Git review.",
-        "modelDescription": "Read inline review comments for the active Review Git Changes comparison, including file path, diff side, line number, thread ID, resolution state, and replies. If no comparison is loaded, initializes local changes. Select a branch or commit comparison in the Review Git Changes view before asking about its comments.",
+        "modelDescription": "Read inline comment threads for the active Review Git Changes comparison, including file path, diff side, line number, thread ID, resolution state, and replies. If no comparison is loaded, initializes local changes. Select a branch or commit comparison in the Review Git Changes view before asking about its comments.",
         "canBeReferencedInPrompt": true,
         "inputSchema": {
           "type": "object",
@@ -42,10 +42,10 @@
       },
       {
         "name": "review-git-changes_reply_to_review_comment",
-        "toolReferenceName": "replyToReviewComment",
-        "displayName": "Reply to Review Comment",
-        "userDescription": "Post a reply to an existing inline review comment.",
-        "modelDescription": "Post a reply to an existing thread from the currently loaded Review Git Changes comparison. First call getReviewComments to obtain a valid thread ID. Replies are stored with the local review comments; this does not post to a Git hosting service.",
+        "toolReferenceName": "replyToComment",
+        "displayName": "Reply to Comment",
+        "userDescription": "Post a reply to an existing inline comment.",
+        "modelDescription": "Post a reply to an existing thread from the currently loaded Review Git Changes comparison. First call getComments to obtain a valid thread ID. Replies are stored with the local comments; this does not post to a Git hosting service.",
         "canBeReferencedInPrompt": true,
         "inputSchema": {
           "type": "object",
@@ -69,33 +69,33 @@
     "commands": [
       {
         "command": "reviewGitChanges.createComment",
-        "title": "Add Review Comment",
+        "title": "Add Comment",
         "enablement": "!commentIsEmpty"
       },
       {
         "command": "reviewGitChanges.replyComment",
-        "title": "Reply to Review Comment",
+        "title": "Reply",
         "enablement": "!commentIsEmpty"
       },
       {
         "command": "reviewGitChanges.resolveComment",
-        "title": "Resolve Review Comment"
+        "title": "Resolve"
       },
       {
         "command": "reviewGitChanges.reopenComment",
-        "title": "Reopen Review Comment"
+        "title": "Reopen"
       },
       {
         "command": "reviewGitChanges.editComment",
-        "title": "Edit Review Comment"
+        "title": "Edit Comment"
       },
       {
         "command": "reviewGitChanges.saveCommentEdit",
-        "title": "Save Review Comment"
+        "title": "Save Comment"
       },
       {
         "command": "reviewGitChanges.cancelCommentEdit",
-        "title": "Cancel Review Comment Edit"
+        "title": "Cancel Edit"
       }
     ],
     "keybindings": [

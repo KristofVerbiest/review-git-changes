@@ -28,7 +28,7 @@ export class ReviewCommentController implements vscode.Disposable {
     private readonly controller: vscode.CommentController,
     private readonly onDidChange: () => void,
   ) {
-    controller.options = { prompt: 'Add a review comment' };
+    controller.options = { prompt: 'Add a comment' };
     controller.commentingRangeProvider = {
       provideCommentingRanges: (document) =>
         this.locations.has(document.uri.toString())
@@ -114,7 +114,7 @@ export class ReviewCommentController implements vscode.Disposable {
       updatedThread = appendReviewComment(existing, comment);
     } else {
       if (!range) {
-        throw new Error('The review comment has no line range.');
+        throw new Error('The comment has no line range.');
       }
       updatedThread = {
         id,
@@ -155,7 +155,7 @@ export class ReviewCommentController implements vscode.Disposable {
     const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(storageKey, []);
     const existing = threads.find((thread) => thread.id === threadId);
     if (!existing) {
-      throw new Error(`No review comment thread with ID "${threadId}" exists in the active comparison.`);
+      throw new Error(`No comment thread with ID "${threadId}" exists in the active comparison.`);
     }
 
     const comment: StoredReviewComment = {
@@ -182,7 +182,7 @@ export class ReviewCommentController implements vscode.Disposable {
   startEdit(comment: vscode.Comment): void {
     const reference = this.referencesByComment.get(comment);
     if (!reference) {
-      throw new Error('This review comment cannot be edited.');
+      throw new Error('This comment cannot be edited.');
     }
 
     const stored = this.getStoredThread(reference);
@@ -231,7 +231,7 @@ export class ReviewCommentController implements vscode.Disposable {
   cancelEdit(comment: vscode.Comment): void {
     const savedBody = this.savedBodiesByComment.get(comment);
     if (savedBody === undefined || !this.referencesByComment.has(comment)) {
-      throw new Error('This review comment is not being edited.');
+      throw new Error('This comment is not being edited.');
     }
     comment.body = savedBody;
     comment.mode = vscode.CommentMode.Preview;
@@ -243,13 +243,13 @@ export class ReviewCommentController implements vscode.Disposable {
     const location = this.locations.get(thread.uri.toString());
     const id = this.idsByThread.get(thread);
     if (!location || !id) {
-      throw new Error('This review comment is no longer available.');
+      throw new Error('This comment is no longer available.');
     }
 
     const storageKey = getReviewCommentsStorageKey(location.reviewStorageKey);
     const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(storageKey, []);
     if (!threads.some((entry) => entry.id === id)) {
-      throw new Error('This review comment is no longer available.');
+      throw new Error('This comment is no longer available.');
     }
     await this.context.workspaceState.update(
       storageKey,
@@ -297,7 +297,7 @@ export class ReviewCommentController implements vscode.Disposable {
   private getCommentReference(comment: vscode.Comment): ReviewCommentReference {
     const reference = this.referencesByComment.get(comment);
     if (!reference) {
-      throw new Error('This review comment is no longer available.');
+      throw new Error('This comment is no longer available.');
     }
     return reference;
   }
@@ -307,7 +307,7 @@ export class ReviewCommentController implements vscode.Disposable {
     const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(storageKey, []);
     const thread = threads.find((entry) => entry.id === reference.threadId);
     if (!thread || !thread.comments[reference.index]) {
-      throw new Error('This review comment is no longer available.');
+      throw new Error('This comment is no longer available.');
     }
     return thread;
   }
@@ -319,7 +319,7 @@ export class ReviewCommentController implements vscode.Disposable {
     const storageKey = getReviewCommentsStorageKey(reviewStorageKey);
     const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(storageKey, []);
     if (!threads.some((thread) => thread.id === updatedThread.id)) {
-      throw new Error('This review comment is no longer available.');
+      throw new Error('This comment is no longer available.');
     }
     await this.context.workspaceState.update(
       storageKey,
