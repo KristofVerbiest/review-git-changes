@@ -526,6 +526,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     if (!this.activeReview || !this.reviewStateStorageKey) {
       throw new Error('Select a review to open a change diff.');
     }
+    const reviewStorageKey = this.reviewStateStorageKey;
     if (
       !isDiffContentSupported(node.change.previousContent)
       || !isDiffContentSupported(node.change.currentContent)
@@ -541,13 +542,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       session.register(before.toString(), node.path, node.change.previousContent);
       session.register(after.toString(), node.path, node.change.currentContent);
       this.comments.attach(before, {
-        reviewStorageKey: this.reviewStateStorageKey,
+        reviewStorageKey,
         path: node.path,
         layer: node.change.layer,
         side: 'before',
       });
       this.comments.attach(after, {
-        reviewStorageKey: this.reviewStateStorageKey,
+        reviewStorageKey,
         path: node.path,
         layer: node.change.layer,
         side: 'after',
@@ -560,6 +561,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         `${node.path}${layer} â€” ${this.activeReview.title}`,
         { preview: false },
       );
+      if (this.comments.getThreads(reviewStorageKey, true).some((thread) =>
+        thread.path === node.path && thread.layer === node.change.layer,
+      )) {
+        await vscode.commands.executeCommand('editor.action.nextCommentThreadAction');
+      }
     } catch (error) {
       this.comments.disposeDocument(before);
       this.comments.disposeDocument(after);
@@ -572,6 +578,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     if (!this.activeReview || !this.repository || !this.reviewStateStorageKey) {
       throw new Error('Select a review before opening directory changes.');
     }
+    const reviewStorageKey = this.reviewStateStorageKey;
     const directoryLabel = directoryPath || 'All changes';
     if (nodes.length === 0) {
       this.postStatus(`No changed files in "${directoryLabel}".`);
@@ -596,13 +603,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         session.register(before.toString(), node.path, node.change.previousContent);
         session.register(after.toString(), node.path, node.change.currentContent);
         this.comments.attach(before, {
-          reviewStorageKey: this.reviewStateStorageKey,
+          reviewStorageKey,
           path: node.path,
           layer: node.change.layer,
           side: 'before',
         });
         this.comments.attach(after, {
-          reviewStorageKey: this.reviewStateStorageKey,
+          reviewStorageKey,
           path: node.path,
           layer: node.change.layer,
           side: 'after',
@@ -629,6 +636,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         `${directoryLabel} â€” ${this.activeReview.title}`,
         entries,
       );
+      if (nodes.some((node) => this.comments.getThreads(reviewStorageKey, true).some((thread) =>
+        thread.path === node.path && thread.layer === node.change.layer,
+      ))) {
+        await vscode.commands.executeCommand('editor.action.nextCommentThreadAction');
+      }
     } catch (error) {
       commentUris.forEach((uri) => this.comments.disposeDocument(uri));
       session.releaseAll();

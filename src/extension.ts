@@ -61,6 +61,18 @@ export function activate(context: vscode.ExtensionContext): void {
       'reviewGitChanges.reopenComment',
       (thread: vscode.CommentThread) => comments.setResolved(thread, false),
     ),
+    registerCommentCommand(
+      'reviewGitChanges.editComment',
+      async (comment: vscode.Comment) => comments.startEdit(comment),
+    ),
+    registerCommentCommand(
+      'reviewGitChanges.saveCommentEdit',
+      (comment: vscode.Comment) => comments.saveEdit(comment),
+    ),
+    registerCommentCommand(
+      'reviewGitChanges.cancelCommentEdit',
+      async (comment: vscode.Comment) => comments.cancelEdit(comment),
+    ),
     vscode.workspace.onDidCloseTextDocument((document) => {
       diffContentStore.release(document.uri.toString());
       comments.disposeDocument(document.uri);

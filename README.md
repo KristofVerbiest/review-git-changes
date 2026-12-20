@@ -7,6 +7,7 @@ Local-first VS Code extension for reviewing Git changes.
 - Review local changes, branch comparisons, and commits.
 - Browse changed files in a directory tree and open single-file or multi-file diffs.
 - Add inline comments to diff lines, reply to threads, and resolve or reopen them.
+- Expand existing comments when opening a diff, edit the latest comment you wrote in a thread, and submit with Enter (Shift+Enter adds a line).
 - See unresolved comment counts beside changed files; selecting a file opens its diff.
 - Let VS Code Copilot agents read active review comments and reply to a thread.
 - Mark reviewed files with cascading folder checkboxes, with state remembered for each comparison.

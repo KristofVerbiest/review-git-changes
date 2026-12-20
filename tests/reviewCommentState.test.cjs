@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
   appendReviewComment,
+  getLastUserCommentIndex,
   getReviewCommentsStorageKey,
   getUnresolvedReviewCommentCount,
 } = require('../out/reviewCommentState.js');
@@ -48,4 +49,16 @@ test('adding a reply appends it and reopens a resolved thread', () => {
     resolved: false,
     comments: [...resolved.comments, reply],
   });
+});
+
+test('only the latest user-authored comment in a thread is editable', () => {
+  assert.equal(getLastUserCommentIndex([
+    { body: 'Initial review', author: 'You', timestamp: 0 },
+    { body: 'Agent response', author: 'Coding Agent', timestamp: 1 },
+    { body: 'Follow-up', author: 'You', timestamp: 2 },
+    { body: 'Agent response 2', author: 'Coding Agent', timestamp: 3 },
+  ]), 2);
+  assert.equal(getLastUserCommentIndex([
+    { body: 'Agent only', author: 'Coding Agent', timestamp: 0 },
+  ]), -1);
 });

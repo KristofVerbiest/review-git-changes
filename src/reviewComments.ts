@@ -2,11 +2,18 @@ import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import {
   appendReviewComment,
+  getLastUserCommentIndex,
   getUnresolvedReviewCommentCount,
   getReviewCommentsStorageKey,
   type StoredReviewComment,
   type StoredReviewCommentThread,
 } from './reviewCommentState';
+
+interface ReviewCommentReference {
+  readonly reviewStorageKey: string;
+  readonly threadId: string;
+  readonly index: number;
+}
 
 export interface ReviewCommentLocation {
   readonly reviewStorageKey: string;
@@ -34,6 +41,8 @@ export class ReviewCommentController implements vscode.Disposable {
   private readonly threadsByUri = new Map<string, Set<vscode.CommentThread>>();
   private readonly idsByThread = new WeakMap<vscode.CommentThread, string>();
   private readonly threadsById = new Map<string, vscode.CommentThread>();
+  private readonly referencesByComment = new WeakMap<vscode.Comment, ReviewCommentReference>();
+  private readonly savedBodiesByComment = new WeakMap<vscode.Comment, string>();
 
   attach(uri: vscode.Uri, location: ReviewCommentLocation): void {
     const uriKey = uri.toString();
@@ -52,13 +61,13 @@ export class ReviewCommentController implements vscode.Disposable {
       const thread = this.controller.createCommentThread(
         uri,
         new vscode.Range(stored.startLine, 0, stored.endLine, 0),
-        stored.comments.map((comment) => this.toComment(comment)),
+        this.toComments(location.reviewStorageKey, stored),
       );
       thread.state = stored.resolved
         ? vscode.CommentThreadState.Resolved
         : vscode.CommentThreadState.Unresolved;
       thread.contextValue = stored.resolved ? 'resolved' : 'unresolved';
-      thread.collapsibleState = vscode.CommentThreadCollapsibleState.Collapsed;
+      thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
       this.idsByThread.set(thread, stored.id);
       this.threadsById.set(stored.id, thread);
       this.addThread(uriKey, thread);
@@ -125,7 +134,7 @@ export class ReviewCommentController implements vscode.Disposable {
 
     this.idsByThread.set(reply.thread, id);
     this.threadsById.set(id, reply.thread);
-    reply.thread.comments = updatedThread.comments.map((entry) => this.toComment(entry));
+    reply.thread.comments = this.toComments(location.reviewStorageKey, updatedThread);
     reply.thread.state = vscode.CommentThreadState.Unresolved;
     reply.thread.contextValue = 'unresolved';
     this.addThread(reply.thread.uri.toString(), reply.thread);
@@ -162,12 +171,72 @@ export class ReviewCommentController implements vscode.Disposable {
 
     const liveThread = this.threadsById.get(threadId);
     if (liveThread) {
-      liveThread.comments = updatedThread.comments.map((entry) => this.toComment(entry));
+      liveThread.comments = this.toComments(reviewStorageKey, updatedThread);
       liveThread.state = vscode.CommentThreadState.Unresolved;
       liveThread.contextValue = 'unresolved';
     }
     this.onDidChange();
     return comment;
+  }
+
+  startEdit(comment: vscode.Comment): void {
+    const reference = this.referencesByComment.get(comment);
+    if (!reference) {
+      throw new Error('This review comment cannot be edited.');
+    }
+
+    const stored = this.getStoredThread(reference);
+    if (getLastUserCommentIndex(stored.comments) !== reference.index) {
+      throw new Error('Only the latest comment written by you in a thread can be edited.');
+    }
+
+    const savedBody = stored.comments[reference.index].body;
+    this.savedBodiesByComment.set(comment, savedBody);
+    comment.body = savedBody;
+    comment.mode = vscode.CommentMode.Editing;
+    comment.contextValue = 'editing';
+  }
+
+  async saveEdit(comment: vscode.Comment): Promise<void> {
+    const reference = this.getCommentReference(comment);
+    const body = typeof comment.body === 'string' ? comment.body.trim() : comment.body.value.trim();
+    if (!body) {
+      throw new Error('Review comments cannot be empty.');
+    }
+
+    const stored = this.getStoredThread(reference);
+    if (getLastUserCommentIndex(stored.comments) !== reference.index) {
+      throw new Error('Only the latest comment written by you in a thread can be edited.');
+    }
+    const updatedThread: StoredReviewCommentThread = {
+      ...stored,
+      comments: stored.comments.map((entry, index) =>
+        index === reference.index ? { ...entry, body } : entry,
+      ),
+    };
+    await this.updateStoredThread(reference.reviewStorageKey, updatedThread);
+
+    const liveThread = this.threadsById.get(reference.threadId);
+    if (liveThread) {
+      liveThread.comments = this.toComments(reference.reviewStorageKey, updatedThread);
+    } else {
+      comment.body = body;
+      comment.mode = vscode.CommentMode.Preview;
+      comment.contextValue = 'editable';
+    }
+    this.savedBodiesByComment.delete(comment);
+    this.onDidChange();
+  }
+
+  cancelEdit(comment: vscode.Comment): void {
+    const savedBody = this.savedBodiesByComment.get(comment);
+    if (savedBody === undefined || !this.referencesByComment.has(comment)) {
+      throw new Error('This review comment is not being edited.');
+    }
+    comment.body = savedBody;
+    comment.mode = vscode.CommentMode.Preview;
+    comment.contextValue = 'editable';
+    this.savedBodiesByComment.delete(comment);
   }
 
   async setResolved(thread: vscode.CommentThread, resolved: boolean): Promise<void> {
@@ -223,6 +292,58 @@ export class ReviewCommentController implements vscode.Disposable {
       [],
     );
     return getUnresolvedReviewCommentCount(threads, path, layer);
+  }
+
+  private getCommentReference(comment: vscode.Comment): ReviewCommentReference {
+    const reference = this.referencesByComment.get(comment);
+    if (!reference) {
+      throw new Error('This review comment is no longer available.');
+    }
+    return reference;
+  }
+
+  private getStoredThread(reference: ReviewCommentReference): StoredReviewCommentThread {
+    const storageKey = getReviewCommentsStorageKey(reference.reviewStorageKey);
+    const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(storageKey, []);
+    const thread = threads.find((entry) => entry.id === reference.threadId);
+    if (!thread || !thread.comments[reference.index]) {
+      throw new Error('This review comment is no longer available.');
+    }
+    return thread;
+  }
+
+  private async updateStoredThread(
+    reviewStorageKey: string,
+    updatedThread: StoredReviewCommentThread,
+  ): Promise<void> {
+    const storageKey = getReviewCommentsStorageKey(reviewStorageKey);
+    const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(storageKey, []);
+    if (!threads.some((thread) => thread.id === updatedThread.id)) {
+      throw new Error('This review comment is no longer available.');
+    }
+    await this.context.workspaceState.update(
+      storageKey,
+      threads.map((thread) => thread.id === updatedThread.id ? updatedThread : thread),
+    );
+  }
+
+  private toComments(
+    reviewStorageKey: string,
+    thread: StoredReviewCommentThread,
+  ): vscode.Comment[] {
+    const lastUserCommentIndex = getLastUserCommentIndex(thread.comments);
+    return thread.comments.map((storedComment, index) => {
+      const comment = this.toComment(storedComment);
+      if (index === lastUserCommentIndex) {
+        comment.contextValue = 'editable';
+      }
+      this.referencesByComment.set(comment, {
+        reviewStorageKey,
+        threadId: thread.id,
+        index,
+      });
+      return comment;
+    });
   }
 
   private toComment(comment: StoredReviewComment): vscode.Comment {

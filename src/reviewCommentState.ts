@@ -15,6 +15,17 @@ export interface StoredReviewCommentThread {
   readonly comments: readonly StoredReviewComment[];
 }
 
+export function getLastUserCommentIndex(
+  comments: readonly StoredReviewComment[],
+): number {
+  for (let index = comments.length - 1; index >= 0; index--) {
+    if (comments[index].author === 'You') {
+      return index;
+    }
+  }
+  return -1;
+}
+
 export function appendReviewComment(
   thread: StoredReviewCommentThread,
   comment: StoredReviewComment,

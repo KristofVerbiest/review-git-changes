@@ -84,6 +84,33 @@
       {
         "command": "reviewGitChanges.reopenComment",
         "title": "Reopen Review Comment"
+      },
+      {
+        "command": "reviewGitChanges.editComment",
+        "title": "Edit Review Comment"
+      },
+      {
+        "command": "reviewGitChanges.saveCommentEdit",
+        "title": "Save Review Comment"
+      },
+      {
+        "command": "reviewGitChanges.cancelCommentEdit",
+        "title": "Cancel Review Comment Edit"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "editor.action.submitComment",
+        "key": "enter",
+        "when": "commentEditorFocused"
+      },
+      {
+        "command": "type",
+        "args": {
+          "text": "\n"
+        },
+        "key": "shift+enter",
+        "when": "commentEditorFocused"
       }
     ],
     "menus": {
@@ -103,6 +130,37 @@
         {
           "command": "reviewGitChanges.reopenComment",
           "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.editComment",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.saveCommentEdit",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.cancelCommentEdit",
+          "when": "false"
+        }
+      ],
+      "comments/comment/title": [
+        {
+          "command": "reviewGitChanges.editComment",
+          "group": "inline",
+          "when": "commentController == review-git-changes.comments && comment == editable"
+        }
+      ],
+      "comments/comment/context": [
+        {
+          "command": "reviewGitChanges.saveCommentEdit",
+          "group": "inline@1",
+          "when": "commentController == review-git-changes.comments && comment == editing"
+        },
+        {
+          "command": "reviewGitChanges.cancelCommentEdit",
+          "group": "inline@2",
+          "when": "commentController == review-git-changes.comments && comment == editing"
         }
       ],
       "comments/commentThread/context": [
