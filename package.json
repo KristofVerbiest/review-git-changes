@@ -4,7 +4,7 @@
   "description": "Review local Git changes with VS Code navigation.",
   "license": "MIT",
   "publisher": "kristofverbiest",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/KristofVerbiest/review-git-changes.git"
@@ -228,7 +228,8 @@
     "compile": "tsc -p ./",
     "test": "npm run compile && node --test tests/*.test.cjs",
     "vscode:prepublish": "npm test",
-    "package:vsix": "vsce package"
+    "package:vsix": "vsce package",
+    "package:vsix:prerelease": "vsce package --pre-release"
   },
   "dependencies": {
     "@vscode/codicons": "^0.0.46-24"
