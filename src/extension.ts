@@ -62,6 +62,19 @@ export function activate(context: vscode.ExtensionContext): void {
       (thread: vscode.CommentThread) => comments.setResolved(thread, false),
     ),
     registerCommentCommand(
+      'reviewGitChanges.deleteDiscussion',
+      async (thread: vscode.CommentThread) => {
+        const confirmation = await vscode.window.showWarningMessage(
+          'Delete this discussion and all its replies?',
+          { modal: true },
+          'Delete',
+        );
+        if (confirmation === 'Delete') {
+          await comments.deleteDiscussion(thread);
+        }
+      },
+    ),
+    registerCommentCommand(
       'reviewGitChanges.editComment',
       async (comment: vscode.Comment) => comments.startEdit(comment),
     ),

@@ -61,6 +61,17 @@ export function appendReviewComment(
   };
 }
 
+export function removeReviewCommentThread(
+  threads: readonly StoredReviewCommentThread[],
+  threadId: string,
+): StoredReviewCommentThread[] {
+  const updatedThreads = threads.filter((thread) => thread.id !== threadId);
+  if (updatedThreads.length === threads.length) {
+    throw new Error('This comment discussion is no longer available.');
+  }
+  return updatedThreads;
+}
+
 export function getReviewCommentsStorageKey(reviewStorageKey: string): string {
   return `review-comments:${reviewStorageKey}`;
 }

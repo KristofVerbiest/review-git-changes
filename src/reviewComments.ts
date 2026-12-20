@@ -6,6 +6,7 @@ import {
   getLastUserCommentIndex,
   getUnresolvedReviewCommentCount,
   getReviewCommentsStorageKey,
+  removeReviewCommentThread,
   type StoredReviewComment,
   type StoredReviewCommentThread,
 } from './reviewCommentState';
@@ -267,6 +268,31 @@ export class ReviewCommentController implements vscode.Disposable {
       ? vscode.CommentThreadState.Resolved
       : vscode.CommentThreadState.Unresolved;
     thread.contextValue = resolved ? 'resolved' : 'unresolved';
+    this.onDidChange();
+  }
+
+  async deleteDiscussion(thread: vscode.CommentThread): Promise<void> {
+    const uri = thread.uri.toString();
+    const location = this.locations.get(uri);
+    const id = this.idsByThread.get(thread);
+    if (!location || !id) {
+      throw new Error('This comment discussion is no longer available.');
+    }
+
+    const storageKey = getReviewCommentsStorageKey(location.reviewStorageKey);
+    const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(storageKey, []);
+    const updatedThreads = removeReviewCommentThread(threads, id);
+    await this.context.workspaceState.update(storageKey, updatedThreads);
+
+    if (this.threadsById.get(id) === thread) {
+      this.threadsById.delete(id);
+    }
+    const uriThreads = this.threadsByUri.get(uri);
+    uriThreads?.delete(thread);
+    if (uriThreads?.size === 0) {
+      this.threadsByUri.delete(uri);
+    }
+    thread.dispose();
     this.onDidChange();
   }
 

@@ -86,6 +86,11 @@
         "title": "Reopen"
       },
       {
+        "command": "reviewGitChanges.deleteDiscussion",
+        "title": "Delete Discussion",
+        "icon": "$(trash)"
+      },
+      {
         "command": "reviewGitChanges.editComment",
         "title": "Edit",
         "icon": "$(edit)"
@@ -133,6 +138,10 @@
           "when": "false"
         },
         {
+          "command": "reviewGitChanges.deleteDiscussion",
+          "when": "false"
+        },
+        {
           "command": "reviewGitChanges.editComment",
           "when": "false"
         },
@@ -177,6 +186,11 @@
         }
       ],
       "comments/commentThread/title": [
+        {
+          "command": "reviewGitChanges.deleteDiscussion",
+          "group": "navigation@3",
+          "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
+        },
         {
           "command": "reviewGitChanges.resolveComment",
           "group": "navigation",
