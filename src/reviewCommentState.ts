@@ -26,6 +26,30 @@ export function getLastUserCommentIndex(
   return -1;
 }
 
+export function findStoredCommentIndex(
+  comments: readonly StoredReviewComment[],
+  author: string,
+  timestamp: number | undefined,
+  body: string,
+): number | undefined {
+  let matches = comments
+    .map((comment, index) => ({ comment, index }))
+    .filter(({ comment }) => comment.author === author);
+
+  if (timestamp !== undefined) {
+    const timestampMatches = matches.filter(({ comment }) => comment.timestamp === timestamp);
+    if (timestampMatches.length === 1) {
+      return timestampMatches[0].index;
+    }
+    if (timestampMatches.length > 1) {
+      matches = timestampMatches;
+    }
+  }
+
+  const bodyMatches = matches.filter(({ comment }) => comment.body === body);
+  return bodyMatches.length === 1 ? bodyMatches[0].index : undefined;
+}
+
 export function appendReviewComment(
   thread: StoredReviewCommentThread,
   comment: StoredReviewComment,

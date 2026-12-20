@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
   appendReviewComment,
+  findStoredCommentIndex,
   getLastUserCommentIndex,
   getReviewCommentsStorageKey,
   getUnresolvedReviewCommentCount,
@@ -61,4 +62,22 @@ test('only the latest user-authored comment in a thread is editable', () => {
   assert.equal(getLastUserCommentIndex([
     { body: 'Agent only', author: 'Coding Agent', timestamp: 0 },
   ]), -1);
+});
+
+test('finds a copied comment object by author and timestamp after its text changes', () => {
+  const comments = [
+    { body: 'Initial comment', author: 'You', timestamp: 10 },
+    { body: 'Agent reply', author: 'Coding Agent', timestamp: 11 },
+  ];
+
+  assert.equal(findStoredCommentIndex(comments, 'You', 10, 'Edited text'), 0);
+});
+
+test('uses the comment body when an object has no timestamp', () => {
+  const comments = [
+    { body: 'Initial comment', author: 'You', timestamp: 10 },
+    { body: 'Agent reply', author: 'Coding Agent', timestamp: 11 },
+  ];
+
+  assert.equal(findStoredCommentIndex(comments, 'Coding Agent', undefined, 'Agent reply'), 1);
 });

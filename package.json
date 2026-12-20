@@ -87,15 +87,16 @@
       },
       {
         "command": "reviewGitChanges.editComment",
-        "title": "Edit Comment"
+        "title": "Edit",
+        "icon": "$(edit)"
       },
       {
         "command": "reviewGitChanges.saveCommentEdit",
-        "title": "Save Comment"
+        "title": "Save"
       },
       {
         "command": "reviewGitChanges.cancelCommentEdit",
-        "title": "Cancel Edit"
+        "title": "Cancel"
       }
     ],
     "keybindings": [

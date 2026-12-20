@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import {
   appendReviewComment,
+  findStoredCommentIndex,
   getLastUserCommentIndex,
   getUnresolvedReviewCommentCount,
   getReviewCommentsStorageKey,
@@ -42,7 +43,7 @@ export class ReviewCommentController implements vscode.Disposable {
   private readonly idsByThread = new WeakMap<vscode.CommentThread, string>();
   private readonly threadsById = new Map<string, vscode.CommentThread>();
   private readonly referencesByComment = new WeakMap<vscode.Comment, ReviewCommentReference>();
-  private readonly savedBodiesByComment = new WeakMap<vscode.Comment, string>();
+  private readonly savedBodiesByReference = new Map<string, string>();
 
   attach(uri: vscode.Uri, location: ReviewCommentLocation): void {
     const uriKey = uri.toString();
@@ -180,11 +181,7 @@ export class ReviewCommentController implements vscode.Disposable {
   }
 
   startEdit(comment: vscode.Comment): void {
-    const reference = this.referencesByComment.get(comment);
-    if (!reference) {
-      throw new Error('This comment cannot be edited.');
-    }
-
+    const reference = this.getCommentReference(comment);
     const stored = this.getStoredThread(reference);
     if (getLastUserCommentIndex(stored.comments) !== reference.index) {
       throw new Error('Only the latest comment written by you in a thread can be edited.');
@@ -196,6 +193,7 @@ export class ReviewCommentController implements vscode.Disposable {
       throw new Error('This comment is no longer available.');
     }
 
+    this.savedBodiesByReference.set(this.getReferenceKey(reference), savedBody);
     const editingComment: vscode.Comment = {
       ...comment,
       body: savedBody,
@@ -203,7 +201,6 @@ export class ReviewCommentController implements vscode.Disposable {
       contextValue: 'editing',
     };
     this.referencesByComment.set(editingComment, reference);
-    this.savedBodiesByComment.set(editingComment, savedBody);
     liveThread.comments = liveThread.comments.map((entry) =>
       entry === comment ? editingComment : entry,
     );
@@ -232,26 +229,22 @@ export class ReviewCommentController implements vscode.Disposable {
     }
     await this.updateStoredThread(reference.reviewStorageKey, updatedThread);
     liveThread.comments = this.toComments(reference.reviewStorageKey, updatedThread);
-    this.savedBodiesByComment.delete(comment);
+    this.savedBodiesByReference.delete(this.getReferenceKey(reference));
     this.onDidChange();
   }
 
   cancelEdit(comment: vscode.Comment): void {
-    const reference = this.referencesByComment.get(comment);
-    const savedBody = this.savedBodiesByComment.get(comment);
-    const liveThread = reference ? this.threadsById.get(reference.threadId) : undefined;
-    if (savedBody === undefined || !reference || !liveThread) {
+    const reference = this.getCommentReference(comment);
+    const savedBody = this.savedBodiesByReference.get(this.getReferenceKey(reference));
+    const liveThread = this.threadsById.get(reference.threadId);
+    if (savedBody === undefined || !liveThread) {
       throw new Error('This comment is not being edited.');
     }
-    liveThread.comments = liveThread.comments.map((entry) => entry === comment
-      ? {
-        ...entry,
-        body: savedBody,
-        mode: vscode.CommentMode.Preview,
-        contextValue: 'editable',
-      }
-      : entry);
-    this.savedBodiesByComment.delete(comment);
+    liveThread.comments = this.toComments(
+      reference.reviewStorageKey,
+      this.getStoredThread(reference),
+    );
+    this.savedBodiesByReference.delete(this.getReferenceKey(reference));
   }
 
   async setResolved(thread: vscode.CommentThread, resolved: boolean): Promise<void> {
@@ -311,10 +304,55 @@ export class ReviewCommentController implements vscode.Disposable {
 
   private getCommentReference(comment: vscode.Comment): ReviewCommentReference {
     const reference = this.referencesByComment.get(comment);
-    if (!reference) {
-      throw new Error('This comment is no longer available.');
+    if (reference) {
+      return reference;
     }
-    return reference;
+
+    const body = typeof comment.body === 'string' ? comment.body : comment.body.value;
+    const timestamp = comment.timestamp?.getTime();
+    const matches: ReviewCommentReference[] = [];
+    for (const [threadId, liveThread] of this.threadsById) {
+      const location = this.locations.get(liveThread.uri.toString());
+      if (!location) {
+        continue;
+      }
+      const storedThread = this.context.workspaceState
+        .get<StoredReviewCommentThread[]>(
+          getReviewCommentsStorageKey(location.reviewStorageKey),
+          [],
+        )
+        .find((thread) => thread.id === threadId);
+      if (!storedThread) {
+        continue;
+      }
+      const index = findStoredCommentIndex(
+        storedThread.comments,
+        comment.author.name,
+        timestamp,
+        body,
+      );
+      if (index !== undefined) {
+        matches.push({
+          reviewStorageKey: location.reviewStorageKey,
+          threadId,
+          index,
+        });
+      }
+    }
+
+    if (matches.length !== 1) {
+      throw new Error('This comment is no longer available or could not be identified uniquely.');
+    }
+    this.referencesByComment.set(comment, matches[0]);
+    return matches[0];
+  }
+
+  private getReferenceKey(reference: ReviewCommentReference): string {
+    return JSON.stringify([
+      reference.reviewStorageKey,
+      reference.threadId,
+      reference.index,
+    ]);
   }
 
   private getStoredThread(reference: ReviewCommentReference): StoredReviewCommentThread {
