@@ -130,6 +130,8 @@ function renderNodes(nodes, parent, depth = 0) {
         removed.setAttribute('aria-label', removed.title);
         counts.append(removed);
       }
+      appendCommentCount(detail, node.unresolvedComments, 'unresolved');
+      appendCommentCount(detail, node.resolvedComments, 'resolved');
       detail.append(counts, status);
       row.append(button);
       if (node.status !== 'deleted') {
@@ -148,6 +150,22 @@ function renderNodes(nodes, parent, depth = 0) {
     list.append(item);
   }
   parent.append(list);
+}
+
+function appendCommentCount(container, count, state) {
+  if (count === 0) return;
+  const badge = document.createElement('span');
+  badge.className = 'comment-count ' + state;
+  badge.title = count + ' ' + state + ' comment' + (count === 1 ? '' : 's')
+    + '; click to open the diff';
+  badge.setAttribute('aria-label', badge.title);
+  const icon = document.createElement('span');
+  icon.className = 'codicon codicon-comment-discussion';
+  icon.setAttribute('aria-hidden', 'true');
+  const value = document.createElement('span');
+  value.textContent = String(count);
+  badge.append(icon, value);
+  container.append(badge);
 }
 
 function createReviewCheckbox(node, depth) {

@@ -10,16 +10,199 @@
     "url": "https://github.com/KristofVerbiest/review-git-changes.git"
   },
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.100.0"
   },
   "categories": [
     "Other"
   ],
   "activationEvents": [
-    "onView:reviewGitChanges.changes"
+    "onView:reviewGitChanges.changes",
+    "onLanguageModelTool:review-git-changes_get_review_comments",
+    "onLanguageModelTool:review-git-changes_reply_to_review_comment"
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "languageModelTools": [
+      {
+        "name": "review-git-changes_get_review_comments",
+        "toolReferenceName": "getComments",
+        "displayName": "Get Comments",
+        "userDescription": "Read comment threads in the active Git review.",
+        "modelDescription": "Read inline comment threads for the active Review Git Changes comparison, including file path, diff side, line number, thread ID, resolution state, and replies. If no comparison is loaded, initializes local changes. Select a branch or commit comparison in the Review Git Changes view before asking about its comments.",
+        "canBeReferencedInPrompt": true,
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "includeResolved": {
+              "type": "boolean",
+              "description": "Include resolved comment threads as well as unresolved ones."
+            }
+          }
+        }
+      },
+      {
+        "name": "review-git-changes_reply_to_review_comment",
+        "toolReferenceName": "replyToComment",
+        "displayName": "Reply to Comment",
+        "userDescription": "Post a reply to an existing inline comment.",
+        "modelDescription": "Post a reply to an existing thread from the currently loaded Review Git Changes comparison. First call getComments to obtain a valid thread ID. Replies are stored with the local comments; this does not post to a Git hosting service.",
+        "canBeReferencedInPrompt": true,
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "threadId": {
+              "type": "string",
+              "description": "Thread ID returned by getReviewComments for the active comparison."
+            },
+            "reply": {
+              "type": "string",
+              "description": "Reply text to add to that comment thread."
+            }
+          },
+          "required": [
+            "threadId",
+            "reply"
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "reviewGitChanges.createComment",
+        "title": "Add Comment",
+        "enablement": "!commentIsEmpty"
+      },
+      {
+        "command": "reviewGitChanges.replyComment",
+        "title": "Reply",
+        "enablement": "!commentIsEmpty"
+      },
+      {
+        "command": "reviewGitChanges.resolveComment",
+        "title": "Resolve"
+      },
+      {
+        "command": "reviewGitChanges.reopenComment",
+        "title": "Reopen"
+      },
+      {
+        "command": "reviewGitChanges.deleteDiscussion",
+        "title": "Delete Discussion",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "reviewGitChanges.editComment",
+        "title": "Edit",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "reviewGitChanges.saveCommentEdit",
+        "title": "Save"
+      },
+      {
+        "command": "reviewGitChanges.cancelCommentEdit",
+        "title": "Cancel"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "editor.action.submitComment",
+        "key": "enter",
+        "when": "commentEditorFocused"
+      },
+      {
+        "command": "type",
+        "args": {
+          "text": "\n"
+        },
+        "key": "shift+enter",
+        "when": "commentEditorFocused"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "reviewGitChanges.createComment",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.replyComment",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.resolveComment",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.reopenComment",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.deleteDiscussion",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.editComment",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.saveCommentEdit",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.cancelCommentEdit",
+          "when": "false"
+        }
+      ],
+      "comments/comment/title": [
+        {
+          "command": "reviewGitChanges.editComment",
+          "group": "inline",
+          "when": "commentController == review-git-changes.comments && comment == editable"
+        }
+      ],
+      "comments/comment/context": [
+        {
+          "command": "reviewGitChanges.saveCommentEdit",
+          "group": "inline@1",
+          "when": "commentController == review-git-changes.comments && comment == editing"
+        },
+        {
+          "command": "reviewGitChanges.cancelCommentEdit",
+          "group": "inline@2",
+          "when": "commentController == review-git-changes.comments && comment == editing"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "reviewGitChanges.createComment",
+          "group": "inline",
+          "when": "commentController == review-git-changes.comments && commentThreadIsEmpty"
+        },
+        {
+          "command": "reviewGitChanges.replyComment",
+          "group": "inline",
+          "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "reviewGitChanges.deleteDiscussion",
+          "group": "navigation@3",
+          "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
+        },
+        {
+          "command": "reviewGitChanges.resolveComment",
+          "group": "navigation",
+          "when": "commentController == review-git-changes.comments && commentThread == unresolved"
+        },
+        {
+          "command": "reviewGitChanges.reopenComment",
+          "group": "navigation",
+          "when": "commentController == review-git-changes.comments && commentThread == resolved"
+        }
+      ]
+    },
     "views": {
       "scm": [
         {
@@ -52,7 +235,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "@types/vscode": "~1.90.0",
+    "@types/vscode": "~1.100.0",
     "@vscode/vsce": "^4.1.1",
     "typescript": "^7.1.2"
   }
