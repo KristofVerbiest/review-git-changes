@@ -32,10 +32,15 @@ for a branch or commit review, select it in the view before asking the agent.
 3. Run `npm run package:vsix`.
 4. In VS Code, open the Extensions view, select **...**, then **Install from VSIX...** and choose the generated `.vsix` file.
 
-To publish to the Visual Studio Marketplace, first register a publisher and
-replace the `publisher` value in `package.json` (`local`) with that publisher's
-ID. Update the version for each release, then publish using the
+The extension uses the `kristofverbiest` publisher ID, set in
+`package.json`. To publish a release to the Visual Studio Marketplace, update the
+version and follow the
 [VS Code publishing instructions](https://code.visualstudio.com/api/working-with-extensions/publishing-extension).
+To publish a fork, replace `publisher` with your own publisher ID.
+
+Only files listed in `.vscodeignore` are packaged. When you add a runtime file or
+dependency outside `media/` and `out/`, add it there. Run `npx vsce ls` to check
+the package contents.
 
 ## Development
 
