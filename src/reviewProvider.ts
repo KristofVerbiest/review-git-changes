@@ -1,10 +1,6 @@
-﻿import path from 'node:path';
+import path from 'node:path';
 import * as vscode from 'vscode';
-import {
-  GitComparisonEngine,
-  type CommitSummary,
-  type GitComparison,
-} from './comparison';
+import { GitComparisonEngine } from './comparison';
 import {
   DiffContentSession,
   DiffContentStore,
@@ -18,14 +14,18 @@ import {
   selectGitRepository as selectRepository,
   type SelectedRepository,
 } from './vscodeRepository';
-import { getReviewStateStorageKey as getExternalReviewStateStorageKey } from './reviewState';
-import { getWebviewHtml as getExternalWebviewHtml } from './webview';
+import {
+  ReviewSession,
+  type Review,
+  type ReviewMode,
+  type ReviewSelection,
+  type ReviewSessionState,
+} from './reviewSession';
+import { getWebviewHtml } from './webview';
 import {
   allChangesNodeId,
-  buildReviewTree,
   getDirectoryCheckState,
   getReviewFileKey,
-  setReviewedFiles,
   type FileNode,
   type ReviewTreeNode,
 } from './reviewTree';
@@ -33,17 +33,6 @@ import {
 export const viewId = 'reviewGitChanges.changes';
 export const diffScheme = 'review-git-changes-diff';
 const refreshDebounceMilliseconds = 300;
-
-function getComparisonTitle(comparison: GitComparison): string {
-  switch (comparison.mode) {
-    case 'branch':
-      return `${comparison.targetBranch} vs ${comparison.baseBranch}`;
-    case 'commit':
-      return `Commit ${comparison.commit?.slice(0, 8)} vs first parent`;
-    case 'uncommitted':
-      return 'Local changes';
-  }
-}
 
 function createDiffUri(
   sequence: number,
@@ -56,17 +45,8 @@ function createDiffUri(
   });
 }
 
-type ReviewMode = 'local' | 'branch' | 'commit';
-
-interface ViewControls {
+interface ViewControls extends ReviewSelection {
   readonly type: 'controls';
-  readonly mode: ReviewMode;
-  readonly branches: readonly string[];
-  readonly currentBranch?: string;
-  readonly targetBranch?: string;
-  readonly baseBranch?: string;
-  readonly commits: readonly CommitSummary[];
-  readonly selectedCommit?: string;
 }
 
 interface ViewNodes {
@@ -117,18 +97,6 @@ type SerializedTreeNode =
     readonly resolvedComments: number;
   };
 
-interface ReviewRequest {
-  readonly mode: ReviewMode;
-  readonly targetBranch?: string;
-  readonly baseBranch?: string;
-  readonly commit?: string;
-}
-
-interface ActiveReview extends ReviewRequest {
-  readonly title: string;
-}
-
-
 export const diffContentStore = new DiffContentStore();
 let diffSequence = 0;
 
@@ -139,41 +107,33 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   ) {}
 
   private view: vscode.WebviewView | undefined;
-  private repository: SelectedRepository | undefined;
-  private engine: GitComparisonEngine | undefined;
-  private mode: ReviewMode = 'local';
-  private branches: string[] = [];
-  private commits: CommitSummary[] = [];
-  private currentBranch: string | undefined;
-  private targetBranch: string | undefined;
-  private baseBranch: string | undefined;
-  private selectedCommit: string | undefined;
-  private activeReview: ActiveReview | undefined;
-  private readonly fileNodes = new Map<string, FileNode>();
-  private reviewTree: readonly ReviewTreeNode[] = [];
-  private checkedFileKeys = new Set<string>();
-  private reviewStateStorageKey: string | undefined;
-  private reviewStateWriteQueue: Promise<void> = Promise.resolve();
+  private session: ReviewSession | undefined;
+  private rootPath = '';
+  private opening: Promise<void> | undefined;
+  /** Shown while there is no session. */
+  private openingMessage = '';
   private messageSubscription: vscode.Disposable | undefined;
   private repositorySubscription: vscode.Disposable | undefined;
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
-  private initialized = false;
-  private reviewGeneration = 0;
-  private treeNodes: readonly SerializedTreeNode[] = [];
-  private statusMessage = '';
+  /** The last message of each type, to avoid redrawing the view without a change. */
+  private readonly postedMessages = new Map<string, string>();
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
-    this.initialized = false;
+    this.postedMessages.clear();
+    // A newly created view selects the repository again.
+    this.closeSession();
     view.webview.options = { enableScripts: true };
     this.messageSubscription?.dispose();
     this.messageSubscription = view.webview.onDidReceiveMessage((message: WebviewMessage) => {
       void this.handleMessage(message).catch((error: unknown) => this.reportError(error));
     });
-    view.webview.html = getExternalWebviewHtml(view.webview, this.context.extensionUri);
+    view.webview.html = getWebviewHtml(view.webview, this.context.extensionUri);
     view.onDidDispose(() => {
+      if (this.view !== view) {
+        return;
+      }
       this.view = undefined;
-      this.initialized = false;
       this.messageSubscription?.dispose();
       this.messageSubscription = undefined;
     });
@@ -181,283 +141,152 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
 
   dispose(): void {
     this.messageSubscription?.dispose();
+    this.closeSession();
+  }
+
+  private closeSession(): void {
+    clearTimeout(this.refreshTimer);
+    this.refreshTimer = undefined;
     this.repositorySubscription?.dispose();
-    if (this.refreshTimer) {
-      clearTimeout(this.refreshTimer);
-    }
+    this.repositorySubscription = undefined;
+    this.session?.dispose();
+    this.session = undefined;
   }
 
   private async handleMessage(message: WebviewMessage): Promise<void> {
     if (message.type === 'ready') {
-      if (!this.initialized) {
-        this.initialized = true;
-        await this.initialize();
-      } else {
-        this.postControls();
-        this.postNodes(this.treeNodes);
-        this.postStatus(this.statusMessage);
-      }
+      // The webview starts empty whenever it becomes visible again.
+      this.postedMessages.clear();
+      this.postState();
+      await this.openSession();
       return;
     }
 
-    if (message.type === 'mode') {
-      this.mode = message.mode;
-      if (this.engine && this.repository) {
-        await this.runSelectedReview();
-      }
-      return;
-    }
-
-    if (message.type === 'selection') {
-      this.targetBranch = message.targetBranch ?? this.targetBranch;
-      this.baseBranch = message.baseBranch ?? this.baseBranch;
-      this.selectedCommit = message.commit ?? this.selectedCommit;
-      if (this.engine && this.repository) {
-        await this.runSelectedReview();
-      }
-      return;
-    }
-
-    if (message.type === 'open') {
-      if (!this.engine || !this.repository) {
-        throw new Error('The review is not ready yet.');
-      }
-      const node = this.fileNodes.get(message.id);
-      if (!node) {
-        throw new Error('That changed file is no longer in the active review.');
-      }
-      await this.openDiff(node);
-      return;
-    }
-
-    if (message.type === 'openFile') {
-      if (!this.repository) {
-        throw new Error('The review is not ready yet.');
-      }
-      const node = this.fileNodes.get(message.id);
-      if (!node) {
-        throw new Error('That changed file is no longer in the active review.');
-      }
-      if (node.change.status === 'deleted') {
+    const session = this.session;
+    if (!session) {
+      if (message.type === 'mode' || message.type === 'selection') {
         return;
       }
-      await vscode.commands.executeCommand(
-        'vscode.open',
-        vscode.Uri.file(path.join(this.repository.rootPath, node.path)),
-      );
-      return;
+      throw new Error('The review is not ready yet.');
     }
-
-    if (message.type === 'openDirectory') {
-      if (!this.engine || !this.repository) {
-        throw new Error('The review is not ready yet.');
+    switch (message.type) {
+      case 'mode':
+        await session.select({ mode: message.mode });
+        return;
+      case 'selection': {
+        const { selection } = session.state;
+        await session.select({
+          targetBranch: message.targetBranch || selection.targetBranch,
+          baseBranch: message.baseBranch || selection.baseBranch,
+          selectedCommit: message.commit || selection.selectedCommit,
+        });
+        return;
       }
-      const nodes = [...this.fileNodes.values()].filter(
-        (node) => message.path === '' || node.path.startsWith(`${message.path}/`),
-      );
-      await this.openDirectoryDiff(nodes, message.path);
-      return;
-    }
-
-    if (message.type === 'check') {
-      const storageKey = this.reviewStateStorageKey;
-      if (!storageKey) {
-        throw new Error('The review is not ready yet.');
+      case 'open':
+        await this.openDiff(this.getFile(session, message.id));
+        return;
+      case 'openFile': {
+        const node = this.getFile(session, message.id);
+        if (node.change.status !== 'deleted') {
+          await vscode.commands.executeCommand(
+            'vscode.open',
+            vscode.Uri.file(path.join(this.rootPath, node.path)),
+          );
+        }
+        return;
       }
-      const checkedFileKeys = setReviewedFiles(
-        this.reviewTree,
-        message.id,
-        this.checkedFileKeys,
-        message.checked,
-      );
-      this.checkedFileKeys = checkedFileKeys;
-      this.postReviewTree();
-      await this.persistReviewState(storageKey, [...checkedFileKeys]);
+      case 'openDirectory':
+        await this.openDirectoryDiff(session.getFiles(message.path), message.path);
+        return;
+      case 'check':
+        await session.setReviewed(message.id, message.checked);
     }
   }
 
-  private async initialize(): Promise<void> {
+  private getFile(session: ReviewSession, id: string): FileNode {
+    const node = session.getFile(id);
+    if (!node) {
+      throw new Error('That changed file is no longer in the active review.');
+    }
+    return node;
+  }
+
+  /** Finds the repository and starts its first review. Does nothing if that is done. */
+  private async openSession(): Promise<void> {
+    if (this.session) {
+      return;
+    }
+    this.opening ??= this.openRepository().finally(() => {
+      this.opening = undefined;
+    });
+    await this.opening;
+  }
+
+  private async openRepository(): Promise<void> {
     if (!vscode.workspace.workspaceFolders?.length) {
-      this.postStatus('');
+      this.setOpeningMessage('');
       return;
     }
 
-    this.postStatus('Loading repository');
-    const repository = await selectRepository();
-    if (!repository) {
-      this.postStatus(
+    this.setOpeningMessage('Loading repository');
+    let selected: SelectedRepository | undefined;
+    try {
+      selected = await selectRepository();
+    } catch (error) {
+      this.setOpeningMessage(error instanceof Error ? error.message : String(error));
+      throw error;
+    }
+    if (!selected) {
+      this.setOpeningMessage(
         'Could not find a Git repository for this workspace. If it is visible in Source Control, reopen Review Git Changes after Git finishes detecting repositories.',
       );
       return;
     }
 
-    this.repository = repository;
-    this.engine = new GitComparisonEngine(repository.rootPath);
-    await this.updateBranchAndCommitOptions(true);
-    this.watchRepository();
-    this.postControls();
-    await this.runSelectedReview();
-  }
-
-  private async updateBranchAndCommitOptions(initial: boolean): Promise<void> {
-    if (!this.engine || !this.repository) {
-      return;
-    }
-
-    this.branches = await this.engine.listLocalBranches();
-    this.currentBranch = this.repository.repository.state.HEAD?.name
-      ?? await this.engine.getCurrentBranch();
-    if (!this.currentBranch || !this.branches.includes(this.currentBranch)) {
-      this.currentBranch = this.branches[0];
-    }
-
-    const preferredBase = this.branches.includes('develop')
-      ? 'develop'
-      : this.branches.includes('main')
-        ? 'main'
-        : this.branches.includes('master')
-          ? 'master'
-          : this.branches.find((branch) => branch !== this.currentBranch);
-    if (initial || !this.branches.includes(this.targetBranch ?? '')) {
-      this.targetBranch = this.currentBranch;
-    }
-    if (initial || !this.branches.includes(this.baseBranch ?? '')) {
-      this.baseBranch = preferredBase;
-    }
-
-    this.commits = this.currentBranch
-      ? await this.engine.listCommitsOnBranch(this.currentBranch)
-      : await this.engine.listCommitsOnBranch();
-    if (initial || !this.commits.some((commit) => commit.revision === this.selectedCommit)) {
-      this.selectedCommit = this.commits[0]?.revision;
-    }
-  }
-
-  private postControls(): void {
-    this.post({
-      type: 'controls',
-      mode: this.mode,
-      branches: this.branches,
-      currentBranch: this.currentBranch,
-      targetBranch: this.targetBranch,
-      baseBranch: this.baseBranch,
-      commits: this.commits,
-      selectedCommit: this.selectedCommit,
-    });
-  }
-
-  private async runSelectedReview(): Promise<void> {
-    if (!this.engine || !this.repository) {
-      return;
-    }
-
-    const generation = ++this.reviewGeneration;
-    this.postControls();
-    if (this.mode === 'branch' && (!this.targetBranch || !this.baseBranch)) {
-      this.clearReviewState();
-      this.postNodes([]);
-      this.postStatus('Select two local branches to compare.');
-      return;
-    }
-    if (this.mode === 'commit' && !this.selectedCommit) {
-      this.clearReviewState();
-      this.postNodes([]);
-      this.postStatus('No commits are available on the current branch.');
-      return;
-    }
-
-    this.postStatus('Loading changes');
-    this.clearReviewState();
-    this.postNodes([]);
-
-    let comparison: GitComparison;
-    try {
-      switch (this.mode) {
-        case 'local':
-          comparison = await this.engine.getUncommittedChanges();
-          break;
-        case 'branch':
-          comparison = await this.engine.compareBranches(
-            this.targetBranch!,
-            this.baseBranch!,
-          );
-          break;
-        case 'commit':
-          comparison = await this.engine.compareCommit(this.selectedCommit!);
-          break;
-      }
-    } catch (error) {
-      if (generation !== this.reviewGeneration) {
-        return;
-      }
-      this.clearReviewState();
-      this.postNodes([]);
-      this.postStatus(error instanceof Error ? error.message : String(error));
-      throw error;
-    }
-
-    if (generation !== this.reviewGeneration) {
-      return;
-    }
-
-    this.activeReview = {
-      mode: this.mode,
-      targetBranch: this.targetBranch,
-      baseBranch: this.baseBranch,
-      commit: this.selectedCommit,
-      title: getComparisonTitle(comparison),
-    };
-    this.reviewTree = buildReviewTree(comparison.files);
-    this.reviewStateStorageKey = getExternalReviewStateStorageKey(
-      this.repository.rootPath,
-      comparison,
+    const session = new ReviewSession(
+      selected.rootPath,
+      new GitComparisonEngine(selected.rootPath),
+      {
+        load: (storageKey) => this.context.globalState.get<string[]>(storageKey, []),
+        save: async (storageKey, reviewedFileKeys) => {
+          await this.context.globalState.update(storageKey, reviewedFileKeys);
+        },
+      },
+      () => this.postState(),
     );
-    this.checkedFileKeys = new Set(
-      this.context.globalState.get<string[]>(this.reviewStateStorageKey, []),
-    );
-    this.postReviewTree();
-    this.postStatus(comparison.files.length === 0 ? 'No changes in this comparison.' : '');
+    this.rootPath = selected.rootPath;
+    this.session = session;
+    this.watchRepository(selected, session);
+    void session.select({}).catch((error: unknown) => this.reportError(error));
   }
 
-  private postReviewTree(): void {
-    const children = this.serializeNodes(this.reviewTree);
-    this.postNodes([{
+  private setOpeningMessage(message: string): void {
+    this.openingMessage = message;
+    this.postState();
+  }
+
+  private serializeReview(review: Review): SerializedTreeNode[] {
+    const children = this.serializeNodes(review.tree, review);
+    if (children.length === 0) {
+      return [];
+    }
+    return [{
       kind: 'directory',
       id: allChangesNodeId,
       label: 'All changes',
       path: '',
       ...getDirectoryCheckState(children),
       children,
-    }]);
+    }];
   }
 
-  private clearReviewState(): void {
-    this.activeReview = undefined;
-    this.fileNodes.clear();
-    this.reviewTree = [];
-    this.checkedFileKeys = new Set();
-    this.reviewStateStorageKey = undefined;
-  }
-
-  private async persistReviewState(
-    storageKey: string,
-    checkedFileKeys: string[],
-  ): Promise<void> {
-    const write = this.reviewStateWriteQueue.then(async () => {
-      try {
-        await this.context.globalState.update(storageKey, checkedFileKeys);
-      } catch (error) {
-        this.reportError(error);
-      }
-    });
-    this.reviewStateWriteQueue = write;
-    await write;
-  }
-
-  private serializeNodes(nodes: readonly ReviewTreeNode[]): SerializedTreeNode[] {
+  private serializeNodes(
+    nodes: readonly ReviewTreeNode[],
+    review: Review,
+  ): SerializedTreeNode[] {
     return nodes.map((node): SerializedTreeNode => {
       if (node.kind === 'directory') {
-        const children = this.serializeNodes(node.children);
+        const children = this.serializeNodes(node.children, review);
         return {
           kind: 'directory',
           id: node.id,
@@ -468,27 +297,23 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         };
       }
 
-      this.fileNodes.set(node.id, node);
       const lineChanges = getLineChangeCounts(
         node.change.previousContent,
         node.change.currentContent,
       );
       const unsupported = !isDiffContentSupported(node.change.previousContent)
         || !isDiffContentSupported(node.change.currentContent);
-      const reviewStorageKey = this.reviewStateStorageKey;
-      const commentCounts = reviewStorageKey
-        ? this.comments.getCommentCounts(
-          reviewStorageKey,
-          node.path,
-          node.change.layer,
-        )
-        : { unresolved: 0, resolved: 0 };
+      const commentCounts = this.comments.getCommentCounts(
+        review.storageKey,
+        node.path,
+        node.change.layer,
+      );
       return {
         kind: 'file',
         id: node.id,
         label: node.label,
         path: node.path,
-        checked: this.checkedFileKeys.has(getReviewFileKey(node)),
+        checked: review.reviewedFileKeys.has(getReviewFileKey(node)),
         status: node.change.status,
         layer: node.change.layer,
         addedLines: lineChanges?.added,
@@ -500,92 +325,25 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     });
   }
 
-  private watchRepository(): void {
-    if (!this.repository) {
-      return;
-    }
+  private watchRepository({ repository }: SelectedRepository, session: ReviewSession): void {
     this.repositorySubscription?.dispose();
-    this.repositorySubscription = this.repository.repository.state.onDidChange(() => {
+    this.repositorySubscription = repository.state.onDidChange(() => {
       if (this.refreshTimer) {
         clearTimeout(this.refreshTimer);
       }
       this.refreshTimer = setTimeout(() => {
         this.refreshTimer = undefined;
-        void this.refreshAfterRepositoryChange().catch((error: unknown) => this.reportError(error));
+        void session.refresh();
       }, refreshDebounceMilliseconds);
     });
   }
 
-  private async refreshAfterRepositoryChange(): Promise<void> {
-    await this.updateBranchAndCommitOptions(false);
-    if (this.mode === 'commit'
-      && !this.commits.some((commit) => commit.revision === this.selectedCommit)) {
-      this.selectedCommit = this.commits[0]?.revision;
-    }
-    
-    // If we have an active review and the mode is not changing, perform a more efficient refresh
-    if (this.activeReview && this.engine && this.repository) {
-      try {
-        await this.refreshReviewTree();
-      } catch (error) {
-        // Fall back to full refresh if incremental fails
-        await this.runSelectedReview();
-      }
-    } else {
-      await this.runSelectedReview();
-    }
-  }
-
-  private async refreshReviewTree(): Promise<void> {
-    if (!this.engine || !this.repository || !this.activeReview) {
-      return;
-    }
-
-    // Get the current comparison without clearing state
-    let comparison: GitComparison;
-    try {
-      switch (this.mode) {
-        case 'local':
-          comparison = await this.engine.getUncommittedChanges();
-          break;
-        case 'branch':
-          if (!this.targetBranch || !this.baseBranch) {
-            throw new Error('Branches not selected');
-          }
-          comparison = await this.engine.compareBranches(this.targetBranch, this.baseBranch);
-          break;
-        case 'commit':
-          if (!this.selectedCommit) {
-            throw new Error('Commit not selected');
-          }
-          comparison = await this.engine.compareCommit(this.selectedCommit);
-          break;
-        default:
-          throw new Error(`Unknown mode: ${this.mode}`);
-      }
-    } catch (error) {
-      // If we can't get the comparison, just re-use existing data
-      return;
-    }
-
-    if (comparison.files.length === 0) {
-      this.postStatus('No changes in this comparison.');
-      return;
-    }
-
-    // Build new tree without clearing state - this avoids posting empty nodes that cause flashes
-    const newTree = buildReviewTree(comparison.files);
-    
-    // Update the tree directly and post the updated tree (avoiding empty node posting)
-    this.reviewTree = newTree;
-    this.postReviewTree();
-  }
-
   private async openDiff(node: FileNode): Promise<void> {
-    if (!this.activeReview || !this.reviewStateStorageKey) {
+    const review = this.session?.state.review;
+    if (!review) {
       throw new Error('Select a review to open a change diff.');
     }
-    const reviewStorageKey = this.reviewStateStorageKey;
+    const reviewStorageKey = review.storageKey;
     if (
       !isDiffContentSupported(node.change.previousContent)
       || !isDiffContentSupported(node.change.currentContent)
@@ -617,7 +375,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         'vscode.diff',
         before,
         after,
-        `${node.path}${layer} ${this.activeReview.title}`,
+        `${node.path}${layer} ${review.title}`,
         { preview: false },
       );
       if (this.comments.getThreads(reviewStorageKey, true).some((thread) =>
@@ -634,14 +392,14 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   }
 
   private async openDirectoryDiff(nodes: readonly FileNode[], directoryPath: string): Promise<void> {
-    if (!this.activeReview || !this.repository || !this.reviewStateStorageKey) {
+    const review = this.session?.state.review;
+    if (!review) {
       throw new Error('Select a review before opening directory changes.');
     }
-    const reviewStorageKey = this.reviewStateStorageKey;
+    const reviewStorageKey = review.storageKey;
     const directoryLabel = directoryPath || 'All changes';
     if (nodes.length === 0) {
-      this.postStatus(`No changed files in "${directoryLabel}".`);
-      return;
+      throw new Error(`No changed files in "${directoryLabel}".`);
     }
 
     const entries: [vscode.Uri, vscode.Uri | undefined, vscode.Uri | undefined][] = [];
@@ -692,7 +450,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     try {
       await vscode.commands.executeCommand(
         'vscode.changes',
-        `${directoryLabel} ${this.activeReview.title}`,
+        `${directoryLabel} ${review.title}`,
         entries,
       );
       if (nodes.some((node) => this.comments.getThreads(reviewStorageKey, true).some((thread) =>
@@ -705,54 +463,56 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       session.releaseAll();
       throw error;
     }
-
   }
 
   refreshComments(): void {
-    if (this.activeReview) {
-      this.postReviewTree();
-    }
+    this.postState();
   }
 
   async getReviewComments(
     includeResolved = false,
   ): Promise<{ readonly comparison: string; readonly threads: readonly StoredReviewCommentThread[] }> {
-    if (!this.activeReview) {
-      await this.initialize();
-    }
-    if (!this.activeReview || !this.reviewStateStorageKey) {
-      throw new Error('Open Review Git Changes and load a comparison before asking the agent to read comments.');
-    }
-
+    const review = await this.getLoadedReview();
     return {
-      comparison: this.activeReview.title,
-      threads: this.comments.getThreads(this.reviewStateStorageKey, includeResolved),
+      comparison: review.title,
+      threads: this.comments.getThreads(review.storageKey, includeResolved),
     };
   }
 
   async replyToReviewComment(threadId: string, reply: string): Promise<void> {
-    if (!this.activeReview) {
-      await this.initialize();
-    }
-    if (!this.activeReview || !this.reviewStateStorageKey) {
-      throw new Error('Open Review Git Changes and load a comparison before replying to comments.');
-    }
+    const review = await this.getLoadedReview();
+    await this.comments.addAgentReply(review.storageKey, threadId, reply);
+  }
 
-    await this.comments.addAgentReply(this.reviewStateStorageKey, threadId, reply);
+  private async getLoadedReview(): Promise<Review> {
+    await this.openSession();
+    await this.session?.settled();
+    const review = this.session?.state.review;
+    if (!review) {
+      const reason = this.session?.state.message || this.openingMessage;
+      throw new Error(
+        `No comparison is loaded in Review Git Changes.${reason ? ` ${reason}` : ''}`,
+      );
+    }
+    return review;
+  }
+
+  private postState(): void {
+    const state: ReviewSessionState | undefined = this.session?.state;
+    if (state) {
+      this.post({ type: 'controls', ...state.selection });
+    }
+    this.post({ type: 'nodes', nodes: state?.review ? this.serializeReview(state.review) : [] });
+    this.post({ type: 'status', message: state ? state.message : this.openingMessage });
   }
 
   private post(message: ViewControls | ViewNodes | ViewStatus): void {
-    void this.view?.webview.postMessage(message);
-  }
-
-  private postNodes(nodes: readonly SerializedTreeNode[]): void {
-    this.treeNodes = nodes;
-    this.post({ type: 'nodes', nodes });
-  }
-
-  private postStatus(message: string): void {
-    this.statusMessage = message;
-    this.post({ type: 'status', message });
+    const serialized = JSON.stringify(message);
+    if (!this.view || this.postedMessages.get(message.type) === serialized) {
+      return;
+    }
+    this.postedMessages.set(message.type, serialized);
+    void this.view.webview.postMessage(message);
   }
 
   private reportError(error: unknown): void {
@@ -762,6 +522,5 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     } else {
       void vscode.window.showErrorMessage(`Review Git Changes: ${message}`);
     }
-    this.postStatus(message);
   }
 }

@@ -10,8 +10,10 @@ publishing.
 ## Code map
 
 - `src/extension.ts`: activation and command registration.
-- `src/reviewProvider.ts`: the sidebar view. Loads and refreshes reviews, opens diffs,
-  and exchanges messages with the webview.
+- `src/reviewSession.ts`: owns the current review. Loads and refreshes it, and tracks
+  reviewed files. Does not import `vscode`.
+- `src/reviewProvider.ts`: the sidebar view. Shows the session's state, opens diffs, and
+  exchanges messages with the webview.
 - `media/review.js`, `media/review.css`: the webview's own script and styles. The view
   is a webview, not a native TreeView. Its HTML comes from `src/webview.ts`.
 - `src/comparison.ts`: runs Git and builds branch, commit and uncommitted comparisons.

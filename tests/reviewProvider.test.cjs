@@ -1,0 +1,186 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const test = require('node:test');
+const { createRepository } = require('./helpers/gitRepository.cjs');
+const { Range, createContext, openView } = require('./helpers/vscodeStub.cjs');
+
+function createCommittedRepository(t) {
+  const repository = createRepository(t);
+  repository.write('a.txt', 'one\ntwo\n');
+  repository.write('b.txt', 'one\n');
+  repository.commitAll('Initial');
+  return repository;
+}
+
+async function openAllChanges(view) {
+  view.commands.length = 0;
+  view.send({ type: 'openDirectory', path: '' });
+  await view.waitFor(
+    () => view.commands.some(([command]) => command === 'vscode.changes'),
+    'the folder diff is opened',
+  );
+  const [, , entries] = view.commands.find(([command]) => command === 'vscode.changes');
+  return entries.map(([uri]) => path.posix.basename(uri.path));
+}
+
+test('shows no tree when there are no changes', async (t) => {
+  const { root } = createCommittedRepository(t);
+  const view = await openView(t, root);
+
+  assert.deepEqual(view.shown.nodes, []);
+  assert.equal(view.shown.status, 'No changes in this comparison.');
+});
+
+test('clears the empty message when changes appear', async (t) => {
+  const { root, write } = createCommittedRepository(t);
+  const view = await openView(t, root);
+
+  write('a.txt', 'changed\n');
+  view.repositoryChanged();
+  await view.waitFor(() => view.paths().length === 1, 'the change is shown');
+
+  assert.equal(view.shown.status, '');
+});
+
+test('clears the tree after everything is committed', async (t) => {
+  const { root, write, commitAll } = createCommittedRepository(t);
+  write('a.txt', 'changed\n');
+  const view = await openView(t, root);
+  assert.deepEqual(view.paths(), ['a.txt']);
+
+  commitAll('Commit everything');
+  view.repositoryChanged();
+  await view.waitFor(() => view.shown.status !== '', 'the refresh is done');
+
+  assert.deepEqual(view.shown.nodes, []);
+  assert.equal(view.shown.status, 'No changes in this comparison.');
+});
+
+test('a folder diff opens each current file once after refreshes', async (t) => {
+  const { root, git, write } = createCommittedRepository(t);
+  write('b.txt', 'changed\n');
+  const view = await openView(t, root);
+
+  write('a.txt', 'changed\n');
+  view.repositoryChanged();
+  await view.waitFor(() => view.paths().length === 2, 'both changes are shown');
+  assert.deepEqual(await openAllChanges(view), ['a.txt', 'b.txt']);
+
+  git('checkout', '--', 'b.txt');
+  view.repositoryChanged();
+  await view.waitFor(() => view.paths().length === 1, 'the reverted file is gone');
+  assert.deepEqual(await openAllChanges(view), ['a.txt']);
+});
+
+test('warns when a refresh fails and recovers afterwards', async (t) => {
+  const { root, git, write, commitAll } = createCommittedRepository(t);
+  git('checkout', '-b', 'other');
+  write('b.txt', 'other\n');
+  commitAll('Other');
+  git('checkout', 'main');
+  write('b.txt', 'main\n');
+  commitAll('Main');
+  write('a.txt', 'changed\n');
+  const view = await openView(t, root);
+
+  assert.throws(() => git('merge', 'other'));
+  view.repositoryChanged();
+  await view.waitFor(() => view.shown.status !== '', 'a warning is shown');
+  assert.match(view.shown.status, /unresolved merge conflicts.*out of date/);
+  assert.deepEqual(view.paths(), ['a.txt']);
+  assert.deepEqual(view.errors, []);
+
+  git('merge', '--abort');
+  view.repositoryChanged();
+  await view.waitFor(() => view.shown.status === '', 'the warning is gone');
+  assert.deepEqual(view.paths(), ['a.txt']);
+});
+
+test('a refresh never shows an empty tree in between', async (t) => {
+  const { root, write } = createCommittedRepository(t);
+  write('a.txt', 'changed\n');
+  const view = await openView(t, root);
+
+  view.posted.length = 0;
+  write('b.txt', 'changed\n');
+  view.repositoryChanged();
+  await view.waitFor(() => view.paths().length === 2, 'the new change is shown');
+
+  assert.equal(view.posted.filter(({ type }) => type === 'nodes').length, 1);
+  assert.equal(view.posted.some(({ type, message }) => type === 'status' && message.startsWith('Loading')), false);
+});
+
+test('offers a new commit for review after a refresh', async (t) => {
+  const { root, write, commitAll } = createCommittedRepository(t);
+  const view = await openView(t, root);
+
+  write('a.txt', 'changed\n');
+  commitAll('Second');
+  view.repositoryChanged();
+  await view.waitFor(() => view.shown.controls.commits.length === 2, 'the new commit is offered');
+
+  assert.equal(view.shown.controls.commits[0].subject, 'Second');
+});
+
+test('reviews a repository without commits', async (t) => {
+  const { root, write } = createRepository(t);
+  write('a.txt', 'new\n');
+  const view = await openView(t, root);
+
+  assert.deepEqual(view.paths(), ['a.txt']);
+  assert.deepEqual(view.errors, []);
+});
+
+test('ticks and comments stay visible when another file is committed', async (t) => {
+  const { root, git, write } = createCommittedRepository(t);
+  write('a.txt', 'changed\n');
+  write('b.txt', 'changed\n');
+  const view = await openView(t, root);
+  const [file] = view.files();
+
+  view.send({ type: 'check', id: file.id, checked: true });
+  view.send({ type: 'open', id: file.id });
+  await view.waitFor(() => view.commands.some(([command]) => command === 'vscode.diff'), 'the diff is opened');
+  const [, , uri] = view.commands.find(([command]) => command === 'vscode.diff');
+  await view.comments.addComment({
+    text: 'Please fix',
+    thread: { uri, range: new Range(0, 0, 0, 0), comments: [] },
+  });
+
+  git('commit', '-m', 'Only b', '--', 'b.txt');
+  view.repositoryChanged();
+  await view.waitFor(() => view.paths().length === 1, 'the committed file is gone');
+
+  const [remaining] = view.files();
+  assert.equal(remaining.checked, true);
+  assert.equal(remaining.unresolvedComments, 1);
+  assert.equal((await view.provider.getReviewComments()).threads.length, 1);
+});
+
+test('restores ticks when the view is opened again', async (t) => {
+  const { root, write } = createCommittedRepository(t);
+  write('a.txt', 'changed\n');
+  const context = createContext();
+  const first = await openView(t, root, context);
+  first.send({ type: 'check', id: first.files()[0].id, checked: true });
+  await first.waitFor(() => first.files()[0].checked, 'the tick is shown');
+
+  const second = await openView(t, root, context);
+  assert.equal(second.files()[0].checked, true);
+});
+
+test('agent tools can read comments before the view is opened', async (t) => {
+  const { root, write } = createCommittedRepository(t);
+  write('a.txt', 'changed\n');
+  const view = await openView(t, root);
+  const { ChangeReviewViewProvider } = require('../out/reviewProvider.js');
+  const provider = new ChangeReviewViewProvider(createContext(), view.comments);
+  t.after(() => provider.dispose());
+
+  const [first, second] = await Promise.all([
+    provider.getReviewComments(),
+    provider.getReviewComments(),
+  ]);
+  assert.equal(first.comparison, 'Local changes');
+  assert.deepEqual(second.threads, []);
+});

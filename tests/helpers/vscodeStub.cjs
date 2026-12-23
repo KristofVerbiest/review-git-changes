@@ -1,0 +1,162 @@
+const Module = require('node:module');
+
+class Uri {
+  constructor(scheme, uriPath) {
+    this.scheme = scheme;
+    this.path = uriPath;
+    this.fsPath = uriPath;
+  }
+
+  static from({ scheme, path }) { return new Uri(scheme, path); }
+  static file(filePath) { return new Uri('file', filePath); }
+  static joinPath(base, ...parts) { return new Uri(base.scheme, [base.path, ...parts].join('/')); }
+  toString() { return `${this.scheme}:${this.path}`; }
+}
+
+class Range {
+  constructor(startLine, _startCharacter, endLine) {
+    this.start = { line: startLine };
+    this.end = { line: endLine };
+  }
+}
+
+// Shared by the compiled extension modules, so each test resets it with openView().
+const host = { root: '', repository: undefined, commands: [], errors: [] };
+const vscode = {
+  Uri,
+  Range,
+  CommentMode: { Editing: 0, Preview: 1 },
+  CommentThreadCollapsibleState: { Collapsed: 0, Expanded: 1 },
+  CommentThreadState: { Unresolved: 0, Resolved: 1 },
+  commands: { executeCommand: async (...args) => { host.commands.push(args); } },
+  extensions: {
+    getExtension: () => ({
+      isActive: true,
+      exports: {
+        getAPI: () => ({
+          repositories: [host.repository],
+          getRepository: () => host.repository,
+          onDidOpenRepository: () => ({ dispose() {} }),
+        }),
+      },
+    }),
+  },
+  window: {
+    activeTextEditor: undefined,
+    showErrorMessage: async (message) => { host.errors.push(message); },
+    showWarningMessage: async () => undefined,
+  },
+  workspace: {
+    get workspaceFolders() { return [{ name: 'test', uri: Uri.file(host.root) }]; },
+    getWorkspaceFolder: () => undefined,
+  },
+};
+
+const load = Module._load;
+Module._load = function loadWithStub(request, ...args) {
+  return request === 'vscode' ? vscode : load.call(this, request, ...args);
+};
+
+const { ReviewCommentController } = require('../../out/reviewComments.js');
+const { ChangeReviewViewProvider } = require('../../out/reviewProvider.js');
+
+function createMemento() {
+  const values = new Map();
+  return {
+    get: (key, fallback) => (values.has(key) ? values.get(key) : fallback),
+    update: async (key, value) => { values.set(key, value); },
+  };
+}
+
+function createContext() {
+  return {
+    extensionUri: Uri.file('/extension'),
+    globalState: createMemento(),
+    subscriptions: [],
+    workspaceState: createMemento(),
+  };
+}
+
+async function waitFor(check, description) {
+  const deadline = Date.now() + 10_000;
+  while (!check()) {
+    if (Date.now() > deadline) {
+      throw new Error(`Timed out waiting until ${description}.`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+/** Opens the review view and drives it only through its messages and Git events. */
+async function openView(t, root, context = createContext()) {
+  let notifyRepositoryChanged = () => {};
+  host.root = root;
+  host.commands = [];
+  host.errors = [];
+  host.repository = {
+    rootUri: Uri.file(root),
+    state: {
+      HEAD: { name: 'main' },
+      onDidChange: (listener) => {
+        notifyRepositoryChanged = listener;
+        return { dispose() {} };
+      },
+    },
+  };
+
+  let provider;
+  const comments = new ReviewCommentController(
+    context,
+    {
+      createCommentThread: (uri, range, entries) => ({ uri, range, comments: entries, dispose() {} }),
+      dispose() {},
+    },
+    () => provider.refreshComments(),
+  );
+  provider = new ChangeReviewViewProvider(context, comments);
+  t.after(() => provider.dispose());
+
+  const shown = { controls: undefined, nodes: [], status: '' };
+  const posted = [];
+  let receive;
+  provider.resolveWebviewView({
+    webview: {
+      asWebviewUri: (uri) => uri,
+      cspSource: 'test',
+      onDidReceiveMessage: (listener) => {
+        receive = listener;
+        return { dispose() {} };
+      },
+      postMessage: async (message) => {
+        posted.push(message);
+        if (message.type === 'controls') shown.controls = message;
+        if (message.type === 'nodes') shown.nodes = message.nodes;
+        if (message.type === 'status') shown.status = message.message;
+      },
+    },
+    onDidDispose: () => {},
+  });
+
+  const flatten = (nodes) => nodes.flatMap((node) => (node.kind === 'file' ? [node] : flatten(node.children)));
+  const view = {
+    comments,
+    commands: host.commands,
+    errors: host.errors,
+    posted,
+    provider,
+    shown,
+    send: (message) => receive(message),
+    repositoryChanged: () => notifyRepositoryChanged(),
+    files: () => flatten(shown.nodes),
+    paths: () => flatten(shown.nodes).map((file) => file.path),
+    waitFor,
+  };
+  view.send({ type: 'ready' });
+  await waitFor(
+    () => shown.controls && !shown.status.startsWith('Loading'),
+    'the first review is loaded',
+  );
+  return view;
+}
+
+module.exports = { Range, createContext, openView, waitFor };

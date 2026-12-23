@@ -39,7 +39,7 @@ export function buildReviewTree(changes: readonly FileChange[]): ReviewTreeNode[
     files: [],
   };
 
-  changes.forEach((change, index) => {
+  changes.forEach((change) => {
     const parts = change.path.split('/');
     const filename = parts.pop();
     if (!filename) {
@@ -64,7 +64,7 @@ export function buildReviewTree(changes: readonly FileChange[]): ReviewTreeNode[
 
     parent.files.push({
       kind: 'file',
-      id: `${change.path}:${change.layer ?? 'revision'}:${index}`,
+      id: `file:${change.layer ?? 'revision'}:${change.path}`,
       label: filename,
       path: change.path,
       change,
