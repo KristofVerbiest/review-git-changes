@@ -1,0 +1,46 @@
+# Agent instructions
+
+VS Code extension for reviewing local Git changes: a sidebar with the changed files,
+native diff editors, inline comments, and tools that let Copilot read and answer those
+comments.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, debugging, packaging, versioning and
+publishing.
+
+## Code map
+
+- `src/extension.ts`: activation and command registration.
+- `src/reviewProvider.ts`: the sidebar view. Loads and refreshes reviews, opens diffs,
+  and exchanges messages with the webview.
+- `media/review.js`, `media/review.css`: the webview's own script and styles. The view
+  is a webview, not a native TreeView. Its HTML comes from `src/webview.ts`.
+- `src/comparison.ts`: runs Git and builds branch, commit and uncommitted comparisons.
+- `src/reviewTree.ts`: builds the file tree and handles its checkboxes.
+- `src/reviewComments.ts`: comment UI and storage. `src/reviewCommentState.ts` has the
+  logic that does not need VS Code.
+- `src/reviewCommentTools.ts`: the Copilot tools. Their descriptions and input schemas
+  are in `package.json`.
+
+## Rules
+
+- Keep Git, storage and review logic in modules that do not import `vscode`, so that it
+  can be tested without VS Code. Some existing files still mix the two.
+- When you change a message between `media/review.js` and `src/reviewProvider.ts`,
+  update both sides. The compiler does not check the webview script.
+
+## Testing
+
+Run `npm test`. It compiles the extension and runs the tests in `tests/`, which load the
+compiled files from `out/`.
+
+The tests do not cover the VS Code UI. After a UI change, say that it still needs a
+manual check with F5, and what to check.
+
+## Drafts
+
+`.drafts/` may exist locally. It holds private working notes and is ignored by Git.
+
+- They are drafts: ideas and plans that may be outdated, wrong or never carried out. Do
+  not treat them as the truth about the code or as approved requirements.
+- Do not read or use them unless the user asks for it.
+- Do not commit them or copy their contents into public files.
