@@ -5,6 +5,7 @@ const branchBase = document.getElementById('branch-base');
 const baseName = document.getElementById('base-name');
 const changeBase = document.getElementById('change-base');
 const commit = document.getElementById('commit');
+const warning = document.getElementById('warning');
 const status = document.getElementById('status');
 const tree = document.getElementById('tree');
 let selectedKey = vscode.getState()?.selectedKey;
@@ -254,6 +255,9 @@ window.addEventListener('message', (event) => {
     renderNodes(message.nodes, tree);
   } else if (message.type === 'status') {
     status.textContent = message.message;
+    warning.hidden = !message.warning;
+    warning.textContent = message.warning ? '⚠ ' + message.warning.text : '';
+    warning.title = message.warning ? message.warning.details : '';
   }
 });
 

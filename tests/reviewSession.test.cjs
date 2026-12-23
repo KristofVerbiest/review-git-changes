@@ -23,7 +23,7 @@ function createGate() {
   return { release, started, wait: () => { reached(); return released; } };
 }
 
-function createSession(overrides = {}) {
+function createSession(overrides = {}, fetchBranch = async () => {}) {
   const calls = { local: 0 };
   const engine = {
     listLocalBranches: async () => ['feature', 'main'],
@@ -45,6 +45,7 @@ function createSession(overrides = {}) {
     '/repository',
     engine,
     storage,
+    fetchBranch,
     () => states.push(session.state),
   );
   return { calls, engine, session, states, storage };
@@ -186,6 +187,93 @@ test('never shows the base of another branch', async () => {
   states.length = 0;
   await session.select({ targetBranch: 'main' });
   assert.equal(states[0].selection.base, undefined);
+});
+
+/** Creates a session where branches are compared with `origin/main`. */
+function createRemoteSession(fetchBranch) {
+  const base = { ref: 'refs/remotes/origin/main', name: 'origin/main' };
+  return createSession({ findBranchBase: async () => base }, fetchBranch);
+}
+
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+test('shows a branch review before fetching, and updates it afterwards', async () => {
+  const gate = createGate();
+  const fetched = [];
+  const { session, engine } = createRemoteSession(async (...args) => {
+    fetched.push(args);
+    await gate.wait();
+  });
+  await session.select({});
+  assert.deepEqual(fetched, []);
+
+  await session.select({ mode: 'branch' });
+  assert.deepEqual(paths(session), ['branch.txt']);
+  assert.deepEqual(fetched, [['refs/remotes/origin/main', true]]);
+
+  engine.compareBranches = async () => comparison('branch', 'fetched.txt');
+  gate.release();
+  await nextTurn();
+  await session.settled();
+  assert.deepEqual(paths(session), ['fetched.txt']);
+  assert.equal(session.state.warning, undefined);
+});
+
+test('only fetches again when the user asks for it', async () => {
+  const fetched = [];
+  const { session } = createRemoteSession(async (_ref, silent) => { fetched.push(silent); });
+  await session.select({ mode: 'branch' });
+  await nextTurn();
+  await session.settled();
+  await session.refresh();
+  await session.select({ mode: 'local' });
+  await session.select({ mode: 'branch' });
+  await nextTurn();
+  assert.deepEqual(fetched, [true]);
+
+  await session.update();
+  assert.deepEqual(fetched, [true, false]);
+});
+
+test('keeps the review and warns while fetching fails', async () => {
+  let online = false;
+  const { session } = createRemoteSession(async () => {
+    if (!online) throw new Error('No connection.');
+  });
+  await session.select({ mode: 'branch' });
+  await nextTurn();
+  assert.deepEqual(paths(session), ['branch.txt']);
+  assert.deepEqual(session.state.warning, {
+    text: 'Could not fetch origin/main, so this review may be out of date.',
+    details: 'No connection.',
+  });
+
+  await session.select({ mode: 'local' });
+  assert.equal(session.state.warning, undefined);
+  await session.select({ mode: 'branch' });
+  assert.ok(session.state.warning);
+
+  online = true;
+  await session.update();
+  assert.equal(session.state.warning, undefined);
+});
+
+test('does not fetch a local base', async () => {
+  const { session } = createSession({}, async () => assert.fail('fetched'));
+  await session.select({ mode: 'branch' });
+  await session.update();
+  assert.equal(session.state.warning, undefined);
+});
+
+test('a disposed session ignores the result of a fetch', async () => {
+  const gate = createGate();
+  const { session, states } = createRemoteSession(() => gate.wait());
+  await session.select({ mode: 'branch' });
+  session.dispose();
+  states.length = 0;
+  gate.release();
+  await nextTurn();
+  assert.equal(states.length, 0);
 });
 
 test('explains why a branch review is empty', async () => {

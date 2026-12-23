@@ -38,6 +38,7 @@ export function getWebviewHtml(
     <span id="base-name"></span>
     <button id="change-base" type="button" aria-label="Change the branch to compare with">Change</button>
   </div>
+  <div id="warning" role="status" hidden></div>
   <div id="status" role="status" aria-live="polite"></div>
   <div id="tree"></div>
   <script nonce="${nonce}" src="${scriptUri}"></script>

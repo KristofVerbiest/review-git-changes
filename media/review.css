@@ -10,6 +10,7 @@ select { box-sizing: border-box; min-width: 0; color: var(--vscode-dropdown-fore
 #change-base { flex: 0 0 auto; padding: 0; color: var(--vscode-textLink-foreground); background: transparent; border: 0; cursor: pointer; font: inherit; }
 #change-base:hover { text-decoration: underline; }
 #change-base:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+#warning { margin-top: 6px; color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
 #status { margin: 6px 0; color: var(--vscode-descriptionForeground); white-space: pre-wrap; }
 ul { box-sizing: border-box; width: 100%; list-style: none; margin: 0; padding-left: 16px; }
 #tree { margin: 8px -8px 0; }

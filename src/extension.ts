@@ -47,6 +47,7 @@ export function activate(context: vscode.ExtensionContext): void {
     comments,
     vscode.window.registerWebviewViewProvider(viewId, provider),
     vscode.workspace.registerTextDocumentContentProvider(diffScheme, contentProvider),
+    vscode.commands.registerCommand('reviewGitChanges.refresh', () => provider.refresh()),
     registerCommentCommand(
       'reviewGitChanges.createComment',
       (reply: vscode.CommentReply) => comments.addComment(reply),

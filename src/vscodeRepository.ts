@@ -6,8 +6,15 @@ interface GitRepository {
   readonly rootUri: vscode.Uri;
   readonly state: {
     readonly HEAD?: { readonly name?: string };
+    readonly remotes: readonly { readonly name: string }[];
     readonly onDidChange: vscode.Event<void>;
   };
+  fetch(options: {
+    readonly remote: string;
+    readonly ref: string;
+    /** Not in the public API. Versions that do not know it may ask to sign in. */
+    readonly silent?: boolean;
+  }): Promise<void>;
 }
 
 interface GitApi {
@@ -85,6 +92,33 @@ export async function selectGitRepository(): Promise<SelectedRepository | undefi
     throw new Error(`The built-in Git extension no longer has repository "${repositoryRoot}" open.`);
   }
   return { repository: matchingRepository, rootPath: repositoryRoot };
+}
+
+/**
+ * Fetches one remote branch, such as `refs/remotes/origin/develop`. This goes through the
+ * built-in Git extension, because that can sign in to the remote.
+ */
+export async function fetchRemoteBranch(
+  { repository }: SelectedRepository,
+  ref: string,
+  silent: boolean,
+): Promise<void> {
+  const remote = repository.state.remotes
+    .map(({ name }) => name)
+    .filter((name) => ref.startsWith(`refs/remotes/${name}/`))
+    .sort((left, right) => right.length - left.length)[0];
+  if (!remote) {
+    throw new Error(`There is no remote for "${ref}".`);
+  }
+  const branch = ref.slice(`refs/remotes/${remote}/`.length);
+  try {
+    await repository.fetch({ remote, ref: `+refs/heads/${branch}:${ref}`, silent });
+  } catch (error) {
+    const { stderr } = error as { readonly stderr?: unknown };
+    throw typeof stderr === 'string' && stderr.trim()
+      ? new Error(stderr.trim(), { cause: error })
+      : error;
+  }
 }
 
 function waitForGitRepository(api: ReturnType<GitApi['getAPI']>): Promise<void> {

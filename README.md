@@ -41,6 +41,10 @@ The tools work with Copilot Chat in VS Code, not with the hosted GitHub Copilot 
 - Comments are stored in your VS Code workspace. They are not posted to
   GitHub, Azure DevOps, or any other Git host.
 - If you use the Copilot tools, your comments are shared with Copilot.
+- A branch is compared with the main branch it split off from, such as `origin/develop`.
+  Click **Change** if you want to compare it with another branch.
+- Opening a branch review fetches that remote branch, so the review is up to date. Without
+  a connection, the review still works and shows a warning.
 
 ## Requirements
 

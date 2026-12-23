@@ -56,7 +56,15 @@ export interface ReviewSessionState {
   /** Undefined while a new selection is loading, or when it cannot be loaded. */
   readonly review?: Review;
   readonly message: string;
+  /** Set when the review is shown, but may be out of date. */
+  readonly warning?: { readonly text: string; readonly details: string };
 }
+
+/** Fetches a remote branch. When silent, the user is not asked to sign in. */
+export type FetchBranch = (ref: string, silent: boolean) => Promise<void>;
+
+/** Opening a review does not fetch a branch again within this time. */
+const fetchIntervalMilliseconds = 60_000;
 
 /**
  * Owns the review of one repository. The state is only ever replaced as a whole, so
@@ -72,16 +80,34 @@ export class ReviewSession {
   private activeLoad: Promise<void> | undefined;
   private choicesOutdated = true;
   private refreshQueued = false;
+  private disposed = false;
+  /** The last fetch of each remote branch, by its full name. */
+  private readonly fetches = new Map<string, {
+    readonly startedAt: number;
+    readonly running: boolean;
+    readonly error?: string;
+  }>();
 
   constructor(
     private readonly repositoryPath: string,
     private readonly engine: ReviewEngine,
     private readonly storage: ReviewStorage,
+    private readonly fetchBranch: FetchBranch,
     private readonly onDidChange: () => void,
   ) {}
 
   get state(): ReviewSessionState {
-    return this.currentState;
+    const { mode, base } = this.currentState.selection;
+    const error = mode === 'branch' && base ? this.fetches.get(base.ref)?.error : undefined;
+    return base && error !== undefined
+      ? {
+        ...this.currentState,
+        warning: {
+          text: `Could not fetch ${base.name}, so this review may be out of date.`,
+          details: error,
+        },
+      }
+      : this.currentState;
   }
 
   /** Changes what is reviewed and loads it. Rejects when it cannot be loaded. */
@@ -97,6 +123,7 @@ export class ReviewSession {
       message: 'Loading changes',
     });
     await this.load();
+    void this.fetchBase(fetchIntervalMilliseconds, true);
   }
 
   /** Lists what a branch can be compared with. */
@@ -123,6 +150,15 @@ export class ReviewSession {
       return;
     }
     await this.load().catch(() => undefined);
+    // Only fetch when the base is now another branch, not on every repository change.
+    void this.fetchBase(Infinity, true);
+  }
+
+  /** Reloads because the user asks for it, and fetches the base of a branch review. */
+  async update(): Promise<void> {
+    await this.refresh();
+    await this.settled();
+    await this.fetchBase(0, false);
   }
 
   /** Waits until no load is running. */
@@ -178,9 +214,42 @@ export class ReviewSession {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.generation++;
     this.activeLoad = undefined;
     this.refreshQueued = false;
+  }
+
+  /**
+   * Fetches what the branch is compared with, and refreshes the review. Does nothing if
+   * that was already done less than the given time ago. Failures are shown in the state.
+   */
+  private async fetchBase(maximumAge: number, silent: boolean): Promise<void> {
+    const { mode, base } = this.currentState.selection;
+    if (this.disposed || mode !== 'branch' || !base?.ref.startsWith('refs/remotes/')) {
+      return;
+    }
+    const startedAt = Date.now();
+    const last = this.fetches.get(base.ref);
+    if (last && (last.running || startedAt - last.startedAt < maximumAge)) {
+      return;
+    }
+
+    this.fetches.set(base.ref, { startedAt, running: true, error: last?.error });
+    let error: string | undefined;
+    try {
+      await this.fetchBranch(base.ref, silent);
+    } catch (reason) {
+      error = reason instanceof Error ? reason.message : String(reason);
+    }
+    this.fetches.set(base.ref, { startedAt, running: false, error });
+    if (this.disposed) {
+      return;
+    }
+    this.onDidChange();
+    if (error === undefined) {
+      await this.refresh();
+    }
   }
 
   private load(): Promise<void> {

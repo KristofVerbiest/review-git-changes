@@ -68,6 +68,12 @@
     ],
     "commands": [
       {
+        "command": "reviewGitChanges.refresh",
+        "title": "Refresh",
+        "category": "Review Git Changes",
+        "icon": "$(refresh)"
+      },
+      {
         "command": "reviewGitChanges.createComment",
         "title": "Add Comment",
         "enablement": "!commentIsEmpty"
@@ -152,6 +158,13 @@
         {
           "command": "reviewGitChanges.cancelCommentEdit",
           "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "reviewGitChanges.refresh",
+          "group": "navigation",
+          "when": "view == reviewGitChanges.changes"
         }
       ],
       "comments/comment/title": [

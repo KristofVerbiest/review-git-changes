@@ -15,6 +15,7 @@ import { ReviewCommentController } from './reviewComments';
 import type { ReviewCommentReport } from './reviewCommentTools';
 import type { ReviewStorage } from './reviewStorage';
 import {
+  fetchRemoteBranch,
   selectGitRepository as selectRepository,
   type SelectedRepository,
 } from './vscodeRepository';
@@ -61,6 +62,7 @@ interface ViewNodes {
 interface ViewStatus {
   readonly type: 'status';
   readonly message: string;
+  readonly warning?: ReviewSessionState['warning'];
 }
 
 type WebviewMessage =
@@ -286,6 +288,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       selected.rootPath,
       new GitComparisonEngine(selected.rootPath),
       this.storage,
+      (ref, silent) => showProgress(() => fetchRemoteBranch(selected, ref, silent)),
       () => this.postState(),
     );
     this.rootPath = selected.rootPath;
@@ -471,6 +474,21 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
   }
 
+  /** Reloads the review because the user asks for it. */
+  async refresh(): Promise<void> {
+    try {
+      await showProgress(async () => {
+        if (this.session) {
+          await this.session.update();
+        } else {
+          await this.openSession();
+        }
+      });
+    } catch (error) {
+      this.reportError(error);
+    }
+  }
+
   refreshComments(): void {
     this.postState();
     void this.session?.commentsChanged();
@@ -523,7 +541,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       this.post({ type: 'controls', ...state.selection });
     }
     this.post({ type: 'nodes', nodes: state?.review ? this.serializeReview(state.review) : [] });
-    this.post({ type: 'status', message: state ? state.message : this.openingMessage });
+    this.post({
+      type: 'status',
+      message: state ? state.message : this.openingMessage,
+      warning: state?.warning,
+    });
   }
 
   private post(message: ViewControls | ViewNodes | ViewStatus): void {
@@ -543,6 +565,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       void vscode.window.showErrorMessage(`Review Git Changes: ${message}`);
     }
   }
+}
+
+/** Shows a progress bar in the view while the task runs. */
+async function showProgress(task: () => Promise<void>): Promise<void> {
+  await vscode.window.withProgress({ location: { viewId } }, task);
 }
 
 /** The documents that are opened together, with their comments. */

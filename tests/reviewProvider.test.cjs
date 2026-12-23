@@ -122,6 +122,34 @@ test('offers a new commit for review after a refresh', async (t) => {
   assert.equal(view.shown.controls.commits[0].subject, 'Second');
 });
 
+test('a branch review leaves out what others already pushed', async (t) => {
+  const remote = createCommittedRepository(t);
+  const { root, git, write, commitAll } = createCommittedRepository(t);
+  git('remote', 'add', 'origin', remote.root);
+  git('fetch', '-q', 'origin');
+  git('reset', '-q', '--hard', 'origin/main');
+  // Someone else pushes a change, and this branch starts from it, but origin/main is behind.
+  remote.write('b.txt', 'by someone else\n');
+  remote.commitAll('Other work');
+  git('fetch', '-q', 'origin', 'main:refs/other');
+  git('update-ref', 'refs/remotes/origin/main', 'main');
+  git('switch', '-q', '-c', 'feature', 'refs/other');
+  write('a.txt', 'mine\n');
+  commitAll('My work');
+
+  const view = await openView(t, root);
+  view.send({ type: 'mode', mode: 'branch' });
+  await view.waitFor(() => view.paths().join() === 'a.txt', 'origin/main is fetched');
+  assert.equal(view.shown.warning, undefined);
+
+  git('remote', 'set-url', 'origin', `${remote.root}-missing`);
+  await view.provider.refresh();
+  assert.match(view.shown.warning.text, /Could not fetch origin\/main/);
+  assert.match(view.shown.warning.details, /does not appear to be a git repository|not exist/);
+  assert.deepEqual(view.paths(), ['a.txt']);
+  assert.deepEqual(view.errors, []);
+});
+
 test('reviews a repository without commits', async (t) => {
   const { root, write } = createRepository(t);
   write('a.txt', 'new\n');

@@ -1,4 +1,6 @@
+const { execFile } = require('node:child_process');
 const Module = require('node:module');
+const { promisify } = require('node:util');
 const { createMemento } = require('./memento.cjs');
 
 class Uri {
@@ -46,6 +48,7 @@ const vscode = {
     activeTextEditor: undefined,
     showErrorMessage: async (message) => { host.errors.push(message); },
     showWarningMessage: async () => undefined,
+    withProgress: (_options, task) => task(),
     showQuickPick: async (items) => items.find(({ label }) => label === host.pick),
   },
   workspace: {
@@ -92,11 +95,16 @@ async function openView(t, root, context = createContext()) {
     rootUri: Uri.file(root),
     state: {
       HEAD: { name: 'main' },
+      remotes: [{ name: 'origin' }],
       onDidChange: (listener) => {
         notifyRepositoryChanged = listener;
         return { dispose() {} };
       },
     },
+  };
+
+  host.repository.fetch = async ({ remote, ref }) => {
+    await promisify(execFile)('git', ['fetch', remote, ref], { cwd: root });
   };
 
   const threads = [];
@@ -117,7 +125,7 @@ async function openView(t, root, context = createContext()) {
   provider = new ChangeReviewViewProvider(context, comments, storage);
   t.after(() => provider.dispose());
 
-  const shown = { controls: undefined, nodes: [], status: '' };
+  const shown = { controls: undefined, nodes: [], status: '', warning: undefined };
   const posted = [];
   let receive;
   provider.resolveWebviewView({
@@ -132,7 +140,10 @@ async function openView(t, root, context = createContext()) {
         posted.push(message);
         if (message.type === 'controls') shown.controls = message;
         if (message.type === 'nodes') shown.nodes = message.nodes;
-        if (message.type === 'status') shown.status = message.message;
+        if (message.type === 'status') {
+          shown.status = message.message;
+          shown.warning = message.warning;
+        }
       },
     },
     onDidDispose: () => {},
