@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { ReviewSession } = require('../out/reviewSession.js');
+const { ReviewStorage } = require('../out/reviewStorage.js');
+const { createMemento } = require('./helpers/memento.cjs');
 
 function change(path) {
   return { path, status: 'modified', previousContent: Buffer.from('a'), currentContent: Buffer.from('b') };
@@ -27,18 +29,20 @@ function createSession(overrides = {}) {
     listCommitsOnBranch: async () => [{ revision: 'c2', subject: 'Two' }, { revision: 'c1', subject: 'One' }],
     getUncommittedChanges: async () => { calls.local++; return comparison('uncommitted', 'local.txt'); },
     compareBranches: async (targetBranch, baseBranch) => ({ ...comparison('branch', 'branch.txt'), targetBranch, baseBranch }),
+    listKnownRevisions: async () => [],
+    readUnchangedFiles: async (filePaths) => filePaths.map((path) => ({ ...change(path), status: 'unchanged' })),
     compareCommit: async (commit) => ({ ...comparison('commit', 'commit.txt'), commit }),
     ...overrides,
   };
-  const saved = new Map();
+  const storage = new ReviewStorage(createMemento(), createMemento());
   const states = [];
   const session = new ReviewSession(
     '/repository',
     engine,
-    { load: (key) => saved.get(key) ?? [], save: async (key, value) => { saved.set(key, value); } },
+    storage,
     () => states.push(session.state),
   );
-  return { calls, engine, saved, session, states };
+  return { calls, engine, session, states, storage };
 }
 
 const paths = (session) => session.getFiles().map((file) => file.path);
@@ -149,13 +153,13 @@ test('a failed refresh does not keep the review of a deleted branch', async () =
 });
 
 test('ticks are saved and survive a refresh', async () => {
-  const { session, saved } = createSession();
+  const { session, storage } = createSession();
   await session.select({});
   await session.setReviewed(session.getFiles()[0].id, true);
   await session.refresh();
 
   assert.equal(session.state.review.reviewedFileKeys.size, 1);
-  assert.equal(saved.get(session.state.review.storageKey).length, 1);
+  assert.equal(storage.getReviewedFiles(session.state.review.key).length, 1);
 });
 
 test('a disposed session ignores late results and does not block waiting', async () => {
@@ -172,6 +176,22 @@ test('a disposed session ignores late results and does not block waiting', async
   gate.release();
   await refresh;
   assert.equal(states.length, 0);
+});
+
+test('lists a commented file as soon as its discussion is opened again', async () => {
+  const { session, storage } = createSession();
+  const thread = {
+    id: '1', path: 'other.txt', side: 'after', startLine: 0, endLine: 0, resolved: true,
+    comments: [{ body: 'Hi', author: 'You', timestamp: 0 }],
+  };
+  await session.select({});
+  await storage.saveThreads(session.state.review.key, [thread]);
+  await session.commentsChanged();
+  assert.deepEqual(session.state.review.commentedFiles, []);
+
+  await storage.saveThreads(session.state.review.key, [{ ...thread, resolved: false }]);
+  await session.commentsChanged();
+  assert.deepEqual(session.state.review.commentedFiles.map(({ path }) => path), ['other.txt']);
 });
 
 test('does not depend on VS Code', () => {

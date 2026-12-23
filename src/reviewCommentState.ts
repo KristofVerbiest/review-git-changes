@@ -1,3 +1,5 @@
+import type { CommentAnchor } from './commentAnchor';
+
 export interface StoredReviewComment {
   readonly body: string;
   readonly author: string;
@@ -11,6 +13,7 @@ export interface StoredReviewCommentThread {
   readonly side: 'before' | 'after';
   readonly startLine: number;
   readonly endLine: number;
+  readonly anchor?: CommentAnchor;
   readonly resolved: boolean;
   readonly comments: readonly StoredReviewComment[];
 }
@@ -70,37 +73,4 @@ export function removeReviewCommentThread(
     throw new Error('This comment discussion is no longer available.');
   }
   return updatedThreads;
-}
-
-export function getReviewCommentsStorageKey(reviewStorageKey: string): string {
-  return `review-comments:${reviewStorageKey}`;
-}
-
-export function getUnresolvedReviewCommentCount(
-  threads: readonly StoredReviewCommentThread[],
-  filePath: string,
-  layer?: string,
-): number {
-  return getReviewCommentCounts(threads, filePath, layer).unresolved;
-}
-
-export function getReviewCommentCounts(
-  threads: readonly StoredReviewCommentThread[],
-  filePath: string,
-  layer?: string,
-): { readonly unresolved: number; readonly resolved: number } {
-  return threads.reduce(
-    (counts, thread) => {
-      if (thread.path !== filePath || thread.layer !== layer || thread.comments.length === 0) {
-        return counts;
-      }
-      if (thread.resolved) {
-        counts.resolved++;
-      } else {
-        counts.unresolved++;
-      }
-      return counts;
-    },
-    { unresolved: 0, resolved: 0 },
-  );
 }

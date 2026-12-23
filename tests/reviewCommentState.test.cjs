@@ -3,10 +3,7 @@ const test = require('node:test');
 const {
   appendReviewComment,
   findStoredCommentIndex,
-  getReviewCommentCounts,
   getLastUserCommentIndex,
-  getReviewCommentsStorageKey,
-  getUnresolvedReviewCommentCount,
   removeReviewCommentThread,
 } = require('../out/reviewCommentState.js');
 
@@ -22,30 +19,6 @@ function thread(overrides = {}) {
     ...overrides,
   };
 }
-
-test('stores comments separately for each review comparison', () => {
-  assert.notEqual(
-    getReviewCommentsStorageKey('review-a'),
-    getReviewCommentsStorageKey('review-b'),
-  );
-});
-
-test('counts only unresolved comment threads on the matching file and layer', () => {
-  const threads = [
-    thread(),
-    thread({ id: 'resolved', resolved: true }),
-    thread({ id: 'empty', comments: [] }),
-    thread({ id: 'other-file', path: 'src/other.ts' }),
-    thread({ id: 'staged', layer: 'staged' }),
-  ];
-
-  assert.equal(getUnresolvedReviewCommentCount(threads, 'src/file.ts'), 1);
-  assert.equal(getUnresolvedReviewCommentCount(threads, 'src/file.ts', 'staged'), 1);
-  assert.deepEqual(getReviewCommentCounts(threads, 'src/file.ts'), {
-    unresolved: 1,
-    resolved: 1,
-  });
-});
 
 test('adding a reply appends it and reopens a resolved thread', () => {
   const resolved = thread({ resolved: true });

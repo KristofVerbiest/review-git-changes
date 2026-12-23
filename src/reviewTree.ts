@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { FileChange } from './comparison';
 
 export interface DirectoryNode {
@@ -14,6 +15,8 @@ export interface FileNode {
   readonly label: string;
   readonly path: string;
   readonly change: FileChange;
+  /** Identifies this change of the file. It differs when the content changes. */
+  readonly reviewedKey: string;
 }
 
 export type ReviewTreeNode = DirectoryNode | FileNode;
@@ -62,20 +65,43 @@ export function buildReviewTree(changes: readonly FileChange[]): ReviewTreeNode[
       parent = directory;
     }
 
-    parent.files.push({
-      kind: 'file',
-      id: `file:${change.layer ?? 'revision'}:${change.path}`,
-      label: filename,
-      path: change.path,
-      change,
-    });
+    parent.files.push(createFileNode(change, filename));
   });
 
   return toSortedNodes(root);
 }
 
-export function getReviewFileKey(node: FileNode): string {
-  return JSON.stringify([node.path, node.change.layer ?? 'revision']);
+export function createFileNode(change: FileChange, label: string): FileNode {
+  return {
+    kind: 'file',
+    id: `file:${change.layer ?? change.status}:${change.path}`,
+    label,
+    path: change.path,
+    change,
+    reviewedKey: getReviewedFileKey(change),
+  };
+}
+
+/**
+ * Staging a file does not change its key, because the change stays the same. Line
+ * endings are ignored, because Git can convert them while staging.
+ */
+export function getReviewedFileKey(change: FileChange): string {
+  const hash = createHash('sha256');
+  for (const content of [change.previousContent, change.currentContent]) {
+    const normalized = content && !content.includes(0)
+      ? Buffer.from(content.toString('latin1').replace(/\r\n/g, '\n'), 'latin1')
+      : content;
+    hash.update(normalized ? `${normalized.length}:` : 'none:');
+    if (normalized) {
+      hash.update(normalized);
+    }
+  }
+  return JSON.stringify([change.path, hash.digest('hex')]);
+}
+
+export function getFileNodes(nodes: readonly ReviewTreeNode[]): FileNode[] {
+  return nodes.flatMap((node) => (node.kind === 'file' ? [node] : getFileNodes(node.children)));
 }
 
 export function setReviewedFiles(
@@ -87,7 +113,7 @@ export function setReviewedFiles(
   const updated = new Set(checkedFileKeys);
   const setDescendants = (node: ReviewTreeNode): void => {
     if (node.kind === 'file') {
-      const key = getReviewFileKey(node);
+      const key = node.reviewedKey;
       if (checked) {
         updated.add(key);
       } else {

@@ -1,4 +1,5 @@
 const Module = require('node:module');
+const { createMemento } = require('./memento.cjs');
 
 class Uri {
   constructor(scheme, uriPath) {
@@ -59,14 +60,7 @@ Module._load = function loadWithStub(request, ...args) {
 
 const { ReviewCommentController } = require('../../out/reviewComments.js');
 const { ChangeReviewViewProvider } = require('../../out/reviewProvider.js');
-
-function createMemento() {
-  const values = new Map();
-  return {
-    get: (key, fallback) => (values.has(key) ? values.get(key) : fallback),
-    update: async (key, value) => { values.set(key, value); },
-  };
-}
+const { ReviewStorage } = require('../../out/reviewStorage.js');
 
 function createContext() {
   return {
@@ -104,16 +98,22 @@ async function openView(t, root, context = createContext()) {
     },
   };
 
+  const threads = [];
   let provider;
+  const storage = new ReviewStorage(context.workspaceState, context.globalState);
   const comments = new ReviewCommentController(
-    context,
+    storage,
     {
-      createCommentThread: (uri, range, entries) => ({ uri, range, comments: entries, dispose() {} }),
+      createCommentThread: (uri, range, entries) => {
+        const thread = { uri, range, comments: entries, dispose() { threads.splice(threads.indexOf(thread), 1); } };
+        threads.push(thread);
+        return thread;
+      },
       dispose() {},
     },
     () => provider.refreshComments(),
   );
-  provider = new ChangeReviewViewProvider(context, comments);
+  provider = new ChangeReviewViewProvider(context, comments, storage);
   t.after(() => provider.dispose());
 
   const shown = { controls: undefined, nodes: [], status: '' };
@@ -144,12 +144,30 @@ async function openView(t, root, context = createContext()) {
     errors: host.errors,
     posted,
     provider,
+    storage,
     shown,
+    /** The comment threads that are shown in open documents. */
+    threads,
     send: (message) => receive(message),
     repositoryChanged: () => notifyRepositoryChanged(),
     files: () => flatten(shown.nodes),
     paths: () => flatten(shown.nodes).map((file) => file.path),
     waitFor,
+  };
+  /** Opens a file from the tree and returns the documents that it shows. */
+  view.open = async (file) => {
+    host.commands.length = 0;
+    view.send({ type: 'open', id: file.id });
+    const find = () => host.commands.find(([command]) => ['vscode.diff', 'vscode.open'].includes(command));
+    await waitFor(find, `${file.path} is opened`);
+    const [command, first, second] = find();
+    return command === 'vscode.diff' ? { before: first, after: second } : { after: first };
+  };
+  view.addComment = async (file, line, text = 'Please fix') => {
+    const { after } = await view.open(file);
+    const thread = { uri: after, range: new Range(line, 0, line), comments: [], dispose() {} };
+    await comments.addComment({ text, thread });
+    return thread;
   };
   view.send({ type: 'ready' });
   await waitFor(

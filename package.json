@@ -28,7 +28,7 @@
         "toolReferenceName": "getComments",
         "displayName": "Get Comments",
         "userDescription": "Read comment threads in the active Git review.",
-        "modelDescription": "Read inline comment threads for the active Review Git Changes comparison, including file path, diff side, line number, thread ID, resolution state, and replies. If no comparison is loaded, initializes local changes. Select a branch or commit comparison in the Review Git Changes view before asking about its comments.",
+        "modelDescription": "Read inline comment threads for the active Review Git Changes comparison, including file path, diff side, line number, thread ID, commented code, resolution state, and replies. A thread is outdated when its commented code has changed or was removed; its line number is then an estimate. If no comparison is loaded, initializes local changes. Select a branch or commit comparison in the Review Git Changes view before asking about its comments.",
         "canBeReferencedInPrompt": true,
         "inputSchema": {
           "type": "object",
@@ -52,7 +52,7 @@
           "properties": {
             "threadId": {
               "type": "string",
-              "description": "Thread ID returned by getReviewComments for the active comparison."
+              "description": "Thread ID returned by getComments for the active comparison."
             },
             "reply": {
               "type": "string",

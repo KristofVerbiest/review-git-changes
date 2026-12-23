@@ -4,7 +4,6 @@ const {
   allChangesNodeId,
   buildReviewTree,
   getDirectoryCheckState,
-  getReviewFileKey,
   setReviewedFiles,
 } = require('../out/reviewTree.js');
 
@@ -70,29 +69,29 @@ test('checking a folder checks every descendant file', () => {
   const checkedLeaves = [tree[0].children[0].children[0], tree[0].children[1]];
 
   assert.deepEqual([...checked].sort(), [
-    ...checkedLeaves.map(getReviewFileKey),
+    ...checkedLeaves.map((node) => node.reviewedKey),
   ].sort());
   assert.deepEqual(
     getDirectoryCheckState(checkedLeaves.map((node) => ({
-      checked: checked.has(getReviewFileKey(node)),
+      checked: checked.has(node.reviewedKey),
     }))),
     { checked: true },
   );
-  assert.equal(checked.has(getReviewFileKey(tree[1])), false);
+  assert.equal(checked.has(tree[1].reviewedKey), false);
 });
 
 test('checking all changes includes each staged and unstaged file entry', () => {
   const tree = buildReviewTree([
     change('src/file.ts', 'staged'),
-    change('src/file.ts', 'unstaged'),
+    { ...change('src/file.ts', 'unstaged'), currentContent: Buffer.from('later') },
   ]);
   const checked = setReviewedFiles(tree, allChangesNodeId, new Set(), true);
 
   assert.equal(checked.size, 2);
-  assert.notEqual(getReviewFileKey(tree[0].children[0]), getReviewFileKey(tree[0].children[1]));
+  assert.notEqual(tree[0].children[0].reviewedKey, tree[0].children[1].reviewedKey);
   assert.deepEqual(
     getDirectoryCheckState(tree[0].children.map((node) => ({
-      checked: checked.has(getReviewFileKey(node)),
+      checked: checked.has(node.reviewedKey),
     }))),
     { checked: true },
   );
@@ -107,16 +106,28 @@ test('parent remains unchecked until every descendant is checked', () => {
   const checked = setReviewedFiles(tree, first.id, new Set(), true);
 
   assert.deepEqual(getDirectoryCheckState([
-    { checked: checked.has(getReviewFileKey(first)) },
-    { checked: checked.has(getReviewFileKey(second)) },
+    { checked: checked.has(first.reviewedKey) },
+    { checked: checked.has(second.reviewedKey) },
   ]), { checked: false });
 
   const allChecked = setReviewedFiles(tree, second.id, checked, true);
   assert.deepEqual(getDirectoryCheckState([
-    { checked: allChecked.has(getReviewFileKey(first)) },
-    { checked: allChecked.has(getReviewFileKey(second)) },
+    { checked: allChecked.has(first.reviewedKey) },
+    { checked: allChecked.has(second.reviewedKey) },
   ]), { checked: true });
 
   const unchecked = setReviewedFiles(tree, 'directory:src', allChecked, false);
   assert.equal(unchecked.size, 0);
+});
+
+test('the reviewed key follows the content, not the layer or the line endings', () => {
+  const key = (layer, before, after) => buildReviewTree([{
+    ...change('a.txt', layer),
+    previousContent: before === undefined ? undefined : Buffer.from(before),
+    currentContent: Buffer.from(after),
+  }])[0].reviewedKey;
+
+  assert.equal(key('unstaged', 'a\n', 'b\r\n'), key('staged', 'a\n', 'b\n'));
+  assert.notEqual(key('unstaged', 'a\n', 'b\n'), key('unstaged', 'a\n', 'c\n'));
+  assert.notEqual(key('unstaged', undefined, 'b\n'), key('unstaged', '', 'b\n'));
 });

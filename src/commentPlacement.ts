@@ -1,0 +1,74 @@
+import { locateAnchor, splitLines } from './commentAnchor';
+import type { FileChange } from './comparison';
+import { decodeText } from './diffContent';
+import type { StoredReviewCommentThread } from './reviewCommentState';
+
+/** A comment thread at its current place in a file. */
+export interface PlacedThread {
+  readonly thread: StoredReviewCommentThread;
+  readonly startLine: number;
+  readonly endLine: number;
+  /** True when the commented code no longer exists. */
+  readonly outdated: boolean;
+}
+
+export function isThreadOnFile(
+  thread: StoredReviewCommentThread,
+  file: Pick<FileChange, 'path' | 'previousPath' | 'status'>,
+): boolean {
+  return thread.path === file.path
+    || (file.status === 'renamed' && thread.path === file.previousPath);
+}
+
+/**
+ * Places threads in the files of a review. A file can be listed twice, with staged and
+ * unstaged changes. A thread is placed in each one that has the commented code, or in
+ * one of them as outdated when none does.
+ */
+export function placeThreads(
+  threads: readonly StoredReviewCommentThread[],
+  files: readonly FileChange[],
+): Map<FileChange, PlacedThread[]> {
+  const linesByContent = new Map<Buffer | undefined, readonly string[]>();
+  const getLines = (content: Buffer | undefined): readonly string[] => {
+    let lines = linesByContent.get(content);
+    if (!lines) {
+      lines = splitLines(decodeText(content) ?? '');
+      linesByContent.set(content, lines);
+    }
+    return lines;
+  };
+
+  const placed = new Map<FileChange, PlacedThread[]>();
+  for (const thread of threads) {
+    const places = files
+      .filter((file) => isThreadOnFile(thread, file))
+      .map((file) => ({ file, place: placeThread(thread, file, getLines) }));
+    const current = places.filter(({ place }) => !place.outdated);
+    const fallback = places.find(({ file }) => file.layer === thread.layer) ?? places[0];
+    for (const { file, place } of current.length > 0 || !fallback ? current : [fallback]) {
+      placed.set(file, [...(placed.get(file) ?? []), place]);
+    }
+  }
+  return placed;
+}
+
+function placeThread(
+  thread: StoredReviewCommentThread,
+  file: FileChange,
+  getLines: (content: Buffer | undefined) => readonly string[],
+): PlacedThread {
+  const lines = getLines(thread.side === 'before' ? file.previousContent : file.currentContent);
+  if (!thread.anchor) {
+    // Comments from before version 0.3.0 may only have line numbers.
+    const lastLine = lines.length - 1;
+    return {
+      thread,
+      startLine: Math.min(thread.startLine, lastLine),
+      endLine: Math.min(thread.endLine, lastLine),
+      outdated: false,
+    };
+  }
+  const { startLine, endLine, found } = locateAnchor(thread.anchor, lines, thread.startLine);
+  return { thread, startLine, endLine, outdated: !found };
+}

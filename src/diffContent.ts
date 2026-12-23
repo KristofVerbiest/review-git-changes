@@ -4,7 +4,7 @@ export class DiffContentStore {
   private readonly contentByUri = new Map<string, string>();
 
   register(uri: string, filePath: string, content: Buffer | undefined): void {
-    const text = decodeDiffContent(content);
+    const text = decodeText(content);
     if (text === undefined) {
       throw new UnsupportedDiffContentError(filePath);
     }
@@ -41,10 +41,11 @@ export class DiffContentSession {
 }
 
 export function isDiffContentSupported(content: Buffer | undefined): boolean {
-  return decodeDiffContent(content) !== undefined;
+  return decodeText(content) !== undefined;
 }
 
-function decodeDiffContent(content: Buffer | undefined): string | undefined {
+/** Returns undefined for binary or non-UTF-8 content. */
+export function decodeText(content: Buffer | undefined): string | undefined {
   const bytes = content ?? Buffer.alloc(0);
   if (bytes.includes(0)) {
     return undefined;

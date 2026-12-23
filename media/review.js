@@ -38,14 +38,15 @@ function selectRow(row) {
   vscode.setState({ selectedKey });
 }
 
-function renderNodes(nodes, parent, depth = 0) {
+function renderNodes(nodes, parent, depth = 0, reviewable = true) {
   const list = document.createElement('ul');
   for (const node of nodes) {
     const item = document.createElement('li');
-    if (node.kind === 'directory') {
+    if (node.kind !== 'file') {
+      const isGroup = node.kind === 'comments';
       const directoryRow = document.createElement('div');
       directoryRow.className = 'directory-row';
-      directoryRow.append(createReviewCheckbox(node, depth));
+      if (!isGroup) directoryRow.append(createReviewCheckbox(node, depth));
       const details = document.createElement('details');
       details.className = 'directory-details';
       details.open = true;
@@ -57,11 +58,15 @@ function renderNodes(nodes, parent, depth = 0) {
       const label = document.createElement('span');
       label.className = 'directory-label';
       label.textContent = node.label;
-      label.dataset.path = node.path;
-      label.title = 'Open all changed files in this folder';
+      if (isGroup) {
+        label.title = 'Files without changes in this review that still have open comments';
+      } else {
+        label.dataset.path = node.path;
+        label.title = 'Open all changed files in this folder';
+      }
       summary.append(label);
       details.append(summary);
-      renderNodes(node.children, details, depth + 1);
+      renderNodes(node.children, details, depth + 1, !isGroup);
       directoryRow.append(details);
       item.append(directoryRow);
     } else {
@@ -74,7 +79,7 @@ function renderNodes(nodes, parent, depth = 0) {
       row.style.setProperty('--row-indent', (depth * 16) + 'px');
       row.setAttribute('aria-selected', String(node.id === selectedKey));
       if (node.id === selectedKey) row.classList.add('selected');
-      row.append(createReviewCheckbox(node, depth));
+      if (reviewable) row.append(createReviewCheckbox(node, depth));
       const button = document.createElement('button');
       button.className = 'file';
       button.type = 'button';
@@ -106,7 +111,7 @@ function renderNodes(nodes, parent, depth = 0) {
       status.className = 'status';
       status.dataset.status = node.status;
       if (node.layer) status.dataset.layer = node.layer;
-      status.textContent = node.status === 'added'
+      status.textContent = node.status === 'unchanged' ? '' : node.status === 'added'
         ? (node.layer === 'untracked' ? 'U' : 'A')
         : ({ deleted: 'D', modified: 'M', renamed: 'R', copied: 'C', 'type-changed': 'T' }[node.status] ?? node.status.slice(0, 1).toUpperCase());
       status.title = node.status.charAt(0).toUpperCase() + node.status.slice(1)

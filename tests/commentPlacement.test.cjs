@@ -1,0 +1,76 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { createAnchor, locateAnchor } = require('../out/commentAnchor.js');
+const { placeThreads } = require('../out/commentPlacement.js');
+
+const source = ['function first() {', '  return null;', '}', '', 'function second() {', '  return null;', '}'];
+
+function locate(startLine, endLine, content) {
+  return locateAnchor(createAnchor(source, startLine, endLine), content, startLine);
+}
+
+test('finds every line of unchanged content at its own place', () => {
+  source.forEach((_line, index) => {
+    assert.deepEqual(locate(index, index, source), { startLine: index, endLine: index, found: true });
+  });
+});
+
+test('follows lines that move, also when the same line occurs twice', () => {
+  assert.equal(locate(5, 5, ['// new', '// new', ...source]).startLine, 7);
+  assert.deepEqual(locate(4, 6, ['// new', ...source]), { startLine: 5, endLine: 7, found: true });
+});
+
+test('does not move to an unrelated brace or an identical line elsewhere', () => {
+  assert.equal(locate(6, 6, ['class Other {', '}']).found, false);
+  assert.equal(locate(1, 1, ['function third() {', '  return null;', '}', 'x', 'y', 'function fourth() {', '  return null;']).found, false);
+});
+
+test('marks a changed line as not found, near the lines around it', () => {
+  const changed = ['// new', ...source];
+  changed[6] = '  return 1;';
+  assert.deepEqual(locate(5, 5, changed), { startLine: 6, endLine: 6, found: false });
+});
+
+test('handles empty content', () => {
+  assert.deepEqual(locate(4, 6, ['']), { startLine: 0, endLine: 0, found: false });
+});
+
+function file(layer, text, overrides = {}) {
+  return { path: 'a.txt', layer, status: 'modified', previousContent: Buffer.from('old'), currentContent: Buffer.from(text), ...overrides };
+}
+
+function thread(overrides = {}) {
+  return {
+    id: '1', path: 'a.txt', layer: 'unstaged', side: 'after', startLine: 0, endLine: 0, resolved: false,
+    anchor: createAnchor(['commented line'], 0, 0), comments: [], ...overrides,
+  };
+}
+
+test('places a thread in the staged and unstaged files that have the code', () => {
+  const staged = file('staged', 'commented line');
+  const unstaged = file('unstaged', 'first\r\ncommented line');
+  const placed = placeThreads([thread()], [staged, unstaged]);
+  assert.equal(placed.get(staged)[0].startLine, 0);
+  assert.equal(placed.get(unstaged)[0].startLine, 1);
+
+  const removed = file('unstaged', 'something else');
+  const next = placeThreads([thread()], [staged, removed]);
+  assert.equal(next.get(staged)[0].outdated, false);
+  assert.equal(next.has(removed), false);
+});
+
+test('shows an outdated thread once, where it was added', () => {
+  const staged = file('staged', 'one');
+  const unstaged = file('unstaged', 'two');
+  const placed = placeThreads([thread()], [staged, unstaged]);
+  assert.equal(placed.has(staged), false);
+  assert.equal(placed.get(unstaged)[0].outdated, true);
+});
+
+test('follows a renamed file, but not a copied one', () => {
+  const change = { path: 'b.txt', previousPath: 'a.txt' };
+  const renamed = file(undefined, 'commented line', { ...change, status: 'renamed' });
+  const copied = file(undefined, 'commented line', { ...change, status: 'copied' });
+  assert.equal(placeThreads([thread()], [renamed]).get(renamed).length, 1);
+  assert.equal(placeThreads([thread()], [copied]).size, 0);
+});

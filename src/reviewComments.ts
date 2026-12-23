@@ -1,32 +1,34 @@
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
+import { createAnchor, splitLines } from './commentAnchor';
+import type { PlacedThread } from './commentPlacement';
 import {
   appendReviewComment,
   findStoredCommentIndex,
-  getReviewCommentCounts,
   getLastUserCommentIndex,
-  getReviewCommentsStorageKey,
   removeReviewCommentThread,
   type StoredReviewComment,
   type StoredReviewCommentThread,
 } from './reviewCommentState';
+import type { ReviewStorage } from './reviewStorage';
 
 interface ReviewCommentReference {
-  readonly reviewStorageKey: string;
+  readonly reviewKey: string;
   readonly threadId: string;
   readonly index: number;
 }
 
 export interface ReviewCommentLocation {
-  readonly reviewStorageKey: string;
+  readonly reviewKey: string;
   readonly path: string;
   readonly layer?: string;
   readonly side: 'before' | 'after';
+  readonly text: string;
 }
 
 export class ReviewCommentController implements vscode.Disposable {
   constructor(
-    private readonly context: vscode.ExtensionContext,
+    private readonly storage: ReviewStorage,
     private readonly controller: vscode.CommentController,
     private readonly onDidChange: () => void,
   ) {
@@ -42,49 +44,31 @@ export class ReviewCommentController implements vscode.Disposable {
   private readonly locations = new Map<string, ReviewCommentLocation>();
   private readonly threadsByUri = new Map<string, Set<vscode.CommentThread>>();
   private readonly idsByThread = new WeakMap<vscode.CommentThread, string>();
-  private readonly threadsById = new Map<string, vscode.CommentThread>();
+  /** The same thread can be shown in several documents. */
+  private readonly threadsById = new Map<string, Set<vscode.CommentThread>>();
   private readonly referencesByComment = new WeakMap<vscode.Comment, ReviewCommentReference>();
   private readonly savedBodiesByReference = new Map<string, string>();
 
-  attach(uri: vscode.Uri, location: ReviewCommentLocation): void {
-    const uriKey = uri.toString();
-    this.locations.set(uriKey, location);
-    const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(
-      getReviewCommentsStorageKey(location.reviewStorageKey),
-      [],
-    );
-    for (const stored of threads) {
-      if (stored.path !== location.path
-        || stored.layer !== location.layer
-        || stored.side !== location.side) {
-        continue;
-      }
-
+  /** Shows threads in a document and allows adding new ones. */
+  attach(
+    uri: vscode.Uri,
+    location: ReviewCommentLocation,
+    placedThreads: readonly PlacedThread[],
+  ): void {
+    this.locations.set(uri.toString(), location);
+    for (const { thread: stored, startLine, endLine, outdated } of placedThreads) {
       const thread = this.controller.createCommentThread(
         uri,
-        new vscode.Range(stored.startLine, 0, stored.endLine, 0),
-        this.toComments(location.reviewStorageKey, stored),
+        new vscode.Range(startLine, 0, endLine, 0),
+        [],
       );
-      thread.state = stored.resolved
-        ? vscode.CommentThreadState.Resolved
-        : vscode.CommentThreadState.Unresolved;
-      thread.contextValue = stored.resolved ? 'resolved' : 'unresolved';
+      if (outdated) {
+        thread.label = getOutdatedLabel(stored);
+      }
       thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
-      this.idsByThread.set(thread, stored.id);
-      this.threadsById.set(stored.id, thread);
-      this.addThread(uriKey, thread);
+      this.registerThread(stored.id, thread);
+      this.showStoredThread(location.reviewKey, stored, thread);
     }
-  }
-
-  getThreads(
-    reviewStorageKey: string,
-    includeResolved = false,
-  ): readonly StoredReviewCommentThread[] {
-    const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(
-      getReviewCommentsStorageKey(reviewStorageKey),
-      [],
-    );
-    return includeResolved ? threads : threads.filter((thread) => !thread.resolved);
   }
 
   async addComment(reply: vscode.CommentReply): Promise<void> {
@@ -98,8 +82,7 @@ export class ReviewCommentController implements vscode.Disposable {
       throw new Error('This review diff is no longer available for comments.');
     }
 
-    const storageKey = getReviewCommentsStorageKey(location.reviewStorageKey);
-    const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(storageKey, []);
+    const threads = this.storage.getThreads(location.reviewKey);
     const existingId = this.idsByThread.get(reply.thread);
     const existing = existingId
       ? threads.find((thread) => thread.id === existingId)
@@ -125,6 +108,7 @@ export class ReviewCommentController implements vscode.Disposable {
         side: location.side,
         startLine: range.start.line,
         endLine: range.end.line,
+        anchor: createAnchor(splitLines(location.text), range.start.line, range.end.line),
         resolved: false,
         comments: [comment],
       };
@@ -132,19 +116,15 @@ export class ReviewCommentController implements vscode.Disposable {
     const updatedThreads = existing
       ? threads.map((thread) => thread.id === id ? updatedThread : thread)
       : [...threads, updatedThread];
-    await this.context.workspaceState.update(storageKey, updatedThreads);
+    await this.storage.saveThreads(location.reviewKey, updatedThreads);
 
-    this.idsByThread.set(reply.thread, id);
-    this.threadsById.set(id, reply.thread);
-    reply.thread.comments = this.toComments(location.reviewStorageKey, updatedThread);
-    reply.thread.state = vscode.CommentThreadState.Unresolved;
-    reply.thread.contextValue = 'unresolved';
-    this.addThread(reply.thread.uri.toString(), reply.thread);
+    this.registerThread(id, reply.thread);
+    this.showStoredThread(location.reviewKey, updatedThread);
     this.onDidChange();
   }
 
   async addAgentReply(
-    reviewStorageKey: string,
+    reviewKey: string,
     threadId: string,
     reply: string,
   ): Promise<StoredReviewComment> {
@@ -153,8 +133,7 @@ export class ReviewCommentController implements vscode.Disposable {
       throw new Error('Review comment replies cannot be empty.');
     }
 
-    const storageKey = getReviewCommentsStorageKey(reviewStorageKey);
-    const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(storageKey, []);
+    const threads = this.storage.getThreads(reviewKey);
     const existing = threads.find((thread) => thread.id === threadId);
     if (!existing) {
       throw new Error(`No comment thread with ID "${threadId}" exists in the active comparison.`);
@@ -166,17 +145,11 @@ export class ReviewCommentController implements vscode.Disposable {
       timestamp: Date.now(),
     };
     const updatedThread = appendReviewComment(existing, comment);
-    await this.context.workspaceState.update(
-      storageKey,
+    await this.storage.saveThreads(
+      reviewKey,
       threads.map((thread) => thread.id === threadId ? updatedThread : thread),
     );
-
-    const liveThread = this.threadsById.get(threadId);
-    if (liveThread) {
-      liveThread.comments = this.toComments(reviewStorageKey, updatedThread);
-      liveThread.state = vscode.CommentThreadState.Unresolved;
-      liveThread.contextValue = 'unresolved';
-    }
+    this.showStoredThread(reviewKey, updatedThread);
     this.onDidChange();
     return comment;
   }
@@ -189,8 +162,8 @@ export class ReviewCommentController implements vscode.Disposable {
     }
 
     const savedBody = stored.comments[reference.index].body;
-    const liveThread = this.threadsById.get(reference.threadId);
-    if (!liveThread) {
+    const liveThreads = this.getLiveThreads(reference.threadId);
+    if (liveThreads.length === 0) {
       throw new Error('This comment is no longer available.');
     }
 
@@ -202,8 +175,11 @@ export class ReviewCommentController implements vscode.Disposable {
       contextValue: 'editing',
     };
     this.referencesByComment.set(editingComment, reference);
-    liveThread.comments = liveThread.comments.map((entry) =>
-      entry === comment ? editingComment : entry,
+    // Edit in the document where the user started, if VS Code passed that same object.
+    const editedThread = liveThreads.find((thread) => thread.comments.includes(comment))
+      ?? liveThreads[0];
+    editedThread.comments = editedThread.comments.map((entry, index) =>
+      index === reference.index ? editingComment : entry,
     );
   }
 
@@ -224,27 +200,18 @@ export class ReviewCommentController implements vscode.Disposable {
         index === reference.index ? { ...entry, body } : entry,
       ),
     };
-    const liveThread = this.threadsById.get(reference.threadId);
-    if (!liveThread) {
-      throw new Error('This comment is no longer available.');
-    }
-    await this.updateStoredThread(reference.reviewStorageKey, updatedThread);
-    liveThread.comments = this.toComments(reference.reviewStorageKey, updatedThread);
+    await this.updateStoredThread(reference.reviewKey, updatedThread);
+    this.showStoredThread(reference.reviewKey, updatedThread);
     this.savedBodiesByReference.delete(this.getReferenceKey(reference));
     this.onDidChange();
   }
 
   cancelEdit(comment: vscode.Comment): void {
     const reference = this.getCommentReference(comment);
-    const savedBody = this.savedBodiesByReference.get(this.getReferenceKey(reference));
-    const liveThread = this.threadsById.get(reference.threadId);
-    if (savedBody === undefined || !liveThread) {
+    if (!this.savedBodiesByReference.has(this.getReferenceKey(reference))) {
       throw new Error('This comment is not being edited.');
     }
-    liveThread.comments = this.toComments(
-      reference.reviewStorageKey,
-      this.getStoredThread(reference),
-    );
+    this.showStoredThread(reference.reviewKey, this.getStoredThread(reference));
     this.savedBodiesByReference.delete(this.getReferenceKey(reference));
   }
 
@@ -255,77 +222,43 @@ export class ReviewCommentController implements vscode.Disposable {
       throw new Error('This comment is no longer available.');
     }
 
-    const storageKey = getReviewCommentsStorageKey(location.reviewStorageKey);
-    const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(storageKey, []);
-    if (!threads.some((entry) => entry.id === id)) {
+    const stored = this.storage.getThreads(location.reviewKey).find((entry) => entry.id === id);
+    if (!stored) {
       throw new Error('This comment is no longer available.');
     }
-    await this.context.workspaceState.update(
-      storageKey,
-      threads.map((entry) => entry.id === id ? { ...entry, resolved } : entry),
-    );
-    thread.state = resolved
-      ? vscode.CommentThreadState.Resolved
-      : vscode.CommentThreadState.Unresolved;
-    thread.contextValue = resolved ? 'resolved' : 'unresolved';
+    const updatedThread = { ...stored, resolved };
+    await this.updateStoredThread(location.reviewKey, updatedThread);
+    this.showStoredThread(location.reviewKey, updatedThread);
     this.onDidChange();
   }
 
   async deleteDiscussion(thread: vscode.CommentThread): Promise<void> {
-    const uri = thread.uri.toString();
-    const location = this.locations.get(uri);
+    const location = this.locations.get(thread.uri.toString());
     const id = this.idsByThread.get(thread);
     if (!location || !id) {
       throw new Error('This comment discussion is no longer available.');
     }
 
-    const storageKey = getReviewCommentsStorageKey(location.reviewStorageKey);
-    const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(storageKey, []);
-    const updatedThreads = removeReviewCommentThread(threads, id);
-    await this.context.workspaceState.update(storageKey, updatedThreads);
-
-    if (this.threadsById.get(id) === thread) {
-      this.threadsById.delete(id);
-    }
-    const uriThreads = this.threadsByUri.get(uri);
-    uriThreads?.delete(thread);
-    if (uriThreads?.size === 0) {
-      this.threadsByUri.delete(uri);
-    }
-    thread.dispose();
+    await this.storage.saveThreads(
+      location.reviewKey,
+      removeReviewCommentThread(this.storage.getThreads(location.reviewKey), id),
+    );
+    this.getLiveThreads(id).forEach((liveThread) => this.disposeThread(liveThread));
     this.onDidChange();
   }
 
   disposeDocument(uri: vscode.Uri): void {
     const uriKey = uri.toString();
-    this.threadsByUri.get(uriKey)?.forEach((thread) => {
-      const id = this.idsByThread.get(thread);
-      if (id && this.threadsById.get(id) === thread) {
-        this.threadsById.delete(id);
-      }
-      thread.dispose();
-    });
-    this.threadsByUri.delete(uriKey);
+    [...this.threadsByUri.get(uriKey) ?? []].forEach((thread) => this.disposeThread(thread));
     this.locations.delete(uriKey);
   }
 
   dispose(): void {
-    for (const uri of this.threadsByUri.keys()) {
-      this.disposeDocument(vscode.Uri.parse(uri));
-    }
+    [...this.threadsByUri.values()]
+      .flatMap((threads) => [...threads])
+      .forEach((thread) => this.disposeThread(thread));
+    this.locations.clear();
     this.controller.dispose();
-  }
-
-  getCommentCounts(
-    reviewStorageKey: string,
-    path: string,
-    layer?: string,
-  ): { readonly unresolved: number; readonly resolved: number } {
-    const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(
-      getReviewCommentsStorageKey(reviewStorageKey),
-      [],
-    );
-    return getReviewCommentCounts(threads, path, layer);
   }
 
   private getCommentReference(comment: vscode.Comment): ReviewCommentReference {
@@ -337,16 +270,13 @@ export class ReviewCommentController implements vscode.Disposable {
     const body = typeof comment.body === 'string' ? comment.body : comment.body.value;
     const timestamp = comment.timestamp?.getTime();
     const matches: ReviewCommentReference[] = [];
-    for (const [threadId, liveThread] of this.threadsById) {
+    for (const [threadId, liveThreads] of this.threadsById) {
+      const [liveThread] = liveThreads;
       const location = this.locations.get(liveThread.uri.toString());
       if (!location) {
         continue;
       }
-      const storedThread = this.context.workspaceState
-        .get<StoredReviewCommentThread[]>(
-          getReviewCommentsStorageKey(location.reviewStorageKey),
-          [],
-        )
+      const storedThread = this.storage.getThreads(location.reviewKey)
         .find((thread) => thread.id === threadId);
       if (!storedThread) {
         continue;
@@ -359,7 +289,7 @@ export class ReviewCommentController implements vscode.Disposable {
       );
       if (index !== undefined) {
         matches.push({
-          reviewStorageKey: location.reviewStorageKey,
+          reviewKey: location.reviewKey,
           threadId,
           index,
         });
@@ -375,15 +305,14 @@ export class ReviewCommentController implements vscode.Disposable {
 
   private getReferenceKey(reference: ReviewCommentReference): string {
     return JSON.stringify([
-      reference.reviewStorageKey,
+      reference.reviewKey,
       reference.threadId,
       reference.index,
     ]);
   }
 
   private getStoredThread(reference: ReviewCommentReference): StoredReviewCommentThread {
-    const storageKey = getReviewCommentsStorageKey(reference.reviewStorageKey);
-    const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(storageKey, []);
+    const threads = this.storage.getThreads(reference.reviewKey);
     const thread = threads.find((entry) => entry.id === reference.threadId);
     if (!thread || !thread.comments[reference.index]) {
       throw new Error('This comment is no longer available.');
@@ -392,22 +321,21 @@ export class ReviewCommentController implements vscode.Disposable {
   }
 
   private async updateStoredThread(
-    reviewStorageKey: string,
+    reviewKey: string,
     updatedThread: StoredReviewCommentThread,
   ): Promise<void> {
-    const storageKey = getReviewCommentsStorageKey(reviewStorageKey);
-    const threads = this.context.workspaceState.get<StoredReviewCommentThread[]>(storageKey, []);
+    const threads = this.storage.getThreads(reviewKey);
     if (!threads.some((thread) => thread.id === updatedThread.id)) {
       throw new Error('This comment is no longer available.');
     }
-    await this.context.workspaceState.update(
-      storageKey,
+    await this.storage.saveThreads(
+      reviewKey,
       threads.map((thread) => thread.id === updatedThread.id ? updatedThread : thread),
     );
   }
 
   private toComments(
-    reviewStorageKey: string,
+    reviewKey: string,
     thread: StoredReviewCommentThread,
   ): vscode.Comment[] {
     const lastUserCommentIndex = getLastUserCommentIndex(thread.comments);
@@ -417,7 +345,7 @@ export class ReviewCommentController implements vscode.Disposable {
         comment.contextValue = 'editable';
       }
       this.referencesByComment.set(comment, {
-        reviewStorageKey,
+        reviewKey,
         threadId: thread.id,
         index,
       });
@@ -434,12 +362,55 @@ export class ReviewCommentController implements vscode.Disposable {
     };
   }
 
-  private addThread(uri: string, thread: vscode.CommentThread): void {
-    let threads = this.threadsByUri.get(uri);
-    if (!threads) {
-      threads = new Set();
-      this.threadsByUri.set(uri, threads);
+  private getLiveThreads(id: string): vscode.CommentThread[] {
+    return [...this.threadsById.get(id) ?? []];
+  }
+
+  /** Updates one live thread, or by default every document that shows the thread. */
+  private showStoredThread(
+    reviewKey: string,
+    stored: StoredReviewCommentThread,
+    ...liveThreads: vscode.CommentThread[]
+  ): void {
+    for (const thread of liveThreads.length > 0 ? liveThreads : this.getLiveThreads(stored.id)) {
+      thread.comments = this.toComments(reviewKey, stored);
+      thread.state = stored.resolved
+        ? vscode.CommentThreadState.Resolved
+        : vscode.CommentThreadState.Unresolved;
+      thread.contextValue = stored.resolved ? 'resolved' : 'unresolved';
     }
-    threads.add(thread);
+  }
+
+  private registerThread(id: string, thread: vscode.CommentThread): void {
+    this.idsByThread.set(thread, id);
+    addToSet(this.threadsById, id, thread);
+    addToSet(this.threadsByUri, thread.uri.toString(), thread);
+  }
+
+  private disposeThread(thread: vscode.CommentThread): void {
+    const id = this.idsByThread.get(thread);
+    if (id) {
+      removeFromSet(this.threadsById, id, thread);
+    }
+    removeFromSet(this.threadsByUri, thread.uri.toString(), thread);
+    thread.dispose();
+  }
+}
+
+function getOutdatedLabel(thread: StoredReviewCommentThread): string {
+  const lines = (thread.anchor?.lines ?? []).map((line) => line.trim()).filter(Boolean);
+  const original = lines.length > 1 ? `${lines[0]} …` : lines[0];
+  return `Outdated: this code has changed.${original ? ` Original: ${original}` : ''}`;
+}
+
+function addToSet<T>(sets: Map<string, Set<T>>, key: string, value: T): void {
+  sets.set(key, (sets.get(key) ?? new Set<T>()).add(value));
+}
+
+function removeFromSet<T>(sets: Map<string, Set<T>>, key: string, value: T): void {
+  const set = sets.get(key);
+  set?.delete(value);
+  if (set?.size === 0) {
+    sets.delete(key);
   }
 }

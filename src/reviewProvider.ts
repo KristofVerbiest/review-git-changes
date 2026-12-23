@@ -1,7 +1,9 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { GitComparisonEngine } from './comparison';
+import { placeThreads, type PlacedThread } from './commentPlacement';
+import { GitComparisonEngine, type FileChange } from './comparison';
 import {
+  decodeText,
   DiffContentSession,
   DiffContentStore,
   isDiffContentSupported,
@@ -9,7 +11,8 @@ import {
 } from './diffContent';
 import { getLineChangeCounts } from './lineChanges';
 import { ReviewCommentController } from './reviewComments';
-import type { StoredReviewCommentThread } from './reviewCommentState';
+import type { ReviewCommentReport } from './reviewCommentTools';
+import type { ReviewStorage } from './reviewStorage';
 import {
   selectGitRepository as selectRepository,
   type SelectedRepository,
@@ -25,7 +28,7 @@ import { getWebviewHtml } from './webview';
 import {
   allChangesNodeId,
   getDirectoryCheckState,
-  getReviewFileKey,
+  getFileNodes,
   type FileNode,
   type ReviewTreeNode,
 } from './reviewTree';
@@ -74,13 +77,23 @@ type WebviewMessage =
   | { readonly type: 'check'; readonly id: string; readonly checked: boolean };
 
 type SerializedTreeNode =
+  | SerializedChangeNode
+  | {
+    /** Groups files that are not changed, but still have open comments. */
+    readonly kind: 'comments';
+    readonly id: string;
+    readonly label: string;
+    readonly children: readonly SerializedChangeNode[];
+  };
+
+type SerializedChangeNode =
   | {
     readonly kind: 'directory';
     readonly id: string;
     readonly label: string;
     readonly path: string;
     readonly checked: boolean;
-    readonly children: readonly SerializedTreeNode[];
+    readonly children: readonly SerializedChangeNode[];
   }
   | {
     readonly kind: 'file';
@@ -104,6 +117,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly comments: ReviewCommentController,
+    private readonly storage: ReviewStorage,
   ) {}
 
   private view: vscode.WebviewView | undefined;
@@ -246,12 +260,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     const session = new ReviewSession(
       selected.rootPath,
       new GitComparisonEngine(selected.rootPath),
-      {
-        load: (storageKey) => this.context.globalState.get<string[]>(storageKey, []),
-        save: async (storageKey, reviewedFileKeys) => {
-          await this.context.globalState.update(storageKey, reviewedFileKeys);
-        },
-      },
+      this.storage,
       () => this.postState(),
     );
     this.rootPath = selected.rootPath;
@@ -266,27 +275,48 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   }
 
   private serializeReview(review: Review): SerializedTreeNode[] {
-    const children = this.serializeNodes(review.tree, review);
-    if (children.length === 0) {
-      return [];
+    const placedThreads = this.placeThreads(review);
+    const nodes: SerializedTreeNode[] = [];
+    const children = this.serializeNodes(review.tree, review, placedThreads);
+    if (children.length > 0) {
+      nodes.push({
+        kind: 'directory',
+        id: allChangesNodeId,
+        label: 'All changes',
+        path: '',
+        ...getDirectoryCheckState(children),
+        children,
+      });
     }
-    return [{
-      kind: 'directory',
-      id: allChangesNodeId,
-      label: 'All changes',
-      path: '',
-      ...getDirectoryCheckState(children),
-      children,
-    }];
+    const commentedFiles = review.commentedFiles.filter(({ change }) =>
+      placedThreads.get(change)?.some(({ thread }) => !thread.resolved));
+    if (commentedFiles.length > 0) {
+      nodes.push({
+        kind: 'comments',
+        id: 'comments:other-files',
+        label: 'Open comments in other files',
+        children: this.serializeNodes(commentedFiles, review, placedThreads),
+      });
+    }
+    return nodes;
+  }
+
+  private placeThreads(review: Review): Map<FileChange, PlacedThread[]> {
+    const files = [...getFileNodes(review.tree), ...review.commentedFiles];
+    return placeThreads(
+      this.storage.getThreads(review.key),
+      files.map(({ change }) => change),
+    );
   }
 
   private serializeNodes(
     nodes: readonly ReviewTreeNode[],
     review: Review,
-  ): SerializedTreeNode[] {
-    return nodes.map((node): SerializedTreeNode => {
+    placedThreads: ReadonlyMap<FileChange, readonly PlacedThread[]>,
+  ): SerializedChangeNode[] {
+    return nodes.map((node): SerializedChangeNode => {
       if (node.kind === 'directory') {
-        const children = this.serializeNodes(node.children, review);
+        const children = this.serializeNodes(node.children, review, placedThreads);
         return {
           kind: 'directory',
           id: node.id,
@@ -303,24 +333,24 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       );
       const unsupported = !isDiffContentSupported(node.change.previousContent)
         || !isDiffContentSupported(node.change.currentContent);
-      const commentCounts = this.comments.getCommentCounts(
-        review.storageKey,
-        node.path,
-        node.change.layer,
-      );
+      const threads = (placedThreads.get(node.change) ?? [])
+        .filter(({ thread }) => thread.comments.length > 0);
+      const resolvedComments = threads.filter(({ thread }) => thread.resolved).length;
+      const isMissing = node.change.status === 'unchanged'
+        && node.change.currentContent === undefined;
       return {
         kind: 'file',
         id: node.id,
         label: node.label,
         path: node.path,
-        checked: review.reviewedFileKeys.has(getReviewFileKey(node)),
-        status: node.change.status,
+        checked: review.reviewedFileKeys.has(node.reviewedKey),
+        status: isMissing ? 'deleted' : node.change.status,
         layer: node.change.layer,
         addedLines: lineChanges?.added,
         removedLines: lineChanges?.removed,
         unsupported,
-        unresolvedComments: commentCounts.unresolved,
-        resolvedComments: commentCounts.resolved,
+        unresolvedComments: threads.length - resolvedComments,
+        resolvedComments,
       };
     });
   }
@@ -343,50 +373,37 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     if (!review) {
       throw new Error('Select a review to open a change diff.');
     }
-    const reviewStorageKey = review.storageKey;
-    if (
-      !isDiffContentSupported(node.change.previousContent)
-      || !isDiffContentSupported(node.change.currentContent)
-    ) {
-      return;
-    }
-
-    const sequence = ++diffSequence;
-    const before = createDiffUri(sequence, 'before', node.path);
-    const after = createDiffUri(sequence, 'after', node.path);
-    const session = new DiffContentSession(diffContentStore);
+    const threads = this.placeThreads(review).get(node.change) ?? [];
+    const documents = new ReviewDocuments(this.comments, review.key);
     try {
-      session.register(before.toString(), node.path, node.change.previousContent);
-      session.register(after.toString(), node.path, node.change.currentContent);
-      this.comments.attach(before, {
-        reviewStorageKey,
-        path: node.path,
-        layer: node.change.layer,
-        side: 'before',
-      });
-      this.comments.attach(after, {
-        reviewStorageKey,
-        path: node.path,
-        layer: node.change.layer,
-        side: 'after',
-      });
-      const layer = node.change.layer ? ` (${node.change.layer})` : '';
-      await vscode.commands.executeCommand(
-        'vscode.diff',
-        before,
-        after,
-        `${node.path}${layer} ${review.title}`,
-        { preview: false },
-      );
-      if (this.comments.getThreads(reviewStorageKey, true).some((thread) =>
-        thread.path === node.path && thread.layer === node.change.layer,
-      )) {
+      if (!isDiffContentSupported(node.change.previousContent)
+        || !isDiffContentSupported(node.change.currentContent)) {
+        return;
+      }
+      if (node.change.status === 'unchanged') {
+        const uri = documents.add(node, 'after', threads);
+        await vscode.commands.executeCommand(
+          'vscode.open',
+          uri,
+          { preview: false },
+          `${node.path} (comments)`,
+        );
+      } else {
+        const { before, after } = documents.addDiff(node, threads);
+        const layer = node.change.layer ? ` (${node.change.layer})` : '';
+        await vscode.commands.executeCommand(
+          'vscode.diff',
+          before,
+          after,
+          `${node.path}${layer} ${review.title}`,
+          { preview: false },
+        );
+      }
+      if (threads.length > 0) {
         await vscode.commands.executeCommand('editor.action.nextCommentThreadAction');
       }
     } catch (error) {
-      this.comments.disposeDocument(before);
-      this.comments.disposeDocument(after);
-      session.releaseAll();
+      documents.release();
       throw error;
     }
   }
@@ -396,92 +413,70 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     if (!review) {
       throw new Error('Select a review before opening directory changes.');
     }
-    const reviewStorageKey = review.storageKey;
     const directoryLabel = directoryPath || 'All changes';
     if (nodes.length === 0) {
       throw new Error(`No changed files in "${directoryLabel}".`);
     }
 
-    const entries: [vscode.Uri, vscode.Uri | undefined, vscode.Uri | undefined][] = [];
-    const session = new DiffContentSession(diffContentStore);
-    const commentUris: vscode.Uri[] = [];
-    for (const node of nodes) {
-      if (
-        !isDiffContentSupported(node.change.previousContent)
-        || !isDiffContentSupported(node.change.currentContent)
-      ) {
-        continue;
-      }
-
-      const sequence = ++diffSequence;
-      const before = createDiffUri(sequence, 'before', node.path);
-      const after = createDiffUri(sequence, 'after', node.path);
-      try {
-        session.register(before.toString(), node.path, node.change.previousContent);
-        session.register(after.toString(), node.path, node.change.currentContent);
-        this.comments.attach(before, {
-          reviewStorageKey,
-          path: node.path,
-          layer: node.change.layer,
-          side: 'before',
-        });
-        this.comments.attach(after, {
-          reviewStorageKey,
-          path: node.path,
-          layer: node.change.layer,
-          side: 'after',
-        });
-        commentUris.push(before, after);
-        entries.push([after, before, after]);
-      } catch (error) {
-        if (error instanceof UnsupportedDiffContentError) {
-          continue;
-        }
-        commentUris.forEach((uri) => this.comments.disposeDocument(uri));
-        session.releaseAll();
-        throw error;
-      }
-    }
-
-    if (entries.length === 0) {
+    const supportedNodes = nodes.filter(({ change }) =>
+      isDiffContentSupported(change.previousContent)
+      && isDiffContentSupported(change.currentContent));
+    if (supportedNodes.length === 0) {
       return;
     }
 
+    const placedThreads = this.placeThreads(review);
+    const documents = new ReviewDocuments(this.comments, review.key);
     try {
+      const entries = supportedNodes.map((node): [vscode.Uri, vscode.Uri, vscode.Uri] => {
+        const { before, after } = documents.addDiff(node, placedThreads.get(node.change) ?? []);
+        return [after, before, after];
+      });
       await vscode.commands.executeCommand(
         'vscode.changes',
         `${directoryLabel} ${review.title}`,
         entries,
       );
-      if (nodes.some((node) => this.comments.getThreads(reviewStorageKey, true).some((thread) =>
-        thread.path === node.path && thread.layer === node.change.layer,
-      ))) {
+      if (supportedNodes.some((node) => placedThreads.has(node.change))) {
         await vscode.commands.executeCommand('editor.action.nextCommentThreadAction');
       }
     } catch (error) {
-      commentUris.forEach((uri) => this.comments.disposeDocument(uri));
-      session.releaseAll();
+      documents.release();
       throw error;
     }
   }
 
   refreshComments(): void {
     this.postState();
+    void this.session?.commentsChanged();
   }
 
   async getReviewComments(
     includeResolved = false,
-  ): Promise<{ readonly comparison: string; readonly threads: readonly StoredReviewCommentThread[] }> {
+  ): Promise<{ readonly comparison: string; readonly threads: readonly ReviewCommentReport[] }> {
     const review = await this.getLoadedReview();
+    const placedThreads = this.placeThreads(review);
     return {
       comparison: review.title,
-      threads: this.comments.getThreads(review.storageKey, includeResolved),
+      threads: this.storage.getThreads(review.key)
+        .filter((thread) => includeResolved || !thread.resolved)
+        .map(({ anchor, ...thread }) => {
+          const placed = [...placedThreads.values()].flat()
+            .find((candidate) => candidate.thread.id === thread.id);
+          return {
+            ...thread,
+            startLine: placed?.startLine ?? thread.startLine,
+            endLine: placed?.endLine ?? thread.endLine,
+            code: anchor?.lines.join('\n'),
+            outdated: placed?.outdated ?? false,
+          };
+        }),
     };
   }
 
   async replyToReviewComment(threadId: string, reply: string): Promise<void> {
     const review = await this.getLoadedReview();
-    await this.comments.addAgentReply(review.storageKey, threadId, reply);
+    await this.comments.addAgentReply(review.key, threadId, reply);
   }
 
   private async getLoadedReview(): Promise<Review> {
@@ -522,5 +517,47 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     } else {
       void vscode.window.showErrorMessage(`Review Git Changes: ${message}`);
     }
+  }
+}
+
+/** The documents that are opened together, with their comments. */
+class ReviewDocuments {
+  private readonly contents = new DiffContentSession(diffContentStore);
+  private readonly uris: vscode.Uri[] = [];
+
+  constructor(
+    private readonly comments: ReviewCommentController,
+    private readonly reviewKey: string,
+  ) {}
+
+  addDiff(
+    node: FileNode,
+    threads: readonly PlacedThread[],
+  ): { readonly before: vscode.Uri; readonly after: vscode.Uri } {
+    const onSide = (side: 'before' | 'after'): PlacedThread[] =>
+      threads.filter(({ thread }) => thread.side === side);
+    return {
+      before: this.add(node, 'before', onSide('before')),
+      after: this.add(node, 'after', onSide('after')),
+    };
+  }
+
+  add(node: FileNode, side: 'before' | 'after', threads: readonly PlacedThread[]): vscode.Uri {
+    const { previousContent, currentContent, layer } = node.change;
+    const content = side === 'before' ? previousContent : currentContent;
+    const uri = createDiffUri(++diffSequence, side, node.path);
+    this.uris.push(uri);
+    this.contents.register(uri.toString(), node.path, content);
+    this.comments.attach(
+      uri,
+      { reviewKey: this.reviewKey, path: node.path, layer, side, text: decodeText(content) ?? '' },
+      threads,
+    );
+    return uri;
+  }
+
+  release(): void {
+    this.uris.forEach((uri) => this.comments.disposeDocument(uri));
+    this.contents.releaseAll();
   }
 }

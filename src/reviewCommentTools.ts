@@ -1,10 +1,17 @@
 import * as vscode from 'vscode';
 import type { StoredReviewCommentThread } from './reviewCommentState';
 
+/** A comment thread at its current place, as shown to agents. */
+export interface ReviewCommentReport extends Omit<StoredReviewCommentThread, 'anchor'> {
+  /** The lines as they were when the comment was added. */
+  readonly code?: string;
+  readonly outdated: boolean;
+}
+
 interface ReviewCommentToolHost {
   getReviewComments(
     includeResolved?: boolean,
-  ): Promise<{ readonly comparison: string; readonly threads: readonly StoredReviewCommentThread[] }>;
+  ): Promise<{ readonly comparison: string; readonly threads: readonly ReviewCommentReport[] }>;
   replyToReviewComment(threadId: string, reply: string): Promise<void>;
 }
 

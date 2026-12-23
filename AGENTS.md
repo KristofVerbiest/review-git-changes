@@ -18,8 +18,12 @@ publishing.
   is a webview, not a native TreeView. Its HTML comes from `src/webview.ts`.
 - `src/comparison.ts`: runs Git and builds branch, commit and uncommitted comparisons.
 - `src/reviewTree.ts`: builds the file tree and handles its checkboxes.
-- `src/reviewComments.ts`: comment UI and storage. `src/reviewCommentState.ts` has the
-  logic that does not need VS Code.
+- `src/reviewStorage.ts`: stores comments and reviewed files, and migrates older formats.
+  `src/reviewState.ts` makes the key that identifies a review.
+- `src/commentAnchor.ts`, `src/commentPlacement.ts`: find the commented code again after
+  edits, and decide in which files a comment is shown.
+- `src/reviewComments.ts`: comment UI. `src/reviewCommentState.ts` has the logic that
+  does not need VS Code.
 - `src/reviewCommentTools.ts`: the Copilot tools. Their descriptions and input schemas
   are in `package.json`.
 

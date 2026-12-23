@@ -1,7 +1,11 @@
+import { isThreadOnFile } from './commentPlacement';
 import type { CommitSummary, GitComparison, GitComparisonEngine } from './comparison';
-import { getReviewStateStorageKey } from './reviewState';
+import { getReviewKey } from './reviewState';
+import type { ReviewStorage } from './reviewStorage';
 import {
   buildReviewTree,
+  createFileNode,
+  getFileNodes,
   setReviewedFiles,
   type FileNode,
   type ReviewTreeNode,
@@ -16,14 +20,10 @@ export type ReviewEngine = Pick<
   | 'getCurrentBranch'
   | 'getUncommittedChanges'
   | 'listCommitsOnBranch'
+  | 'listKnownRevisions'
   | 'listLocalBranches'
+  | 'readUnchangedFiles'
 >;
-
-/** Stores which files are ticked as reviewed. */
-export interface ReviewedFileStore {
-  load(storageKey: string): readonly string[];
-  save(storageKey: string, reviewedFileKeys: readonly string[]): Promise<void>;
-}
 
 /** What the user can choose from, and what is chosen. */
 export interface ReviewSelection {
@@ -38,8 +38,11 @@ export interface ReviewSelection {
 
 export interface Review {
   readonly title: string;
-  readonly storageKey: string;
+  /** Identifies the stored comments and reviewed files. */
+  readonly key: string;
   readonly tree: readonly ReviewTreeNode[];
+  /** Files that are not changed in this review, but still had open comments. */
+  readonly commentedFiles: readonly FileNode[];
   readonly reviewedFileKeys: ReadonlySet<string>;
 }
 
@@ -68,7 +71,7 @@ export class ReviewSession {
   constructor(
     private readonly repositoryPath: string,
     private readonly engine: ReviewEngine,
-    private readonly reviewedFiles: ReviewedFileStore,
+    private readonly storage: ReviewStorage,
     private readonly onDidChange: () => void,
   ) {}
 
@@ -109,12 +112,13 @@ export class ReviewSession {
   }
 
   getFile(id: string): FileNode | undefined {
-    return this.getFiles().find((file) => file.id === id);
+    return [...this.getFiles(), ...this.currentState.review?.commentedFiles ?? []]
+      .find((file) => file.id === id);
   }
 
   /** Returns the changed files in a directory, or all of them for an empty path. */
   getFiles(directoryPath = ''): FileNode[] {
-    const files = flattenFiles(this.currentState.review?.tree ?? []);
+    const files = getFileNodes(this.currentState.review?.tree ?? []);
     return directoryPath
       ? files.filter((file) => file.path.startsWith(`${directoryPath}/`))
       : files;
@@ -132,7 +136,24 @@ export class ReviewSession {
       reviewed,
     );
     this.setState({ ...this.currentState, review: { ...review, reviewedFileKeys } });
-    await this.reviewedFiles.save(review.storageKey, [...reviewedFileKeys]);
+    // Drop the keys of files that have changed since they were ticked.
+    const currentKeys = new Set(this.getFiles().map((file) => file.reviewedKey));
+    await this.storage.saveReviewedFiles(
+      review.key,
+      [...reviewedFileKeys].filter((key) => currentKeys.has(key)),
+    );
+  }
+
+  /** Refreshes when an open comment belongs to a file that is not listed yet. */
+  async commentsChanged(): Promise<void> {
+    const review = this.currentState.review;
+    if (!review) {
+      return;
+    }
+    const files = [...this.getFiles(), ...review.commentedFiles].map(({ change }) => change);
+    if (this.getUnlistedPaths(review.key, files).length > 0) {
+      await this.refresh();
+    }
   }
 
   dispose(): void {
@@ -170,9 +191,10 @@ export class ReviewSession {
       }
 
       const comparison = await this.compare(selection);
+      const review = comparison && await this.createReview(selection, comparison);
       if (generation === this.generation) {
         this.choicesOutdated &&= !choicesRead;
-        this.setState(this.createState(selection, comparison));
+        this.setState({ selection, review, message: getMessage(selection, comparison) });
       }
     } catch (error) {
       if (generation !== this.generation) {
@@ -229,35 +251,39 @@ export class ReviewSession {
     }
   }
 
-  private createState(
+  private async createReview(
     selection: ReviewSelection,
-    comparison: GitComparison | undefined,
-  ): ReviewSessionState {
-    if (!comparison) {
-      return {
-        selection,
-        message: selection.mode === 'branch'
-          ? 'Select two local branches to compare.'
-          : 'No commits are available on the current branch.',
-      };
-    }
+    comparison: GitComparison,
+  ): Promise<Review> {
+    const key = getReviewKey(this.repositoryPath, comparison);
+    await this.storage.migrate(this.repositoryPath, key, comparison, async () =>
+      comparison.mode === 'uncommitted' && !comparison.baseRevision
+        ? []
+        : this.engine.listKnownRevisions(comparison.targetBranch));
 
-    // The storage key contains the compared commits. Keep it while the same review is
-    // refreshed, so a new commit does not hide its comments and ticks.
-    const previous = this.getReviewOf(selection);
-    const storageKey = previous?.storageKey
-      ?? getReviewStateStorageKey(this.repositoryPath, comparison);
+    const unlistedPaths = this.getUnlistedPaths(key, comparison.files);
+    const commentedFiles = unlistedPaths.length > 0
+      ? await this.engine.readUnchangedFiles(unlistedPaths, comparison.targetRevision)
+      : [];
     return {
-      selection,
-      review: {
-        title: getComparisonTitle(comparison),
-        storageKey,
-        tree: buildReviewTree(comparison.files),
-        reviewedFileKeys: previous?.reviewedFileKeys
-          ?? new Set(this.reviewedFiles.load(storageKey)),
-      },
-      message: comparison.files.length === 0 ? 'No changes in this comparison.' : '',
+      title: getComparisonTitle(comparison),
+      key,
+      tree: buildReviewTree(comparison.files),
+      commentedFiles: commentedFiles.map((file) => createFileNode(file, file.path)),
+      // Read the ticks last, so ticks set during a refresh are included.
+      reviewedFileKeys: this.getReviewOf(selection)?.reviewedFileKeys
+        ?? new Set(this.storage.getReviewedFiles(key)),
     };
+  }
+
+  /** Returns the paths with open comments that are not in the given files. */
+  private getUnlistedPaths(reviewKey: string, files: GitComparison['files']): string[] {
+    return [...new Set(
+      this.storage.getThreads(reviewKey)
+        .filter((thread) => !thread.resolved && thread.comments.length > 0)
+        .filter((thread) => !files.some((file) => isThreadOnFile(thread, file)))
+        .map((thread) => thread.path),
+    )].sort();
   }
 
   /** Returns the current review if it is a review of the given selection. */
@@ -271,6 +297,15 @@ export class ReviewSession {
     this.currentState = state;
     this.onDidChange();
   }
+}
+
+function getMessage(selection: ReviewSelection, comparison: GitComparison | undefined): string {
+  if (!comparison) {
+    return selection.mode === 'branch'
+      ? 'Select two local branches to compare.'
+      : 'No commits are available on the current branch.';
+  }
+  return comparison.files.length === 0 ? 'No changes in this comparison.' : '';
 }
 
 function getSelectionIdentity(selection: ReviewSelection): string {
@@ -301,8 +336,4 @@ function getComparisonTitle(comparison: GitComparison): string {
     case 'uncommitted':
       return 'Local changes';
   }
-}
-
-function flattenFiles(nodes: readonly ReviewTreeNode[]): FileNode[] {
-  return nodes.flatMap((node) => (node.kind === 'file' ? [node] : flattenFiles(node.children)));
 }

@@ -7,6 +7,7 @@ import {
 } from './reviewProvider';
 import { ReviewCommentController } from './reviewComments';
 import { registerReviewCommentTools } from './reviewCommentTools';
+import { ReviewStorage } from './reviewStorage';
 
 function registerCommentCommand<T>(
   command: string,
@@ -29,12 +30,13 @@ export function activate(context: vscode.ExtensionContext): void {
     'review-git-changes.comments',
     'Review Git Changes',
   );
+  const storage = new ReviewStorage(context.workspaceState, context.globalState);
   const comments = new ReviewCommentController(
-    context,
+    storage,
     nativeCommentController,
     () => provider.refreshComments(),
   );
-  provider = new ChangeReviewViewProvider(context, comments);
+  provider = new ChangeReviewViewProvider(context, comments, storage);
   registerReviewCommentTools(context, provider);
   const contentProvider: vscode.TextDocumentContentProvider = {
     provideTextDocumentContent: (uri) => diffContentStore.get(uri.toString()),

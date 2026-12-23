@@ -12,7 +12,8 @@ export type FileChangeStatus =
   | 'deleted'
   | 'modified'
   | 'renamed'
-  | 'type-changed';
+  | 'type-changed'
+  | 'unchanged';
 export type ChangeLayer = 'staged' | 'unstaged' | 'untracked';
 
 export interface FileChange {
@@ -263,6 +264,58 @@ export class GitComparisonEngine {
       baseRevision: head,
       files,
     };
+  }
+
+  /**
+   * Reads files that are not part of a comparison, from a revision or else from the
+   * working tree. The content of files that do not exist is undefined.
+   */
+  async readUnchangedFiles(
+    filePaths: readonly string[],
+    revision?: string,
+  ): Promise<FileChange[]> {
+    const repositoryRoot = await this.getRepositoryRoot();
+    const files: FileChange[] = [];
+    for (const filePath of filePaths) {
+      let content: Buffer | undefined;
+      try {
+        content = revision
+          ? await this.readBlobAtRevision(repositoryRoot, revision, filePath)
+          : await this.readWorkingTreeFile(repositoryRoot, filePath);
+      } catch (error) {
+        if (!(error instanceof ComparisonError)) {
+          throw error;
+        }
+      }
+      files.push({
+        path: filePath,
+        status: 'unchanged',
+        previousContent: content,
+        currentContent: content,
+      });
+    }
+    return files;
+  }
+
+  /** Lists the commits of a branch, or of HEAD, including replaced ones that Git remembers. */
+  async listKnownRevisions(branch?: string): Promise<string[]> {
+    const repositoryRoot = await this.getRepositoryRoot();
+    const ref = branch ? `refs/heads/${branch}` : 'HEAD';
+    const revisions = new Set<string>();
+    for (const options of [[], ['--walk-reflogs']]) {
+      const output = await this.git(repositoryRoot, [
+        'log',
+        '--no-show-signature',
+        '--format=%H',
+        ...options,
+        ref,
+        '--',
+      ]);
+      output.toString('utf8').split(/\r?\n/).filter(Boolean).forEach((revision) => {
+        revisions.add(revision);
+      });
+    }
+    return [...revisions];
   }
 
   private async getRepositoryRoot(): Promise<string> {
