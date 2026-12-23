@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { lstat, readFile, readlink } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { findBranchBase, type BranchBase } from './branchBase';
 
 const executeFile = promisify(execFile);
 
@@ -111,6 +112,12 @@ export class GitComparisonEngine {
         subject: separatorIndex < 0 ? '' : line.slice(separatorIndex + 1),
       };
     });
+  }
+
+  /** Determines what a local branch should be compared with. See {@link findBranchBase}. */
+  async findBranchBase(branch: string, chosenRef?: string): Promise<BranchBase | undefined> {
+    const repositoryRoot = await this.getRepositoryRoot();
+    return findBranchBase((args) => this.gitText(repositoryRoot, args), branch, chosenRef);
   }
 
   async compareBranches(targetBranch: string, baseBranch: string): Promise<GitComparison> {
