@@ -37,7 +37,11 @@ class EventEmitter {
 // Shared by the compiled extension modules, so each test resets it with openView().
 const host = { root: '', repository: undefined, commands: [], errors: [], pick: undefined, textDocuments: [] };
 const vscode = {
+  Disposable: class { dispose() {} },
   EventEmitter,
+  FileChangeType: { Changed: 1 },
+  FileSystemError: { FileNotFound: (message) => new Error(message), NoPermissions: () => new Error('No permissions') },
+  FileType: { File: 1 },
   Uri,
   Range,
   CommentMode: { Editing: 0, Preview: 1 },
@@ -140,7 +144,7 @@ async function openView(t, root, context = createContext()) {
     },
     () => provider.refreshComments(),
   );
-  const documents = new ReviewDocuments(comments, storage);
+  const documents = new ReviewDocuments(comments, storage, (source) => provider.loadReview(source));
   provider = new ChangeReviewViewProvider(context, comments, storage, documents);
   t.after(() => provider.dispose());
 
@@ -183,6 +187,8 @@ async function openView(t, root, context = createContext()) {
     send: (message) => receive(message),
     /** Changes the base of the selected branch by picking the item with this label. */
     pickBase: (label) => { host.pick = label; receive({ type: 'changeBase' }); },
+    /** Reads a read-only document, as VS Code does to show it. */
+    read: async (uri) => Buffer.from(await documents.readFile(uri)).toString(),
     repositoryChanged: () => notifyRepositoryChanged(),
     files: () => flatten(shown.nodes),
     paths: () => flatten(shown.nodes).map((file) => file.path),

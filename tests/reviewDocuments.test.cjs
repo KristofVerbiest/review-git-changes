@@ -3,7 +3,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { moveLine } = require('../out/commentAnchor.js');
 const { createRepository } = require('./helpers/gitRepository.cjs');
-const { openView } = require('./helpers/vscodeStub.cjs');
+const { createContext, openView } = require('./helpers/vscodeStub.cjs');
 
 const text = 'alpha start\nbeta middle\ngamma problem\ndelta after\n';
 
@@ -39,7 +39,7 @@ test('commits stay read-only', async (t) => {
 
   const { after } = await view.open(view.files()[0]);
   assert.notEqual(after.scheme, 'file');
-  assert.equal(view.documents.provideTextDocumentContent(after), text);
+  assert.equal(await view.read(after), text);
 });
 
 test('uses the preview tab, one address per file and a short title', async (t) => {
@@ -60,7 +60,7 @@ test('updates an open diff when its content changes', async (t) => {
   const view = await openView(t, root);
   const { before } = await view.open(view.files()[0]);
   const changed = [];
-  view.documents.onDidChange((uri) => changed.push(uri.toString()));
+  view.documents.onDidChangeFile((events) => changed.push(...events.map(({ uri }) => uri.toString())));
 
   git('add', '--all');
   view.repositoryChanged();
@@ -72,7 +72,7 @@ test('updates an open diff when its content changes', async (t) => {
   view.repositoryChanged();
   await view.waitFor(() => changed.length > 0, 'the diff is updated');
   assert.deepEqual(changed, [before.toString()]);
-  assert.equal(view.documents.provideTextDocumentContent(before), text);
+  assert.equal(await view.read(before), text);
 });
 
 test('comments follow unsaved edits, and new comments use the unsaved text', async (t) => {
@@ -125,7 +125,47 @@ test('restores a diff that was closed while it was opened again', async (t) => {
   const view = await openView(t, root);
   const { before } = await view.open(view.files()[0]);
   view.openDocument(before, 'old\n').close();
-  assert.equal(view.documents.provideTextDocumentContent(before), 'old\n');
+  assert.equal(await view.read(before), 'old\n');
+});
+
+test('opens the last review and restores the diffs of any review after a restart', async (t) => {
+  const { root, git, write, commitAll } = createChangedRepository(t);
+  git('switch', '-q', '-c', 'feature');
+  commitAll('Second');
+  write('src/a.txt', `${text}local\n`);
+  const context = createContext();
+  const first = await openView(t, root, context);
+  const local = await first.open(first.files()[0]);
+  first.send({ type: 'mode', mode: 'branch' });
+  await first.waitFor(() => first.files()[0]?.layer === undefined && first.files().length, 'the branch is loaded');
+  await first.addComment(first.files()[0], 2);
+  const branch = await first.open(first.files()[0]);
+
+  const second = await openView(t, root, context);
+  assert.equal(second.shown.controls.mode, 'branch');
+  assert.equal(await second.read(branch.after), text);
+  assert.equal(await second.read(branch.before), 'old\n');
+  assert.equal(second.threads.length, 1);
+  assert.equal(await second.read(local.before), text);
+  assert.equal(second.shown.controls.mode, 'branch');
+  // The other side of the local diff is the file itself, which can have comments again.
+  await second.comments.addComment({
+    text: 'Local', thread: { uri: local.after, range: { start: { line: 4 }, end: { line: 4 } } },
+  });
+  assert.deepEqual(second.errors, []);
+});
+
+test('does not restore a change that is gone', async (t) => {
+  const { root, commitAll } = createChangedRepository(t);
+  const context = createContext();
+  const first = await openView(t, root, context);
+  const { before } = await first.open(first.files()[0]);
+  commitAll('Second');
+  const second = await openView(t, root, context);
+  await assert.rejects(
+    second.read(before),
+    /no longer in the review/,
+  );
 });
 
 test('keeps the comments when only the language of a document changes', async (t) => {

@@ -17,6 +17,7 @@
   ],
   "activationEvents": [
     "onView:reviewGitChanges.changes",
+    "onFileSystem:review-git-changes-diff",
     "onLanguageModelTool:review-git-changes_get_review_comments",
     "onLanguageModelTool:review-git-changes_reply_to_review_comment"
   ],
@@ -28,7 +29,7 @@
         "toolReferenceName": "getComments",
         "displayName": "Get Comments",
         "userDescription": "Read comment threads in the active Git review.",
-        "modelDescription": "Read inline comment threads for the active Review Git Changes comparison, including file path, diff side, line number, thread ID, commented code, resolution state, and replies. A thread is outdated when its commented code has changed or was removed; its line number is then an estimate. If no comparison is loaded, initializes local changes. Select a branch or commit comparison in the Review Git Changes view before asking about its comments.",
+        "modelDescription": "Read inline comment threads for the active Review Git Changes comparison, including file path, diff side, line number, thread ID, commented code, resolution state, and replies. A thread is outdated when its commented code has changed or was removed; its line number is then an estimate. If no comparison is loaded, loads the one that was open last, or local changes. Select a branch or commit comparison in the Review Git Changes view before asking about its comments.",
         "canBeReferencedInPrompt": true,
         "inputSchema": {
           "type": "object",

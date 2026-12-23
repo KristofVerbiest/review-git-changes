@@ -32,7 +32,11 @@ export function activate(context: vscode.ExtensionContext): void {
     nativeCommentController,
     () => provider.refreshComments(),
   );
-  const documents = new ReviewDocuments(comments, storage);
+  const documents = new ReviewDocuments(
+    comments,
+    storage,
+    (source) => provider.loadReview(source),
+  );
   provider = new ChangeReviewViewProvider(context, comments, storage, documents);
   registerReviewCommentTools(context, provider);
 
@@ -41,7 +45,7 @@ export function activate(context: vscode.ExtensionContext): void {
     comments,
     documents,
     vscode.window.registerWebviewViewProvider(viewId, provider),
-    vscode.workspace.registerTextDocumentContentProvider(diffScheme, documents),
+    vscode.workspace.registerFileSystemProvider(diffScheme, documents, { isReadonly: true }),
     vscode.commands.registerCommand('reviewGitChanges.refresh', () => provider.refresh()),
     registerCommentCommand(
       'reviewGitChanges.createComment',

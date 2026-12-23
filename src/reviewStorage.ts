@@ -2,6 +2,7 @@ import { createAnchor, splitLines } from './commentAnchor';
 import type { FileChange, GitComparison } from './comparison';
 import { decodeText } from './diffContent';
 import type { StoredReviewCommentThread } from './reviewCommentState';
+import type { ReviewSource } from './reviewSession';
 import { getBranchPairKey, getLegacyStorageKey } from './reviewState';
 import { getReviewedFileKey } from './reviewTree';
 
@@ -25,6 +26,11 @@ interface StoredReviewedFiles {
 interface StoredBase {
   readonly version: number;
   readonly ref: string;
+}
+
+interface StoredSource {
+  readonly version: number;
+  readonly source: ReviewSource;
 }
 
 /** What is needed to find the older entries of a review. */
@@ -67,6 +73,16 @@ export class ReviewStorage {
   async saveReviewedFiles(reviewKey: string, files: readonly string[]): Promise<void> {
     const stored: StoredReviewedFiles = { version: formatVersion, files };
     await this.reviewedFiles.update(getReviewedKey(reviewKey), stored);
+  }
+
+  /** Returns which review was open last in a repository. */
+  getLastReview(repositoryPath: string): ReviewSource | undefined {
+    return this.read<StoredSource>(this.comments, getLastReviewKey(repositoryPath))?.source;
+  }
+
+  async saveLastReview(repositoryPath: string, source: ReviewSource): Promise<void> {
+    const stored: StoredSource = { version: formatVersion, source };
+    await this.comments.update(getLastReviewKey(repositoryPath), stored);
   }
 
   /** Returns the full name of the branch that the user chose to compare with. */
@@ -201,6 +217,10 @@ async function listOldComparisons(
           .map((targetRevision) => ({ ...comparison, baseRevision, targetRevision })));
     }
   }
+}
+
+function getLastReviewKey(repositoryPath: string): string {
+  return `last-review:${repositoryPath}`;
 }
 
 function getBaseKey(reviewKey: string): string {

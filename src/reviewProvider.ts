@@ -6,7 +6,7 @@ import { GitComparisonEngine, type FileChange } from './comparison';
 import { isDiffContentSupported } from './diffContent';
 import { getLineChangeCounts } from './lineChanges';
 import { ReviewCommentController } from './reviewComments';
-import type { ReviewDocuments } from './reviewDocuments';
+import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
 import type { ReviewCommentReport } from './reviewCommentTools';
 import type { ReviewStorage } from './reviewStorage';
 import {
@@ -20,6 +20,7 @@ import {
   type ReviewMode,
   type ReviewSelection,
   type ReviewSessionState,
+  type ReviewSource,
 } from './reviewSession';
 import { getWebviewHtml } from './webview';
 import {
@@ -275,7 +276,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     this.rootPath = selected.rootPath;
     this.session = session;
     this.watchRepository(selected, session);
-    void session.select({}).catch((error: unknown) => this.reportError(error));
+    void session.select(this.storage.getLastReview(selected.rootPath) ?? {}).catch((error: unknown) => this.reportError(error));
   }
 
   private setOpeningMessage(message: string): void {
@@ -449,6 +450,36 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
   }
 
+  /** Loads the review of a diff that VS Code restored. It can be another one than in the view. */
+  async loadReview(source: ReviewSource): Promise<LoadedReview> {
+    await this.openSession();
+    await this.session?.settled();
+    const { session, rootPath } = this;
+    if (!session) {
+      throw new Error(this.openingMessage || 'No Git repository is open.');
+    }
+    if (isSameSource(session.state.review?.source, source)) {
+      return { review: session.state.review!, rootPath };
+    }
+
+    const other = new ReviewSession(
+      rootPath,
+      new GitComparisonEngine(rootPath),
+      this.storage,
+      async () => undefined,
+      () => undefined,
+    );
+    try {
+      await other.select(source);
+      if (!other.state.review) {
+        throw new Error(other.state.message);
+      }
+      return { review: other.state.review, rootPath };
+    } finally {
+      other.dispose();
+    }
+  }
+
   refreshComments(): void {
     this.postState();
     void this.session?.commentsChanged();
@@ -502,6 +533,10 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
     if (state?.review) {
       this.documents.refresh(state.review);
+      const { source } = state.review;
+      if (!isSameSource(this.storage.getLastReview(this.rootPath), source)) {
+        void this.storage.saveLastReview(this.rootPath, source);
+      }
     }
     this.post({ type: 'nodes', nodes: state?.review ? this.serializeReview(state.review) : [] });
     this.post({
@@ -524,6 +559,12 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     const message = error instanceof Error ? error.message : String(error);
     void vscode.window.showErrorMessage(`Review Git Changes: ${message}`);
   }
+}
+
+function isSameSource(first: ReviewSource | undefined, second: ReviewSource): boolean {
+  return first?.mode === second.mode
+    && first.targetBranch === second.targetBranch
+    && first.selectedCommit === second.selectedCommit;
 }
 
 /** Shows a progress bar in the view while the task runs. */

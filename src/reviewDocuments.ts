@@ -6,7 +6,7 @@ import { placeThreads, type PlacedThread } from './commentPlacement';
 import type { FileChange } from './comparison';
 import { decodeText, DiffContentStore } from './diffContent';
 import type { ReviewCommentController } from './reviewComments';
-import type { Review } from './reviewSession';
+import type { Review, ReviewSource } from './reviewSession';
 import type { ReviewStorage } from './reviewStorage';
 import { getFileNodes } from './reviewTree';
 
@@ -25,28 +25,80 @@ interface ReviewDocument {
   readonly isWorkingFile: boolean;
 }
 
+/** What the URI of a read-only document says, to load it again after a restart. */
+interface DiffQuery {
+  readonly review: string;
+  readonly source: ReviewSource;
+  readonly layer?: string;
+  readonly side: Side;
+}
+
+export interface LoadedReview {
+  readonly review: Review;
+  readonly rootPath: string;
+}
+
 /**
  * The documents that are shown in diffs, with their comments. A document keeps its URI, so
  * opening it again reuses its tab, and its content can be updated while it is open.
+ *
+ * This is a read-only file system, because VS Code does not reopen tabs with other virtual
+ * documents after a restart.
  */
-export class ReviewDocuments implements vscode.TextDocumentContentProvider, vscode.Disposable {
+export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Disposable {
   constructor(
     private readonly comments: ReviewCommentController,
     private readonly storage: ReviewStorage,
+    /** Loads a review again, for a diff that VS Code restored. */
+    private readonly loadReview: (source: ReviewSource) => Promise<LoadedReview>,
   ) {}
 
-  private readonly contentChanged = new vscode.EventEmitter<vscode.Uri>();
-  readonly onDidChange = this.contentChanged.event;
+  private readonly filesChanged = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
+  readonly onDidChangeFile = this.filesChanged.event;
   private readonly documents = new Map<string, ReviewDocument>();
   /** The last content from Git or disk. An open document can have newer content. */
   private readonly contents = new DiffContentStore();
-  private review: Review | undefined;
+  private readonly changeTimes = new Map<string, number>();
+  private readonly restoring = new Map<string, Promise<LoadedReview>>();
+  /** The current review, and the last state of other reviews with open documents. */
+  private readonly reviews = new Map<string, Review>();
+  private currentKey: string | undefined;
 
-  provideTextDocumentContent(uri: vscode.Uri): string {
+  async stat(uri: vscode.Uri): Promise<vscode.FileStat> {
+    const { byteLength } = await this.readFile(uri);
+    const mtime = this.changeTimes.get(uri.toString()) ?? 0;
+    return { type: vscode.FileType.File, ctime: 0, mtime, size: byteLength };
+  }
+
+  async readFile(uri: vscode.Uri): Promise<Uint8Array> {
     if (!this.documents.has(uri.toString())) {
-      this.restore(uri);
+      await this.restore(uri);
     }
-    return this.contents.get(uri.toString());
+    return Buffer.from(this.contents.get(uri.toString()));
+  }
+
+  watch(): vscode.Disposable {
+    return new vscode.Disposable(() => undefined);
+  }
+
+  readDirectory(): [string, vscode.FileType][] {
+    return [];
+  }
+
+  createDirectory(uri: vscode.Uri): never {
+    throw vscode.FileSystemError.NoPermissions(uri);
+  }
+
+  writeFile(uri: vscode.Uri): never {
+    throw vscode.FileSystemError.NoPermissions(uri);
+  }
+
+  delete(uri: vscode.Uri): never {
+    throw vscode.FileSystemError.NoPermissions(uri);
+  }
+
+  rename(uri: vscode.Uri): never {
+    throw vscode.FileSystemError.NoPermissions(uri);
   }
 
   /** Prepares both sides of a change, so that a diff of them can be opened. */
@@ -69,7 +121,9 @@ export class ReviewDocuments implements vscode.TextDocumentContentProvider, vsco
 
   /** Updates the open documents and their comments to the current state of the review. */
   refresh(review: Review): void {
-    this.review = review;
+    this.currentKey = review.key;
+    this.reviews.set(review.key, review);
+    this.forgetUnusedReviews();
     const changes = getChangesById(review);
     for (const document of this.documents.values()) {
       const change = changes.get(getDocumentId(document));
@@ -77,7 +131,7 @@ export class ReviewDocuments implements vscode.TextDocumentContentProvider, vsco
         this.updateContent(document, change);
       }
     }
-    this.showComments();
+    this.showComments(review.key);
   }
 
   /** Places the threads of a review, using the text of documents that are being edited. */
@@ -107,8 +161,9 @@ export class ReviewDocuments implements vscode.TextDocumentContentProvider, vsco
   }
 
   documentOpened(document: vscode.TextDocument): void {
-    if (this.documents.has(document.uri.toString())) {
-      this.showComments();
+    const opened = this.documents.get(document.uri.toString());
+    if (opened) {
+      this.showComments(opened.reviewKey);
     }
   }
 
@@ -120,7 +175,7 @@ export class ReviewDocuments implements vscode.TextDocumentContentProvider, vsco
     // VS Code moves the comments on the screen, but does not report their new lines.
     this.comments.moveThreads(document.uri, event.contentChanges);
     if (!document.isWorkingFile) {
-      this.showComments();
+      this.showComments(document.reviewKey);
     }
   }
 
@@ -132,21 +187,48 @@ export class ReviewDocuments implements vscode.TextDocumentContentProvider, vsco
     const uriKey = document.uri.toString();
     this.documents.delete(uriKey);
     this.contents.release(uriKey);
+    this.changeTimes.delete(uriKey);
     this.comments.disposeDocument(document.uri);
+    this.forgetUnusedReviews();
   }
 
   dispose(): void {
-    this.contentChanged.dispose();
+    this.filesChanged.dispose();
   }
 
-  /** Adds a read-only document again, if it was closed just before it was opened again. */
-  private restore(uri: vscode.Uri): void {
-    const { review } = this;
-    for (const change of review ? getChanges(review) : []) {
-      for (const side of ['before', 'after'] as const) {
-        if (review && createDiffUri(review.key, change, side).toString() === uri.toString()) {
-          this.add(review, change, side);
-        }
+  /**
+   * Adds the diff of a read-only document again. This is needed after a restart, or when
+   * the document was closed just before it was opened again.
+   */
+  private async restore(uri: vscode.Uri): Promise<void> {
+    const { review: reviewKey, source, layer, side } = JSON.parse(uri.query) as DiffQuery;
+    // VS Code asks for both sides at once, but the review only has to be loaded once.
+    let loading = this.restoring.get(reviewKey);
+    if (!loading) {
+      loading = this.loadReview(source).finally(() => this.restoring.delete(reviewKey));
+      this.restoring.set(reviewKey, loading);
+    }
+    const { review, rootPath } = await loading;
+    const change = getChangesById(review)
+      .get(getChangeId(reviewKey, { path: uri.path.slice(1), layer }, side));
+    if (!change) {
+      throw vscode.FileSystemError.FileNotFound('This change is no longer in the review.');
+    }
+    if (!this.reviews.has(reviewKey)) {
+      this.reviews.set(reviewKey, review);
+    }
+    await this.addDiff(review, change, rootPath);
+    if (!this.documents.has(uri.toString())) {
+      this.add(review, change, side);
+    }
+    this.showComments(reviewKey);
+  }
+
+  private forgetUnusedReviews(): void {
+    const usedKeys = new Set([...this.documents.values()].map(({ reviewKey }) => reviewKey));
+    for (const key of this.reviews.keys()) {
+      if (key !== this.currentKey && !usedKeys.has(key)) {
+        this.reviews.delete(key);
       }
     }
   }
@@ -158,7 +240,7 @@ export class ReviewDocuments implements vscode.TextDocumentContentProvider, vsco
     workingFilePath?: string,
   ): vscode.Uri {
     const uri = workingFilePath === undefined
-      ? createDiffUri(review.key, change, side)
+      ? createDiffUri(review, change, side)
       : vscode.Uri.file(workingFilePath);
     const document: ReviewDocument = {
       uri,
@@ -176,15 +258,18 @@ export class ReviewDocuments implements vscode.TextDocumentContentProvider, vsco
 
   private updateContent(document: ReviewDocument, change: FileChange): void {
     const text = decodeText(getSide(change, document.side));
-    if (text !== undefined
-      && this.contents.set(document.uri.toString(), text)
-      && !document.isWorkingFile) {
-      this.contentChanged.fire(document.uri);
+    if (text === undefined) {
+      return;
+    }
+    const uriKey = document.uri.toString();
+    if (this.contents.set(uriKey, text) && !document.isWorkingFile) {
+      this.changeTimes.set(uriKey, Date.now());
+      this.filesChanged.fire([{ type: vscode.FileChangeType.Changed, uri: document.uri }]);
     }
   }
 
-  private showComments(): void {
-    const { review } = this;
+  private showComments(reviewKey: string): void {
+    const review = this.reviews.get(reviewKey);
     if (!review) {
       return;
     }
@@ -210,11 +295,17 @@ export class ReviewDocuments implements vscode.TextDocumentContentProvider, vsco
   }
 }
 
-function createDiffUri(reviewKey: string, change: FileChange, side: Side): vscode.Uri {
+function createDiffUri(review: Review, change: FileChange, side: Side): vscode.Uri {
+  const query: DiffQuery = {
+    review: review.key,
+    source: review.source,
+    layer: change.layer,
+    side,
+  };
   return vscode.Uri.from({
     scheme: diffScheme,
     path: `/${change.path}`,
-    query: JSON.stringify({ review: reviewKey, layer: change.layer, side }),
+    query: JSON.stringify(query),
   });
 }
 

@@ -41,7 +41,11 @@ export interface ReviewSelection {
   readonly selectedCommit?: string;
 }
 
+/** The part of a selection that is needed to open the same review again. */
+export type ReviewSource = Pick<ReviewSelection, 'mode' | 'targetBranch' | 'selectedCommit'>;
+
 export interface Review {
+  readonly source: ReviewSource;
   readonly mode: ComparisonMode;
   readonly title: string;
   /** Says which review it is in a few characters, for the title of a tab. */
@@ -380,6 +384,7 @@ export class ReviewSession {
       ? await this.engine.readUnchangedFiles(unlistedPaths, comparison.targetRevision)
       : [];
     return {
+      source: getReviewSource(selection),
       mode,
       title: getComparisonTitle(comparison),
       shortTitle: getShortTitle(comparison),
@@ -442,6 +447,17 @@ function getSelectionIdentity(selection: ReviewSelection): string {
       return JSON.stringify([selection.mode, selection.targetBranch, selection.base?.ref]);
     case 'commit':
       return JSON.stringify([selection.mode, selection.selectedCommit]);
+  }
+}
+
+function getReviewSource({ mode, targetBranch, selectedCommit }: ReviewSelection): ReviewSource {
+  switch (mode) {
+    case 'local':
+      return { mode };
+    case 'branch':
+      return { mode, targetBranch };
+    case 'commit':
+      return { mode, selectedCommit };
   }
 }
 
