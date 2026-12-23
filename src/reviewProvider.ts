@@ -1,5 +1,6 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
+import type { BranchBase } from './branchBase';
 import { placeThreads, type PlacedThread } from './commentPlacement';
 import { GitComparisonEngine, type FileChange } from './comparison';
 import {
@@ -68,9 +69,9 @@ type WebviewMessage =
   | {
     readonly type: 'selection';
     readonly targetBranch?: string;
-    readonly baseBranch?: string;
     readonly commit?: string;
   }
+  | { readonly type: 'changeBase' }
   | { readonly type: 'open'; readonly id: string }
   | { readonly type: 'openFile'; readonly id: string }
   | { readonly type: 'openDirectory'; readonly path: string }
@@ -191,11 +192,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         const { selection } = session.state;
         await session.select({
           targetBranch: message.targetBranch || selection.targetBranch,
-          baseBranch: message.baseBranch || selection.baseBranch,
           selectedCommit: message.commit || selection.selectedCommit,
         });
         return;
       }
+      case 'changeBase':
+        await this.changeBase(session);
+        return;
       case 'open':
         await this.openDiff(this.getFile(session, message.id));
         return;
@@ -214,6 +217,28 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         return;
       case 'check':
         await session.setReviewed(message.id, message.checked);
+    }
+  }
+
+  /** Lets the user pick what the selected branch is compared with. */
+  private async changeBase(session: ReviewSession): Promise<void> {
+    const { targetBranch, base } = session.state.selection;
+    if (!targetBranch) {
+      return;
+    }
+    const items: (vscode.QuickPickItem & { readonly base?: BranchBase })[] = [
+      { label: 'Determine automatically', description: 'The closest main branch' },
+      ...(await session.listBases(targetBranch)).map((candidate) => ({
+        label: candidate.name,
+        description: candidate.ref === base?.ref ? 'Current' : undefined,
+        base: candidate,
+      })),
+    ];
+    const picked = await vscode.window.showQuickPick(items, {
+      placeHolder: `Compare ${targetBranch} with`,
+    });
+    if (picked && session === this.session) {
+      await session.chooseBase(targetBranch, picked.base);
     }
   }
 

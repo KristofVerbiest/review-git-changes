@@ -1,3 +1,4 @@
+import type { BranchBase } from './branchBase';
 import { isThreadOnFile } from './commentPlacement';
 import type { CommitSummary, GitComparison, GitComparisonEngine } from './comparison';
 import { getReviewKey } from './reviewState';
@@ -17,11 +18,14 @@ export type ReviewEngine = Pick<
   GitComparisonEngine,
   | 'compareBranches'
   | 'compareCommit'
+  | 'findBranchBase'
   | 'getCurrentBranch'
   | 'getUncommittedChanges'
+  | 'listBranchBases'
   | 'listCommitsOnBranch'
   | 'listKnownRevisions'
   | 'listLocalBranches'
+  | 'listMergeBases'
   | 'readUnchangedFiles'
 >;
 
@@ -32,7 +36,8 @@ export interface ReviewSelection {
   readonly commits: readonly CommitSummary[];
   readonly currentBranch?: string;
   readonly targetBranch?: string;
-  readonly baseBranch?: string;
+  /** What the target branch is compared with. Only known after loading a branch review. */
+  readonly base?: BranchBase;
   readonly selectedCommit?: string;
 }
 
@@ -81,13 +86,29 @@ export class ReviewSession {
 
   /** Changes what is reviewed and loads it. Rejects when it cannot be loaded. */
   async select(
-    changes: Partial<Pick<ReviewSelection, 'mode' | 'targetBranch' | 'baseBranch' | 'selectedCommit'>>,
+    changes: Partial<Pick<ReviewSelection, 'mode' | 'targetBranch' | 'selectedCommit'>>,
   ): Promise<void> {
+    const previous = this.currentState.selection;
+    const selection = { ...previous, ...changes };
     this.setState({
-      selection: { ...this.currentState.selection, ...changes },
+      selection: selection.targetBranch === previous.targetBranch
+        ? selection
+        : { ...selection, base: undefined },
       message: 'Loading changes',
     });
     await this.load();
+  }
+
+  /** Lists what a branch can be compared with. */
+  async listBases(branch: string): Promise<BranchBase[]> {
+    return (await this.engine.listBranchBases())
+      .filter(({ ref }) => ref !== `refs/heads/${branch}`);
+  }
+
+  /** Remembers what a branch is compared with. Without a base, it is determined again. */
+  async chooseBase(branch: string, base: BranchBase | undefined): Promise<void> {
+    await this.storage.saveChosenBase(this.getBranchKey(branch), base?.ref);
+    await this.select({});
   }
 
   /**
@@ -190,6 +211,16 @@ export class ReviewSession {
         }
       }
 
+      if (selection.mode === 'branch' && selection.targetBranch) {
+        selection = {
+          ...selection,
+          base: await this.engine.findBranchBase(
+            selection.targetBranch,
+            this.storage.getChosenBase(this.getBranchKey(selection.targetBranch)),
+          ),
+        };
+      }
+
       const comparison = await this.compare(selection);
       const review = comparison && await this.createReview(selection, comparison);
       if (generation === this.generation) {
@@ -221,15 +252,16 @@ export class ReviewSession {
       ? await this.engine.listCommitsOnBranch(currentBranch)
       : [];
 
-    const keepBranch = (branch: string | undefined): string | undefined =>
-      branch !== undefined && branches.includes(branch) ? branch : undefined;
+    const targetBranch = selection.targetBranch && branches.includes(selection.targetBranch)
+      ? selection.targetBranch
+      : currentBranch;
     return {
       mode: selection.mode,
       branches,
       commits,
       currentBranch,
-      targetBranch: keepBranch(selection.targetBranch) ?? currentBranch,
-      baseBranch: keepBranch(selection.baseBranch) ?? getPreferredBase(branches, currentBranch),
+      targetBranch,
+      base: targetBranch === selection.targetBranch ? selection.base : undefined,
       selectedCommit: commits.some(({ revision }) => revision === selection.selectedCommit)
         ? selection.selectedCommit
         : commits[0]?.revision,
@@ -238,13 +270,13 @@ export class ReviewSession {
 
   /** Returns undefined when the selection is not complete enough to compare. */
   private async compare(selection: ReviewSelection): Promise<GitComparison | undefined> {
-    const { mode, targetBranch, baseBranch, selectedCommit } = selection;
+    const { mode, targetBranch, base, selectedCommit } = selection;
     switch (mode) {
       case 'local':
         return this.engine.getUncommittedChanges();
       case 'branch':
-        return targetBranch && baseBranch
-          ? this.engine.compareBranches(targetBranch, baseBranch)
+        return targetBranch && base
+          ? this.engine.compareBranches(targetBranch, base)
           : undefined;
       case 'commit':
         return selectedCommit ? this.engine.compareCommit(selectedCommit) : undefined;
@@ -256,10 +288,20 @@ export class ReviewSession {
     comparison: GitComparison,
   ): Promise<Review> {
     const key = getReviewKey(this.repositoryPath, comparison);
-    await this.storage.migrate(this.repositoryPath, key, comparison, async () =>
-      comparison.mode === 'uncommitted' && !comparison.baseRevision
+    const { mode, baseRevision, targetBranch } = comparison;
+    const { branches } = selection;
+    await this.storage.migrate(this.repositoryPath, key, comparison, {
+      branches,
+      listRevisions: async () => mode === 'uncommitted' && !baseRevision
         ? []
-        : this.engine.listKnownRevisions(comparison.targetBranch));
+        : this.engine.listKnownRevisions(targetBranch),
+      listBaseRevisions: async () => targetBranch
+        ? this.engine.listMergeBases(
+          targetBranch,
+          branches.filter((branch) => branch !== targetBranch),
+        )
+        : [],
+    });
 
     const unlistedPaths = this.getUnlistedPaths(key, comparison.files);
     const commentedFiles = unlistedPaths.length > 0
@@ -286,6 +328,10 @@ export class ReviewSession {
     )].sort();
   }
 
+  private getBranchKey(branch: string): string {
+    return getReviewKey(this.repositoryPath, { mode: 'branch', targetBranch: branch });
+  }
+
   /** Returns the current review if it is a review of the given selection. */
   private getReviewOf(selection: ReviewSelection): Review | undefined {
     return getSelectionIdentity(selection) === getSelectionIdentity(this.currentState.selection)
@@ -301,9 +347,15 @@ export class ReviewSession {
 
 function getMessage(selection: ReviewSelection, comparison: GitComparison | undefined): string {
   if (!comparison) {
-    return selection.mode === 'branch'
-      ? 'Select two local branches to compare.'
-      : 'No commits are available on the current branch.';
+    if (selection.mode !== 'branch') {
+      return 'No commits are available on the current branch.';
+    }
+    return selection.targetBranch
+      ? `Could not find a branch to compare "${selection.targetBranch}" with. Use Change to select one.`
+      : 'There are no local branches to review.';
+  }
+  if (comparison.mode === 'branch' && comparison.baseRevision === comparison.targetRevision) {
+    return `All commits of ${comparison.targetBranch} are already in ${comparison.baseBranch}.`;
   }
   return comparison.files.length === 0 ? 'No changes in this comparison.' : '';
 }
@@ -313,18 +365,10 @@ function getSelectionIdentity(selection: ReviewSelection): string {
     case 'local':
       return JSON.stringify([selection.mode]);
     case 'branch':
-      return JSON.stringify([selection.mode, selection.targetBranch, selection.baseBranch]);
+      return JSON.stringify([selection.mode, selection.targetBranch, selection.base?.ref]);
     case 'commit':
       return JSON.stringify([selection.mode, selection.selectedCommit]);
   }
-}
-
-function getPreferredBase(
-  branches: readonly string[],
-  currentBranch: string | undefined,
-): string | undefined {
-  return ['develop', 'main', 'master'].find((branch) => branches.includes(branch))
-    ?? branches.find((branch) => branch !== currentBranch);
 }
 
 function getComparisonTitle(comparison: GitComparison): string {

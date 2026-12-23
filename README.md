@@ -8,7 +8,7 @@ Your reviews are stored on your computer: no account or pull request is needed.
 
 ## Features
 
-- **Review what you want:** your local changes, one branch against another, or a
+- **Review what you want:** your local changes, what happened in a branch, or a
   single commit.
 - **See the whole change at a glance:** a file tree shows the status, added and
   removed lines, and number of comments for each file.
@@ -22,7 +22,7 @@ Your reviews are stored on your computer: no account or pull request is needed.
 
 1. Open a folder that contains a Git repository.
 2. Open the **Source Control** view and expand **Review Git Changes**.
-3. Choose **Local changes**, **Branch changes**, or **Commit changes**.
+3. Choose **Local changes**, **Branch**, or **Commit**.
 4. Click a file to open its diff.
 5. To comment, click the **+** beside a line number. Press Enter to submit, or
    Shift+Enter for a new line.

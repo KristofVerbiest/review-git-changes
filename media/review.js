@@ -1,17 +1,18 @@
 const vscode = acquireVsCodeApi();
 const mode = document.getElementById('mode');
-const branchControls = document.getElementById('branch-controls');
-const commitControls = document.getElementById('commit-controls');
 const targetBranch = document.getElementById('target-branch');
-const baseBranch = document.getElementById('base-branch');
+const branchBase = document.getElementById('branch-base');
+const baseName = document.getElementById('base-name');
+const changeBase = document.getElementById('change-base');
 const commit = document.getElementById('commit');
 const status = document.getElementById('status');
 const tree = document.getElementById('tree');
 let selectedKey = vscode.getState()?.selectedKey;
 
 function updateVisibility() {
-  branchControls.hidden = mode.value !== 'branch';
-  commitControls.hidden = mode.value !== 'commit';
+  targetBranch.hidden = mode.value !== 'branch';
+  branchBase.hidden = mode.value !== 'branch';
+  commit.hidden = mode.value !== 'commit';
 }
 
 function setOptions(select, items, selected, getValue, getLabel) {
@@ -196,7 +197,7 @@ mode.addEventListener('change', () => {
   vscode.postMessage({ type: 'mode', mode: mode.value });
 });
 targetBranch.addEventListener('change', sendSelection);
-baseBranch.addEventListener('change', sendSelection);
+changeBase.addEventListener('click', () => vscode.postMessage({ type: 'changeBase' }));
 commit.addEventListener('change', sendSelection);
 tree.addEventListener('click', (event) => {
   const checkbox = event.target.closest('.review-checkbox input[data-check-id]');
@@ -233,7 +234,6 @@ function sendSelection() {
   vscode.postMessage({
     type: 'selection',
     targetBranch: targetBranch.value,
-    baseBranch: baseBranch.value,
     commit: commit.value
   });
 }
@@ -244,7 +244,9 @@ window.addEventListener('message', (event) => {
     mode.value = message.mode;
     updateVisibility();
     setOptions(targetBranch, message.branches, message.targetBranch, (value) => value, (value) => value);
-    setOptions(baseBranch, message.branches, message.baseBranch, (value) => value, (value) => value);
+    targetBranch.title = targetBranch.value;
+    baseName.textContent = message.base ? 'Compared with ' + message.base.name : '';
+    baseName.title = baseName.textContent;
     setOptions(commit, message.commits, message.selectedCommit, (value) => value.revision, (value) => value.subject + ' — ' + value.revision.slice(0, 8));
     commit.setAttribute('aria-label', message.currentBranch ? 'Commit on ' + message.currentBranch : 'Commit');
   } else if (message.type === 'nodes') {

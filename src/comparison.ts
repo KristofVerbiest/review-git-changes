@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { lstat, readFile, readlink } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { findBranchBase, type BranchBase } from './branchBase';
+import { findBranchBase, listBranches, type BranchBase } from './branchBase';
 
 const executeFile = promisify(execFile);
 
@@ -120,28 +120,39 @@ export class GitComparisonEngine {
     return findBranchBase((args) => this.gitText(repositoryRoot, args), branch, chosenRef);
   }
 
-  async compareBranches(targetBranch: string, baseBranch: string): Promise<GitComparison> {
+  /** Lists the local and remote branches that a branch can be compared with. */
+  async listBranchBases(): Promise<BranchBase[]> {
+    const repositoryRoot = await this.getRepositoryRoot();
+    return listBranches((args) => this.gitText(repositoryRoot, args));
+  }
+
+  /** Lists the commits where a local branch split off from any of the other local branches. */
+  async listMergeBases(branch: string, otherBranches: readonly string[]): Promise<string[]> {
+    const repositoryRoot = await this.getRepositoryRoot();
+    const mergeBases = new Set<string>();
+    for (const other of otherBranches) {
+      const mergeBase = await this.findMergeBase(
+        repositoryRoot,
+        `refs/heads/${other}`,
+        `refs/heads/${branch}`,
+      );
+      if (mergeBase) {
+        mergeBases.add(mergeBase);
+      }
+    }
+    return [...mergeBases];
+  }
+
+  async compareBranches(targetBranch: string, base: BranchBase): Promise<GitComparison> {
     const repositoryRoot = await this.getRepositoryRoot();
     const targetRevision = await this.resolveBranch(repositoryRoot, targetBranch);
-    const baseRevision = await this.resolveBranch(repositoryRoot, baseBranch);
-
-    let mergeBase: string;
-    try {
-      mergeBase = await this.gitText(repositoryRoot, [
-        'merge-base',
-        baseRevision,
-        targetRevision,
-      ]);
-    } catch (error) {
-      if (error instanceof ComparisonError && error.exitCode === 1) {
-        throw new ComparisonError(
-          'no-merge-base',
-          `Branches "${targetBranch}" and "${baseBranch}" have no merge base.`,
-          1,
-          { cause: error },
-        );
-      }
-      throw error;
+    const baseRevision = await this.resolveRef(repositoryRoot, base.ref, base.name);
+    const mergeBase = await this.findMergeBase(repositoryRoot, baseRevision, targetRevision);
+    if (!mergeBase) {
+      throw new ComparisonError(
+        'no-merge-base',
+        `Branches "${targetBranch}" and "${base.name}" have no merge base.`,
+      );
     }
 
     const changes = await this.readRevisionChanges(
@@ -154,7 +165,7 @@ export class GitComparisonEngine {
       mode: 'branch',
       baseRevision: mergeBase,
       targetRevision,
-      baseBranch,
+      baseBranch: base.name,
       targetBranch,
       files: changes,
     };
@@ -330,8 +341,27 @@ export class GitComparisonEngine {
     return path.resolve(output);
   }
 
+  /** Returns undefined when the revisions have no history in common. */
+  private async findMergeBase(
+    repositoryRoot: string,
+    first: string,
+    second: string,
+  ): Promise<string | undefined> {
+    try {
+      return await this.gitText(repositoryRoot, ['merge-base', first, second]);
+    } catch (error) {
+      if (error instanceof ComparisonError && error.exitCode === 1) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
   private async resolveBranch(repositoryRoot: string, branch: string): Promise<string> {
-    const ref = `refs/heads/${branch}`;
+    return this.resolveRef(repositoryRoot, `refs/heads/${branch}`, branch);
+  }
+
+  private async resolveRef(repositoryRoot: string, ref: string, name: string): Promise<string> {
     try {
       await this.git(repositoryRoot, ['check-ref-format', ref]);
       return await this.gitText(repositoryRoot, [
@@ -343,7 +373,7 @@ export class GitComparisonEngine {
     } catch (error) {
       throw new ComparisonError(
         'invalid-branch',
-        `Cannot resolve local branch "${branch}".`,
+        `Cannot resolve branch "${name}".`,
         error instanceof ComparisonError ? error.exitCode : undefined,
         { cause: error },
       );

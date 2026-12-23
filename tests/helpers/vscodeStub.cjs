@@ -22,7 +22,7 @@ class Range {
 }
 
 // Shared by the compiled extension modules, so each test resets it with openView().
-const host = { root: '', repository: undefined, commands: [], errors: [] };
+const host = { root: '', repository: undefined, commands: [], errors: [], pick: undefined };
 const vscode = {
   Uri,
   Range,
@@ -46,6 +46,7 @@ const vscode = {
     activeTextEditor: undefined,
     showErrorMessage: async (message) => { host.errors.push(message); },
     showWarningMessage: async () => undefined,
+    showQuickPick: async (items) => items.find(({ label }) => label === host.pick),
   },
   workspace: {
     get workspaceFolders() { return [{ name: 'test', uri: Uri.file(host.root) }]; },
@@ -149,6 +150,8 @@ async function openView(t, root, context = createContext()) {
     /** The comment threads that are shown in open documents. */
     threads,
     send: (message) => receive(message),
+    /** Changes the base of the selected branch by picking the item with this label. */
+    pickBase: (label) => { host.pick = label; receive({ type: 'changeBase' }); },
     repositoryChanged: () => notifyRepositoryChanged(),
     files: () => flatten(shown.nodes),
     paths: () => flatten(shown.nodes).map((file) => file.path),

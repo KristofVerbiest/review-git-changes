@@ -25,18 +25,19 @@ export function getWebviewHtml(
   <link rel="stylesheet" href="${styleUri}">
 </head>
 <body>
-  <select id="mode" aria-label="Review mode">
-    <option value="local">Local changes</option>
-    <option value="branch">Branch changes</option>
-    <option value="commit">Commit changes</option>
-  </select>
-  <section id="branch-controls" hidden>
-    <select id="target-branch" aria-label="Branch to review"></select>
-    <select id="base-branch" aria-label="Compare with branch"></select>
-  </section>
-  <section id="commit-controls" hidden>
-    <select id="commit" aria-label="Commit"></select>
-  </section>
+  <div id="controls">
+    <select id="mode" aria-label="Review mode">
+      <option value="local">Local changes</option>
+      <option value="branch">Branch</option>
+      <option value="commit">Commit</option>
+    </select>
+    <select id="target-branch" aria-label="Branch to review" hidden></select>
+    <select id="commit" aria-label="Commit" hidden></select>
+  </div>
+  <div id="branch-base" hidden>
+    <span id="base-name"></span>
+    <button id="change-base" type="button" aria-label="Change the branch to compare with">Change</button>
+  </div>
   <div id="status" role="status" aria-live="polite"></div>
   <div id="tree"></div>
   <script nonce="${nonce}" src="${scriptUri}"></script>

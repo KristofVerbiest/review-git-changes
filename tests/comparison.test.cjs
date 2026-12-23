@@ -7,6 +7,8 @@ const path = require('node:path');
 const test = require('node:test');
 const { ComparisonError, GitComparisonEngine } = require('../out/comparison.js');
 
+const main = { ref: 'refs/heads/main', name: 'main' };
+
 async function createRepository(t) {
   const repositoryPath = await mkdtemp(path.join(os.tmpdir(), 'review-git-changes-'));
   t.after(() => rm(repositoryPath, { recursive: true, force: true }));
@@ -67,7 +69,7 @@ test('compares a branch from its merge base and reads both revisions', async (t)
   await commitFiles(repositoryPath, 'base branch changes');
 
   const comparison = await new GitComparisonEngine(repositoryPath)
-    .compareBranches('feature', 'main');
+    .compareBranches('feature', main);
 
   assert.equal(comparison.mode, 'branch');
   assert.equal(comparison.baseRevision, mergeBase);
@@ -92,7 +94,7 @@ test('reports branches with no merge base', async (t) => {
   await commitFiles(repositoryPath, 'unrelated root');
 
   await assert.rejects(
-    () => new GitComparisonEngine(repositoryPath).compareBranches('unrelated', 'main'),
+    () => new GitComparisonEngine(repositoryPath).compareBranches('unrelated', main),
     (error) => error instanceof ComparisonError && error.code === 'no-merge-base',
   );
 });
@@ -193,7 +195,7 @@ test('reports invalid branch, commit, and repository inputs', async (t) => {
   const engine = new GitComparisonEngine(repositoryPath);
 
   await assert.rejects(
-    () => engine.compareBranches('missing', 'main'),
+    () => engine.compareBranches('missing', main),
     (error) => error instanceof ComparisonError && error.code === 'invalid-branch',
   );
   await assert.rejects(

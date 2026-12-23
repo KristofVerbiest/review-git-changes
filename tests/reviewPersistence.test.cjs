@@ -122,7 +122,7 @@ test('comments in a branch review survive a new commit on the branch', async (t)
   const context = createContext();
   const openBranchReview = async () => {
     const view = await openView(t, root, context);
-    view.send({ type: 'selection', targetBranch: 'feature', baseBranch: 'main' });
+    view.send({ type: 'selection', targetBranch: 'feature' });
     view.send({ type: 'mode', mode: 'branch' });
     await view.waitFor(() => view.files().length === 1, 'the branch review is loaded');
     return view;
@@ -136,6 +136,30 @@ test('comments in a branch review survive a new commit on the branch', async (t)
   assert.equal(second.files()[0].unresolvedComments, 1);
   await second.open(second.files()[0]);
   assert.equal(second.threads[0].range.start.line, 3);
+});
+
+test('a branch review keeps its comments when the base changes', async (t) => {
+  const { root, git, commitAll } = createChangedRepository(t);
+  git('checkout', '-q', '-b', 'feature');
+  commitAll('First');
+  const view = await openView(t, root);
+  view.send({ type: 'mode', mode: 'branch' });
+  await view.waitFor(() => view.files().length === 1, 'the branch review is loaded');
+  assert.equal(view.shown.controls.base.name, 'main');
+  await view.addComment(view.files()[0], 2);
+
+  git('remote', 'add', 'origin', 'https://example.invalid/x.git');
+  git('update-ref', 'refs/remotes/origin/main', 'main');
+  await refresh(view, () => view.shown.controls.base?.name === 'origin/main', 'the remote is used');
+  await view.waitFor(() => view.files()[0]?.unresolvedComments === 1, 'the comment is shown');
+
+  view.pickBase('main');
+  await view.waitFor(() => view.shown.controls.base?.name === 'main', 'the chosen base is used');
+  await view.waitFor(() => view.files()[0]?.unresolvedComments === 1, 'the comment is shown');
+
+  view.pickBase('Determine automatically');
+  await view.waitFor(() => view.shown.controls.base?.name === 'origin/main', 'the choice is undone');
+  assert.deepEqual(view.errors, []);
 });
 
 test('a reply is shown in every open document with the thread', async (t) => {

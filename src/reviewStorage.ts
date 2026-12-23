@@ -2,7 +2,7 @@ import { createAnchor, splitLines } from './commentAnchor';
 import type { FileChange, GitComparison } from './comparison';
 import { decodeText } from './diffContent';
 import type { StoredReviewCommentThread } from './reviewCommentState';
-import { getLegacyStorageKey } from './reviewState';
+import { getBranchPairKey, getLegacyStorageKey } from './reviewState';
 import { getReviewedFileKey } from './reviewTree';
 
 /** The part of VS Code's Memento that is needed to store reviews. */
@@ -20,6 +20,21 @@ interface StoredComments {
 interface StoredReviewedFiles {
   readonly version: number;
   readonly files: readonly string[];
+}
+
+interface StoredBase {
+  readonly version: number;
+  readonly ref: string;
+}
+
+/** What is needed to find the older entries of a review. */
+export interface ReviewHistory {
+  /** The local branches of the repository. */
+  readonly branches: readonly string[];
+  /** Lists the commits that may have been reviewed, or compared with for local changes. */
+  listRevisions(): Promise<readonly string[]>;
+  /** Lists the commits that a branch may have been compared with. */
+  listBaseRevisions(): Promise<readonly string[]>;
 }
 
 const formatVersion = 2;
@@ -54,34 +69,65 @@ export class ReviewStorage {
     await this.reviewedFiles.update(getReviewedKey(reviewKey), stored);
   }
 
+  /** Returns the full name of the branch that the user chose to compare with. */
+  getChosenBase(reviewKey: string): string | undefined {
+    return this.read<StoredBase>(this.comments, getBaseKey(reviewKey))?.ref;
+  }
+
+  async saveChosenBase(reviewKey: string, ref: string | undefined): Promise<void> {
+    const stored: StoredBase | undefined = ref ? { version: formatVersion, ref } : undefined;
+    await this.comments.update(getBaseKey(reviewKey), stored);
+  }
+
   /**
-   * Carries over what version 0.2.0 and older stored for this review. That format had
-   * one entry per compared commit, so all known commits are tried. The old entries are
-   * kept, so going back to an older version does not lose anything.
+   * Carries over what was stored for this review in older formats:
+   * - One entry per pair of branches. The entries of all pairs are merged.
+   * - One entry per compared commit (version 0.2.0 and older). All known commits are tried.
+   *
+   * The old entries are kept, so going back to an older version does not lose anything.
    */
   async migrate(
     repositoryPath: string,
     reviewKey: string,
     comparison: GitComparison,
-    listRevisions: () => Promise<readonly string[]>,
+    history: ReviewHistory,
   ): Promise<void> {
-    await this.migrateReviewedFiles(repositoryPath, reviewKey, comparison);
+    const { mode, targetBranch } = comparison;
+    const pairKeys = mode === 'branch' && targetBranch
+      ? history.branches.map((branch) => getBranchPairKey(repositoryPath, targetBranch, branch))
+      : [];
+    await this.migrateReviewedFiles(repositoryPath, reviewKey, comparison, pairKeys);
+    await this.migrateComments(repositoryPath, reviewKey, comparison, pairKeys, history);
+  }
+
+  private async migrateComments(
+    repositoryPath: string,
+    reviewKey: string,
+    comparison: GitComparison,
+    pairKeys: readonly string[],
+    history: ReviewHistory,
+  ): Promise<void> {
+    if (this.comments.get(getCommentsKey(reviewKey)) !== undefined) {
+      return;
+    }
+    const threads = new Map<string, StoredReviewCommentThread>();
+    const storedPairKeys = pairKeys.filter((key) =>
+      this.comments.get(getCommentsKey(key)) !== undefined);
+    if (storedPairKeys.length > 0) {
+      // These already include the comments of version 0.2.0, except the deleted ones.
+      storedPairKeys.flatMap((key) => this.getThreads(key))
+        .forEach((thread) => threads.set(thread.id, thread));
+      await this.saveThreads(reviewKey, [...threads.values()]);
+      return;
+    }
 
     const oldKeys = new Set(
       this.comments.keys().filter((key) => key.startsWith(legacyCommentsPrefix)),
     );
-    if (oldKeys.size === 0 || this.comments.get(getCommentsKey(reviewKey)) !== undefined) {
+    if (oldKeys.size === 0) {
       return;
     }
-    const revisions = comparison.mode === 'commit' ? [] : await listRevisions();
-    const comparisons = [comparison, ...revisions.map((revision) => ({
-      ...comparison,
-      ...(comparison.mode === 'uncommitted'
-        ? { baseRevision: revision }
-        : { targetRevision: revision }),
-    }))];
-    const threads = new Map<string, StoredReviewCommentThread>();
-    for (const candidate of comparisons) {
+    for (const candidate of await listOldComparisons(comparison, history)) {
       const oldKey = `review-comments:${getLegacyStorageKey(repositoryPath, candidate)}`;
       if (oldKeys.has(oldKey)) {
         for (const thread of this.comments.get<StoredReviewCommentThread[]>(oldKey) ?? []) {
@@ -89,7 +135,8 @@ export class ReviewStorage {
         }
       }
     }
-    if (threads.size > 0) {
+    // Listing old comparisons of a branch is slow, so do that only once.
+    if (threads.size > 0 || comparison.mode === 'branch') {
       await this.saveThreads(reviewKey, [...threads.values()]);
     }
   }
@@ -98,10 +145,16 @@ export class ReviewStorage {
     repositoryPath: string,
     reviewKey: string,
     comparison: GitComparison,
+    pairKeys: readonly string[],
   ): Promise<void> {
     // Local files may have changed since they were ticked, so those ticks are not kept.
     if (comparison.mode === 'uncommitted'
       || this.reviewedFiles.get(getReviewedKey(reviewKey)) !== undefined) {
+      return;
+    }
+    const pairFiles = new Set(pairKeys.flatMap((key) => this.getReviewedFiles(key)));
+    if (pairFiles.size > 0) {
+      await this.saveReviewedFiles(reviewKey, [...pairFiles]);
       return;
     }
     const old = this.reviewedFiles.get<string[]>(getLegacyStorageKey(repositoryPath, comparison));
@@ -127,6 +180,31 @@ export class ReviewStorage {
     }
     return stored;
   }
+}
+
+/** Lists the comparisons that version 0.2.0 may have stored comments for. */
+async function listOldComparisons(
+  comparison: GitComparison,
+  history: ReviewHistory,
+): Promise<GitComparison[]> {
+  switch (comparison.mode) {
+    case 'commit':
+      return [comparison];
+    case 'uncommitted':
+      return [comparison, ...(await history.listRevisions())
+        .map((baseRevision) => ({ ...comparison, baseRevision }))];
+    case 'branch': {
+      const targetRevisions = await history.listRevisions();
+      const baseRevisions = await history.listBaseRevisions();
+      return [comparison.baseRevision, ...baseRevisions].flatMap((baseRevision) =>
+        [comparison.targetRevision, ...targetRevisions]
+          .map((targetRevision) => ({ ...comparison, baseRevision, targetRevision })));
+    }
+  }
+}
+
+function getBaseKey(reviewKey: string): string {
+  return `base:${reviewKey}`;
 }
 
 function getCommentsKey(reviewKey: string): string {

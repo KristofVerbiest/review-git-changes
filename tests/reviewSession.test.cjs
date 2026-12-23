@@ -12,6 +12,8 @@ function comparison(mode, ...paths) {
   return { mode, baseRevision: 'base', targetRevision: 'target', commit: 'c2', files: paths.map(change) };
 }
 
+const bases = ['feature', 'main', 'release/1'].map((name) => ({ ref: `refs/heads/${name}`, name }));
+
 /** Holds back a call until the test releases it. */
 function createGate() {
   let release;
@@ -28,7 +30,10 @@ function createSession(overrides = {}) {
     getCurrentBranch: async () => 'feature',
     listCommitsOnBranch: async () => [{ revision: 'c2', subject: 'Two' }, { revision: 'c1', subject: 'One' }],
     getUncommittedChanges: async () => { calls.local++; return comparison('uncommitted', 'local.txt'); },
-    compareBranches: async (targetBranch, baseBranch) => ({ ...comparison('branch', 'branch.txt'), targetBranch, baseBranch }),
+    findBranchBase: async (branch, chosenRef) => bases.find(({ ref }) => ref === (chosenRef ?? 'refs/heads/main')),
+    listBranchBases: async () => bases,
+    listMergeBases: async () => [],
+    compareBranches: async (targetBranch, base) => ({ ...comparison('branch', 'branch.txt'), targetBranch, baseBranch: base.name }),
     listKnownRevisions: async () => [],
     readUnchangedFiles: async (filePaths) => filePaths.map((path) => ({ ...change(path), status: 'unchanged' })),
     compareCommit: async (commit) => ({ ...comparison('commit', 'commit.txt'), commit }),
@@ -51,10 +56,10 @@ test('selects sensible defaults on the first load', async () => {
   const { session } = createSession();
   await session.select({});
 
-  const { mode, currentBranch, targetBranch, baseBranch, selectedCommit } = session.state.selection;
+  const { mode, currentBranch, targetBranch, selectedCommit } = session.state.selection;
   assert.deepEqual(
-    { mode, currentBranch, targetBranch, baseBranch, selectedCommit },
-    { mode: 'local', currentBranch: 'feature', targetBranch: 'feature', baseBranch: 'main', selectedCommit: 'c2' },
+    { mode, currentBranch, targetBranch, selectedCommit },
+    { mode: 'local', currentBranch: 'feature', targetBranch: 'feature', selectedCommit: 'c2' },
   );
   assert.deepEqual(paths(session), ['local.txt']);
 });
@@ -150,6 +155,51 @@ test('a failed refresh does not keep the review of a deleted branch', async () =
   await session.refresh();
   assert.equal(session.state.review, undefined);
   assert.equal(session.state.message, 'Cannot compare.');
+});
+
+test('remembers a chosen base per branch, and keeps the ticks', async () => {
+  const { session } = createSession();
+  await session.select({ mode: 'branch' });
+  assert.equal(session.state.selection.base.name, 'main');
+  await session.setReviewed(session.getFiles()[0].id, true);
+  assert.deepEqual(
+    (await session.listBases('feature')).map(({ name }) => name),
+    ['main', 'release/1'],
+  );
+
+  await session.chooseBase('feature', bases[2]);
+  assert.equal(session.state.review.title, 'feature vs release/1');
+  assert.equal(session.state.review.reviewedFileKeys.size, 1);
+
+  await session.select({ targetBranch: 'main' });
+  assert.notEqual(session.state.selection.base?.name, 'release/1');
+  await session.select({ targetBranch: 'feature' });
+  assert.equal(session.state.selection.base.name, 'release/1');
+
+  await session.chooseBase('feature', undefined);
+  assert.equal(session.state.selection.base.name, 'main');
+});
+
+test('never shows the base of another branch', async () => {
+  const { session, states } = createSession();
+  await session.select({ mode: 'branch' });
+  states.length = 0;
+  await session.select({ targetBranch: 'main' });
+  assert.equal(states[0].selection.base, undefined);
+});
+
+test('explains why a branch review is empty', async () => {
+  const { session, engine } = createSession();
+  engine.compareBranches = async (targetBranch, base) => ({
+    ...comparison('branch'), baseRevision: 'target', targetBranch, baseBranch: base.name,
+  });
+  await session.select({ mode: 'branch' });
+  assert.equal(session.state.message, 'All commits of feature are already in main.');
+
+  engine.findBranchBase = async () => undefined;
+  await session.refresh();
+  assert.equal(session.state.review, undefined);
+  assert.match(session.state.message, /Could not find a branch to compare "feature" with/);
 });
 
 test('ticks are saved and survive a refresh', async () => {

@@ -9,6 +9,11 @@ export interface BranchBase {
 /** Runs Git in the repository and returns its trimmed output. */
 export type GitRunner = (args: readonly string[]) => Promise<string>;
 
+/** Lists all local and remote branches. */
+export async function listBranches(git: GitRunner): Promise<BranchBase[]> {
+  return [...(await readRefs(git)).refs].map(toBase);
+}
+
 const localPrefix = 'refs/heads/';
 const remotePrefix = 'refs/remotes/';
 const mainBranches = ['develop', 'main', 'master'];

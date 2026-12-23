@@ -1,9 +1,15 @@
 body { color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 0 8px; }
-select { box-sizing: border-box; width: 100%; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border); padding: 4px; }
-#mode, #commit { margin-top: 6px; }
-#branch-controls { display: flex; gap: 6px; margin-top: 6px; }
-#branch-controls[hidden], #commit-controls[hidden] { display: none; }
-#branch-controls select { flex: 1; min-width: 0; }
+select { box-sizing: border-box; min-width: 0; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border); padding: 4px; }
+#controls { display: flex; gap: 4px; margin-top: 6px; }
+#mode { flex: 2 1 0; }
+#target-branch, #commit { flex: 3 1 0; }
+#branch-base { display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; font-size: 0.9em; color: var(--vscode-descriptionForeground); }
+#branch-base[hidden] { display: none; }
+#base-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#base-name:empty { display: none; }
+#change-base { flex: 0 0 auto; padding: 0; color: var(--vscode-textLink-foreground); background: transparent; border: 0; cursor: pointer; font: inherit; }
+#change-base:hover { text-decoration: underline; }
+#change-base:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 #status { margin: 6px 0; color: var(--vscode-descriptionForeground); white-space: pre-wrap; }
 ul { box-sizing: border-box; width: 100%; list-style: none; margin: 0; padding-left: 16px; }
 #tree { margin: 8px -8px 0; }
