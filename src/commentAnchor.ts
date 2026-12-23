@@ -15,7 +15,7 @@ export interface AnchorLocation {
 const contextLineCount = 3;
 
 export function splitLines(text: string): string[] {
-  return text.split(/\r\n|\n|\r/);
+  return text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
 }
 
 export function createAnchor(
@@ -28,6 +28,40 @@ export function createAnchor(
     before: content.slice(Math.max(0, startLine - contextLineCount), startLine),
     after: content.slice(endLine + 1, endLine + 1 + contextLineCount),
   };
+}
+
+/** Returns whether the commented lines are at the given line. */
+export function isAnchorAt(
+  anchor: CommentAnchor,
+  content: readonly string[],
+  startLine: number,
+): boolean {
+  return startLine + anchor.lines.length <= content.length
+    && anchor.lines.every((line, index) => content[startLine + index] === line);
+}
+
+/** A replaced piece of text, with its place in the text before the edit. */
+export interface TextEdit {
+  readonly range: {
+    readonly start: { readonly line: number; readonly character: number };
+    readonly end: { readonly line: number; readonly character: number };
+  };
+  readonly text: string;
+}
+
+/** Returns where a line is after edits that were made at the same time. */
+export function moveLine(line: number, edits: readonly TextEdit[]): number {
+  let moved = line;
+  for (const { range: { start, end }, text } of edits) {
+    const addedLines = splitLines(text).length - 1;
+    if (end.line < line || (end.line === line && (end.character === 0 || start.line < line))) {
+      moved += addedLines - (end.line - start.line);
+    } else if (start.line < line) {
+      // The line itself was replaced.
+      moved += Math.min(0, start.line + addedLines - line);
+    }
+  }
+  return Math.max(0, moved);
 }
 
 /**
@@ -48,7 +82,7 @@ export function locateAnchor(
 
   const candidates: { startLine: number; score: number }[] = [];
   for (let startLine = 0; startLine + length <= content.length; startLine++) {
-    if (anchor.lines.every((line, index) => content[startLine + index] === line)) {
+    if (isAnchorAt(anchor, content, startLine)) {
       candidates.push({ startLine, score: getContextScore(anchor, content, startLine) });
     }
   }

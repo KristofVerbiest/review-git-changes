@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
-import { createAnchor, splitLines } from './commentAnchor';
+import { createAnchor, isAnchorAt, moveLine, splitLines, type TextEdit } from './commentAnchor';
 import type { PlacedThread } from './commentPlacement';
 import {
   appendReviewComment,
@@ -23,7 +23,8 @@ export interface ReviewCommentLocation {
   readonly path: string;
   readonly layer?: string;
   readonly side: 'before' | 'after';
-  readonly text: string;
+  /** Returns the current text, including edits that are not saved yet. */
+  getText(): string;
 }
 
 export class ReviewCommentController implements vscode.Disposable {
@@ -49,25 +50,62 @@ export class ReviewCommentController implements vscode.Disposable {
   private readonly referencesByComment = new WeakMap<vscode.Comment, ReviewCommentReference>();
   private readonly savedBodiesByReference = new Map<string, string>();
 
-  /** Shows threads in a document and allows adding new ones. */
-  attach(
-    uri: vscode.Uri,
-    location: ReviewCommentLocation,
-    placedThreads: readonly PlacedThread[],
-  ): void {
+  /** Allows adding comments to a document. */
+  attach(uri: vscode.Uri, location: ReviewCommentLocation): void {
     this.locations.set(uri.toString(), location);
+  }
+
+  /** Shows exactly these threads in a document. Threads that are already shown are moved. */
+  showThreads(
+    uri: vscode.Uri,
+    placedThreads: readonly PlacedThread[],
+    lines: readonly string[],
+  ): void {
+    const location = this.locations.get(uri.toString());
+    if (!location) {
+      return;
+    }
+    const shown = new Map([...this.threadsByUri.get(uri.toString()) ?? []]
+      .map((thread) => [this.idsByThread.get(thread), thread]));
     for (const { thread: stored, startLine, endLine, outdated } of placedThreads) {
+      const existing = shown.get(stored.id);
+      shown.delete(stored.id);
+      const label = outdated ? getOutdatedLabel(stored) : undefined;
+      if (existing) {
+        // Its line was tracked while editing, which is more exact than searching the code.
+        if (stored.anchor && existing.range
+          && isAnchorAt(stored.anchor, lines, existing.range.start.line)) {
+          existing.label = undefined;
+        } else {
+          setLines(existing, startLine, endLine);
+          existing.label = label;
+        }
+        continue;
+      }
       const thread = this.controller.createCommentThread(
         uri,
         new vscode.Range(startLine, 0, endLine, 0),
         [],
       );
-      if (outdated) {
-        thread.label = getOutdatedLabel(stored);
-      }
+      thread.label = label;
       thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
       this.registerThread(stored.id, thread);
       this.showStoredThread(location.reviewKey, stored, thread);
+    }
+    shown.forEach((thread) => this.disposeThread(thread));
+  }
+
+  /** Moves the threads in a document along with edits. */
+  moveThreads(uri: vscode.Uri, edits: readonly TextEdit[]): void {
+    for (const thread of this.threadsByUri.get(uri.toString()) ?? []) {
+      if (thread.range) {
+        const startLine = moveLine(thread.range.start.line, edits);
+        setLines(
+          thread,
+          startLine,
+          Math.max(startLine, moveLine(thread.range.end.line, edits)),
+        );
+      }
     }
   }
 
@@ -108,7 +146,7 @@ export class ReviewCommentController implements vscode.Disposable {
         side: location.side,
         startLine: range.start.line,
         endLine: range.end.line,
-        anchor: createAnchor(splitLines(location.text), range.start.line, range.end.line),
+        anchor: createAnchor(splitLines(location.getText()), range.start.line, range.end.line),
         resolved: false,
         comments: [comment],
       };
@@ -394,6 +432,12 @@ export class ReviewCommentController implements vscode.Disposable {
     }
     removeFromSet(this.threadsByUri, thread.uri.toString(), thread);
     thread.dispose();
+  }
+}
+
+function setLines(thread: vscode.CommentThread, startLine: number, endLine: number): void {
+  if (thread.range?.start.line !== startLine || thread.range.end.line !== endLine) {
+    thread.range = new vscode.Range(startLine, 0, endLine, 0);
   }
 }
 

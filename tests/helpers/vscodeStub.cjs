@@ -4,16 +4,17 @@ const { promisify } = require('node:util');
 const { createMemento } = require('./memento.cjs');
 
 class Uri {
-  constructor(scheme, uriPath) {
+  constructor(scheme, uriPath, query = '') {
     this.scheme = scheme;
-    this.path = uriPath;
+    this.path = uriPath.replaceAll('\\', '/');
     this.fsPath = uriPath;
+    this.query = query;
   }
 
-  static from({ scheme, path }) { return new Uri(scheme, path); }
+  static from({ scheme, path, query }) { return new Uri(scheme, path, query); }
   static file(filePath) { return new Uri('file', filePath); }
   static joinPath(base, ...parts) { return new Uri(base.scheme, [base.path, ...parts].join('/')); }
-  toString() { return `${this.scheme}:${this.path}`; }
+  toString() { return `${this.scheme}:${this.path}?${this.query}`; }
 }
 
 class Range {
@@ -23,9 +24,20 @@ class Range {
   }
 }
 
+class EventEmitter {
+  constructor() {
+    this.listeners = [];
+    this.event = (listener) => { this.listeners.push(listener); return { dispose() {} }; };
+  }
+
+  fire(value) { this.listeners.forEach((listener) => listener(value)); }
+  dispose() { this.listeners = []; }
+}
+
 // Shared by the compiled extension modules, so each test resets it with openView().
-const host = { root: '', repository: undefined, commands: [], errors: [], pick: undefined };
+const host = { root: '', repository: undefined, commands: [], errors: [], pick: undefined, textDocuments: [] };
 const vscode = {
+  EventEmitter,
   Uri,
   Range,
   CommentMode: { Editing: 0, Preview: 1 },
@@ -54,6 +66,7 @@ const vscode = {
   workspace: {
     get workspaceFolders() { return [{ name: 'test', uri: Uri.file(host.root) }]; },
     getWorkspaceFolder: () => undefined,
+    get textDocuments() { return host.textDocuments; },
   },
 };
 
@@ -64,6 +77,7 @@ Module._load = function loadWithStub(request, ...args) {
 
 const { ReviewCommentController } = require('../../out/reviewComments.js');
 const { ChangeReviewViewProvider } = require('../../out/reviewProvider.js');
+const { ReviewDocuments } = require('../../out/reviewDocuments.js');
 const { ReviewStorage } = require('../../out/reviewStorage.js');
 
 function createContext() {
@@ -91,6 +105,7 @@ async function openView(t, root, context = createContext()) {
   host.root = root;
   host.commands = [];
   host.errors = [];
+  host.textDocuments = [];
   host.repository = {
     rootUri: Uri.file(root),
     state: {
@@ -108,21 +123,25 @@ async function openView(t, root, context = createContext()) {
   };
 
   const threads = [];
+  const createThread = (uri, range, entries) => {
+    const thread = { uri, range, comments: entries, dispose() { threads.splice(threads.indexOf(thread), 1); } };
+    threads.push(thread);
+    return thread;
+  };
   let provider;
   const storage = new ReviewStorage(context.workspaceState, context.globalState);
   const comments = new ReviewCommentController(
     storage,
     {
       createCommentThread: (uri, range, entries) => {
-        const thread = { uri, range, comments: entries, dispose() { threads.splice(threads.indexOf(thread), 1); } };
-        threads.push(thread);
-        return thread;
+        return createThread(uri, range, entries);
       },
       dispose() {},
     },
     () => provider.refreshComments(),
   );
-  provider = new ChangeReviewViewProvider(context, comments, storage);
+  const documents = new ReviewDocuments(comments, storage);
+  provider = new ChangeReviewViewProvider(context, comments, storage, documents);
   t.after(() => provider.dispose());
 
   const shown = { controls: undefined, nodes: [], status: '', warning: undefined };
@@ -153,6 +172,7 @@ async function openView(t, root, context = createContext()) {
   const view = {
     comments,
     commands: host.commands,
+    documents,
     errors: host.errors,
     posted,
     provider,
@@ -169,17 +189,38 @@ async function openView(t, root, context = createContext()) {
     waitFor,
   };
   /** Opens a file from the tree and returns the documents that it shows. */
-  view.open = async (file) => {
+  view.open = async (file, pinned = false) => {
     host.commands.length = 0;
-    view.send({ type: 'open', id: file.id });
+    view.send({ type: 'open', id: file.id, pinned });
     const find = () => host.commands.find(([command]) => ['vscode.diff', 'vscode.open'].includes(command));
     await waitFor(find, `${file.path} is opened`);
     const [command, first, second] = find();
     return command === 'vscode.diff' ? { before: first, after: second } : { after: first };
   };
+  /** Opens a text document, as VS Code does when it shows a diff. */
+  view.openDocument = (uri, text) => {
+    const document = { uri, getText: () => document.text, text };
+    host.textDocuments.push(document);
+    documents.documentOpened(document);
+    return {
+      /** Replaces whole lines, without saving. */
+      edit: (startLine, endLine, newText) => {
+        const all = document.text.split('\n');
+        all.splice(startLine, endLine - startLine, ...newText.split('\n').slice(0, -1));
+        document.text = all.join('\n');
+        const range = { start: { line: startLine, character: 0 }, end: { line: endLine, character: 0 } };
+        documents.documentChanged({ document, contentChanges: [{ range, text: newText }] });
+      },
+      close: () => {
+        host.textDocuments.splice(host.textDocuments.indexOf(document), 1);
+        documents.documentClosed(document);
+      },
+    };
+  };
   view.addComment = async (file, line, text = 'Please fix') => {
     const { after } = await view.open(file);
-    const thread = { uri: after, range: new Range(line, 0, line), comments: [], dispose() {} };
+    // VS Code creates this thread itself, and keeps showing it.
+    const thread = createThread(after, new Range(line, 0, line), []);
     await comments.addComment({ text, thread });
     return thread;
   };

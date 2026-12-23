@@ -163,11 +163,13 @@ test('a branch review keeps its comments when the base changes', async (t) => {
 });
 
 test('a reply is shown in every open document with the thread', async (t) => {
-  const { root } = createChangedRepository(t);
+  const { root, git, write } = createChangedRepository(t);
+  git('add', '--all');
+  write('a.txt', lines(...original, 'one more'));
   const view = await openView(t, root);
-  await view.addComment(view.files()[0], 2);
-  await view.open(view.files()[0]);
-  await view.open(view.files()[0]);
+  const [staged, unstaged] = view.files();
+  await view.addComment(staged, 2);
+  await view.open(unstaged);
   assert.equal(view.threads.length, 2);
 
   const [{ id }] = (await view.provider.getReviewComments()).threads;

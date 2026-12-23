@@ -221,7 +221,7 @@ tree.addEventListener('click', (event) => {
     event.stopPropagation();
     vscode.postMessage({ type: 'openFile', id: fileRow.dataset.id });
   } else if (fileRow && event.target.closest('.file') && fileRow.dataset.unsupported !== 'true') {
-    vscode.postMessage({ type: 'open', id: fileRow.dataset.id });
+    vscode.postMessage({ type: 'open', id: fileRow.dataset.id, pinned: event.detail > 1 });
   }
   const label = event.target.closest('.directory-label');
   if (label) {

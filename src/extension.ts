@@ -1,12 +1,8 @@
 import * as vscode from 'vscode';
-import {
-  ChangeReviewViewProvider,
-  diffContentStore,
-  diffScheme,
-  viewId,
-} from './reviewProvider';
+import { ChangeReviewViewProvider, viewId } from './reviewProvider';
 import { ReviewCommentController } from './reviewComments';
 import { registerReviewCommentTools } from './reviewCommentTools';
+import { diffScheme, ReviewDocuments } from './reviewDocuments';
 import { ReviewStorage } from './reviewStorage';
 
 function registerCommentCommand<T>(
@@ -36,17 +32,16 @@ export function activate(context: vscode.ExtensionContext): void {
     nativeCommentController,
     () => provider.refreshComments(),
   );
-  provider = new ChangeReviewViewProvider(context, comments, storage);
+  const documents = new ReviewDocuments(comments, storage);
+  provider = new ChangeReviewViewProvider(context, comments, storage, documents);
   registerReviewCommentTools(context, provider);
-  const contentProvider: vscode.TextDocumentContentProvider = {
-    provideTextDocumentContent: (uri) => diffContentStore.get(uri.toString()),
-  };
 
   context.subscriptions.push(
     provider,
     comments,
+    documents,
     vscode.window.registerWebviewViewProvider(viewId, provider),
-    vscode.workspace.registerTextDocumentContentProvider(diffScheme, contentProvider),
+    vscode.workspace.registerTextDocumentContentProvider(diffScheme, documents),
     vscode.commands.registerCommand('reviewGitChanges.refresh', () => provider.refresh()),
     registerCommentCommand(
       'reviewGitChanges.createComment',
@@ -89,10 +84,9 @@ export function activate(context: vscode.ExtensionContext): void {
       'reviewGitChanges.cancelCommentEdit',
       async (comment: vscode.Comment) => comments.cancelEdit(comment),
     ),
-    vscode.workspace.onDidCloseTextDocument((document) => {
-      diffContentStore.release(document.uri.toString());
-      comments.disposeDocument(document.uri);
-    }),
+    vscode.workspace.onDidOpenTextDocument((document) => documents.documentOpened(document)),
+    vscode.workspace.onDidChangeTextDocument((event) => documents.documentChanged(event)),
+    vscode.workspace.onDidCloseTextDocument((document) => documents.documentClosed(document)),
   );
 }
 

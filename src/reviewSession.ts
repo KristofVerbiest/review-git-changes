@@ -1,6 +1,6 @@
 import type { BranchBase } from './branchBase';
 import { isThreadOnFile } from './commentPlacement';
-import type { CommitSummary, GitComparison, GitComparisonEngine } from './comparison';
+import type { CommitSummary, ComparisonMode, GitComparison, GitComparisonEngine } from './comparison';
 import { getReviewKey } from './reviewState';
 import type { ReviewStorage } from './reviewStorage';
 import {
@@ -42,7 +42,10 @@ export interface ReviewSelection {
 }
 
 export interface Review {
+  readonly mode: ComparisonMode;
   readonly title: string;
+  /** Says which review it is in a few characters, for the title of a tab. */
+  readonly shortTitle: string;
   /** Identifies the stored comments and reviewed files. */
   readonly key: string;
   readonly tree: readonly ReviewTreeNode[];
@@ -377,7 +380,9 @@ export class ReviewSession {
       ? await this.engine.readUnchangedFiles(unlistedPaths, comparison.targetRevision)
       : [];
     return {
+      mode,
       title: getComparisonTitle(comparison),
+      shortTitle: getShortTitle(comparison),
       key,
       tree: buildReviewTree(comparison.files),
       commentedFiles: commentedFiles.map((file) => createFileNode(file, file.path)),
@@ -437,6 +442,17 @@ function getSelectionIdentity(selection: ReviewSelection): string {
       return JSON.stringify([selection.mode, selection.targetBranch, selection.base?.ref]);
     case 'commit':
       return JSON.stringify([selection.mode, selection.selectedCommit]);
+  }
+}
+
+function getShortTitle(comparison: GitComparison): string {
+  switch (comparison.mode) {
+    case 'branch':
+      return comparison.targetBranch ?? '';
+    case 'commit':
+      return comparison.commit?.slice(0, 8) ?? '';
+    case 'uncommitted':
+      return 'local changes';
   }
 }
 

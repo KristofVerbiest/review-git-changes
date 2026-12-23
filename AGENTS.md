@@ -23,6 +23,8 @@ publishing.
   `src/reviewState.ts` makes the key that identifies a review.
 - `src/commentAnchor.ts`, `src/commentPlacement.ts`: find the commented code again after
   edits, and decide in which files a comment is shown.
+- `src/reviewDocuments.ts`: the documents shown in diffs. Keeps their content and comments
+  up to date while they are open.
 - `src/reviewComments.ts`: comment UI. `src/reviewCommentState.ts` has the logic that
   does not need VS Code.
 - `src/reviewCommentTools.ts`: the Copilot tools. Their descriptions and input schemas

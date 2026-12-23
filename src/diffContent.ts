@@ -3,12 +3,11 @@ import { TextDecoder } from 'node:util';
 export class DiffContentStore {
   private readonly contentByUri = new Map<string, string>();
 
-  register(uri: string, filePath: string, content: Buffer | undefined): void {
-    const text = decodeText(content);
-    if (text === undefined) {
-      throw new UnsupportedDiffContentError(filePath);
-    }
+  /** Returns whether this replaces other content. */
+  set(uri: string, text: string): boolean {
+    const previous = this.contentByUri.get(uri);
     this.contentByUri.set(uri, text);
+    return previous !== undefined && previous !== text;
   }
 
   get(uri: string): string {
@@ -21,22 +20,6 @@ export class DiffContentStore {
 
   release(uri: string): void {
     this.contentByUri.delete(uri);
-  }
-}
-
-export class DiffContentSession {
-  private readonly uris = new Set<string>();
-
-  constructor(private readonly store: DiffContentStore) {}
-
-  register(uri: string, filePath: string, content: Buffer | undefined): void {
-    this.store.register(uri, filePath, content);
-    this.uris.add(uri);
-  }
-
-  releaseAll(): void {
-    this.uris.forEach((uri) => this.store.release(uri));
-    this.uris.clear();
   }
 }
 
@@ -58,12 +41,5 @@ export function decodeText(content: Buffer | undefined): string | undefined {
       return undefined;
     }
     throw error;
-  }
-}
-
-export class UnsupportedDiffContentError extends Error {
-  constructor(filePath: string, options?: ErrorOptions) {
-    super(`Cannot open a text diff for binary or non-UTF-8 file "${filePath}".`, options);
-    this.name = 'UnsupportedDiffContentError';
   }
 }

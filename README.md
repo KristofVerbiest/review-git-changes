@@ -15,6 +15,8 @@ Your reviews are stored on your computer: no account or pull request is needed.
 - **Track your progress:** tick files or whole folders as reviewed.
 - **Open one diff or many:** click a file to see its diff, or a folder name to see
   all its changes together.
+- **Edit while you review:** changes that are not staged can be edited in the diff
+  itself.
 - **Comment on lines:** reply to, edit, resolve, reopen, or delete discussions.
 - **Work with Copilot:** agents can read your comments and reply to them.
 
