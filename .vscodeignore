@@ -1,10 +1,12 @@
-.github/**
-.vscode/**
-.git/**
-.gitignore
-src/**
-tests/**
-tsconfig.json
-package-lock.json
-requirements.md
-**/*.map
+# Allowlist: everything is excluded unless it is named below.
+**
+!package.json
+!README.md
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!media/**
+!out/**/*.js
+!node_modules/@vscode/codicons/package.json
+!node_modules/@vscode/codicons/LICENSE*
+!node_modules/@vscode/codicons/dist/codicon.css
+!node_modules/@vscode/codicons/dist/codicon.ttf
