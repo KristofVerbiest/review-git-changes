@@ -6,13 +6,20 @@
 2. Run `npm ci`.
 3. In `.vscode/settings.json`, set `reviewGitChanges.developmentWorkspace` to the
    folder to open while debugging. Git ignores this settings file.
-4. Open this folder in VS Code and press F5 to start the Extension Development Host.
+
+## Run and debug
+
+Open this folder in VS Code and press F5. This compiles the extension and opens a
+second VS Code window, the Extension Development Host, with your version loaded. You
+do not need to build or install a VSIX, and breakpoints in `src/` work.
+
+After changing code, stop debugging and press F5 again.
 
 ## Test
 
 Run `npm test` to compile the extension and run the automated tests.
 
-These tests do not cover the VS Code UI, so also check your change by hand:
+These tests do not cover the VS Code UI, so also press F5 and check your change by hand:
 
 1. Open **Review Git Changes** and select a changed file.
 2. Add a comment from the diff editor's gutter, reply to it, and resolve it. Check
@@ -23,8 +30,11 @@ These tests do not cover the VS Code UI, so also check your change by hand:
 
 ## Build and install a VSIX
 
-1. Run `npm run package:vsix`, which also runs the tests. For a pre-release, run
-   `npm run package:vsix:prerelease`.
+Do this to use your version in your normal VS Code window, or to check the package
+itself. For everyday testing, use F5.
+
+1. Run `npm run package`. This also runs the tests, but does not change the
+   version. Use it only for local builds; to publish, see [Publish](#publish).
 2. In the VS Code Extensions view, select **...**, then **Install from VSIX...**,
    and choose the generated file.
 
@@ -63,7 +73,8 @@ Start from the highest published version and use the first row that matches:
 
 **Urgent fix during a pre-release:** if `0.4.0` is released and `0.5.1` is in
 pre-release, branch from tag `v0.4.0` and release `0.4.1`. Then merge the fix into
-`master` and publish it as `0.5.2`, because pre-release users do not get `0.4.1`.
+`master`, keeping the version from `master`, and publish it as `0.5.2`, because
+pre-release users do not get `0.4.1`.
 
 **Major version:** release `1.0.0` once stored comments and review state survive
 updates. After that, raise the major version only when an update breaks something for
@@ -85,11 +96,14 @@ The extension uses the `kristofverbiest` publisher ID, set in `package.json`. To
 publish a fork, replace `publisher` with your own publisher ID.
 
 1. Commit all changes on `master`.
-2. Set the version chosen with the policy above. This also creates the commit and the
-   tag: `npm version 0.3.0`.
-3. Build the VSIX with `npm run package:vsix:prerelease` for an odd minor, or
-   `npm run package:vsix` for an even minor.
-4. Install the VSIX and check that it works.
-5. Push the commit and tag: `git push --follow-tags`.
-6. Upload the VSIX on the
+2. Run `npm run release:pre` for a pre-release, or `npm run release` for a release.
+   This picks the next version, runs the tests, builds the VSIX, and creates the
+   commit and tag. If the tests or the build fail, the version change is undone.
+3. Install the VSIX and check that it works.
+4. Push the commit and tag: `git push --follow-tags`.
+5. Upload the VSIX on the
    [Marketplace publisher page](https://marketplace.visualstudio.com/manage/publishers/kristofverbiest).
+
+To see the next version without changing anything, add `-- --dry-run` to either
+command. For a new major version, first commit `x.0.0` as the version in
+`package.json` and `package-lock.json`, then run `npm run release:pre`.

@@ -229,8 +229,9 @@
     "compile": "npm run clean && tsc -p ./",
     "test": "npm run compile && node --test tests/*.test.cjs",
     "vscode:prepublish": "npm test",
-    "package:vsix": "vsce package",
-    "package:vsix:prerelease": "vsce package --pre-release"
+    "package": "vsce package",
+    "release": "node scripts/release.cjs",
+    "release:pre": "node scripts/release.cjs --pre-release"
   },
   "dependencies": {
     "@vscode/codicons": "^0.0.46-24"
