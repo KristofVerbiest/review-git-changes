@@ -367,7 +367,7 @@ test('agent tools can read comments before the view is opened', async (t) => {
   const { root, write } = createCommittedRepository(t);
   write('a.txt', 'changed\n');
   const view = await openView(t, root);
-  const { ChangeReviewViewProvider } = require('../out/reviewProvider.js');
+  const { ChangeReviewViewProvider } = require('../out/vscode/reviewProvider.js');
   const provider = new ChangeReviewViewProvider(createContext(), view.comments, view.storage, view.documents);
   t.after(() => provider.dispose());
 

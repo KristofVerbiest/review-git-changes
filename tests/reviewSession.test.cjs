@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { ReviewSession } = require('../out/reviewSession.js');
-const { ReviewStorage } = require('../out/reviewStorage.js');
+const { ReviewSession } = require('../out/review/reviewSession.js');
+const { ReviewStorage } = require('../out/storage/reviewStorage.js');
 const { createMemento } = require('./helpers/memento.cjs');
 
 function change(path) {
@@ -419,5 +419,5 @@ test('lists a commented file as soon as its discussion is opened again', async (
 
 test('does not depend on VS Code', () => {
   const { readFileSync } = require('node:fs');
-  assert.doesNotMatch(readFileSync(require.resolve('../out/reviewSession.js'), 'utf8'), /require\("vscode"\)/);
+  assert.doesNotMatch(readFileSync(require.resolve('../out/review/reviewSession.js'), 'utf8'), /require\("vscode"\)/);
 });

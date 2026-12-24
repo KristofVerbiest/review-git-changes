@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import type { FileChange } from './comparison';
-import { normalizeLineEndings } from './diffContent';
-import type { FileContents } from './fileContents';
+import type { FileChange } from '../git/comparison';
+import { normalizeLineEndings } from '../core/diffContent';
+import type { FileContents } from '../git/fileContents';
 
 export interface DirectoryNode {
   readonly kind: 'directory';

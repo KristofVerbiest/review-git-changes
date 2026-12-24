@@ -181,7 +181,7 @@ test('a reply is shown in every open document with the thread', async (t) => {
 
 test('comments from the old storage format are carried over', async (t) => {
   const { root, git, commitAll } = createChangedRepository(t);
-  const { getLegacyStorageKey } = require('../out/reviewState.js');
+  const { getLegacyStorageKey } = require('../out/storage/reviewState.js');
   const context = createContext();
   const oldKey = getLegacyStorageKey(root, { mode: 'uncommitted', baseRevision: git('rev-parse', 'HEAD') });
   await context.workspaceState.update(`review-comments:${oldKey}`, [{

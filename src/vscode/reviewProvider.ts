@@ -1,14 +1,14 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
-import type { BranchBase } from './branchBase';
-import type { PlacedThread } from './commentPlacement';
-import { GitComparisonEngine, type FileChange } from './comparison';
-import { areContentsSupported } from './diffContent';
-import { getOldName, getRenameAction, hasEdits, splitRename } from './renames';
+import type { BranchBase } from '../git/branchBase';
+import type { PlacedThread } from '../review/commentPlacement';
+import { GitComparisonEngine, type FileChange } from '../git/comparison';
+import { areContentsSupported } from '../core/diffContent';
+import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renames';
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
 import type { ReviewCommentReport } from './reviewCommentTools';
-import type { ReviewStorage } from './reviewStorage';
+import type { ReviewStorage } from '../storage/reviewStorage';
 import {
   fetchRemoteBranch,
   selectGitRepository as selectRepository,
@@ -21,7 +21,7 @@ import {
   type ReviewSelection,
   type ReviewSessionState,
   type ReviewSource,
-} from './reviewSession';
+} from '../review/reviewSession';
 import { getWebviewHtml } from './webview';
 import {
   allChangesNodeId,
@@ -29,7 +29,7 @@ import {
   getFileNodes,
   type FileNode,
   type ReviewTreeNode,
-} from './reviewTree';
+} from '../review/reviewTree';
 
 export const viewId = 'reviewGitChanges.changes';
 const refreshDebounceMilliseconds = 300;

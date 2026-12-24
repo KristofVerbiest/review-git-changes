@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { findBranchBase, listBranches, type BranchBase } from './branchBase';
-import { areContentsSupported } from './diffContent';
+import { areContentsSupported } from '../core/diffContent';
 import {
   countLines,
   getWorkingFile,

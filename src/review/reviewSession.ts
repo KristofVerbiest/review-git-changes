@@ -1,4 +1,4 @@
-import type { BranchBase } from './branchBase';
+import type { BranchBase } from '../git/branchBase';
 import { isThreadOnFile } from './commentPlacement';
 import type {
   CommitSummary,
@@ -6,11 +6,11 @@ import type {
   FileChange,
   GitComparison,
   GitComparisonEngine,
-} from './comparison';
-import type { FileContents } from './fileContents';
-import { ComparisonError, splitIntoChunks } from './gitCommand';
-import { getReviewKey } from './reviewState';
-import type { ReviewStorage } from './reviewStorage';
+} from '../git/comparison';
+import type { FileContents } from '../git/fileContents';
+import { ComparisonError, splitIntoChunks } from '../git/gitCommand';
+import { getReviewKey } from '../storage/reviewState';
+import type { ReviewStorage } from '../storage/reviewStorage';
 import {
   buildReviewTree,
   createFileNode,

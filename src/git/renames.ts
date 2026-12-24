@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { FileChange } from './comparison';
-import { normalizeLineEndings } from './diffContent';
+import { normalizeLineEndings } from '../core/diffContent';
 import type { FileContents } from './fileContents';
 
 /** Like Git, treat a file as renamed when at least half of its content is the same. */

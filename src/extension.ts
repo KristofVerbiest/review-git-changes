@@ -1,9 +1,9 @@
 import * as vscode from 'vscode';
-import { ChangeReviewViewProvider, viewId } from './reviewProvider';
-import { ReviewCommentController } from './reviewComments';
-import { registerReviewCommentTools } from './reviewCommentTools';
-import { diffScheme, ReviewDocuments } from './reviewDocuments';
-import { ReviewStorage } from './reviewStorage';
+import { ChangeReviewViewProvider, viewId } from './vscode/reviewProvider';
+import { ReviewCommentController } from './vscode/reviewComments';
+import { registerReviewCommentTools } from './vscode/reviewCommentTools';
+import { diffScheme, ReviewDocuments } from './vscode/reviewDocuments';
+import { ReviewStorage } from './storage/reviewStorage';
 
 function registerCommentCommand<T>(
   command: string,

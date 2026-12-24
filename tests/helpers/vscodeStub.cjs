@@ -79,10 +79,10 @@ Module._load = function loadWithStub(request, ...args) {
   return request === 'vscode' ? vscode : load.call(this, request, ...args);
 };
 
-const { ReviewCommentController } = require('../../out/reviewComments.js');
-const { ChangeReviewViewProvider } = require('../../out/reviewProvider.js');
-const { ReviewDocuments } = require('../../out/reviewDocuments.js');
-const { ReviewStorage } = require('../../out/reviewStorage.js');
+const { ReviewCommentController } = require('../../out/vscode/reviewComments.js');
+const { ChangeReviewViewProvider } = require('../../out/vscode/reviewProvider.js');
+const { ReviewDocuments } = require('../../out/vscode/reviewDocuments.js');
+const { ReviewStorage } = require('../../out/storage/reviewStorage.js');
 
 function createContext() {
   return {

@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { StoredReviewCommentThread } from './reviewCommentState';
+import type { StoredReviewCommentThread } from '../core/reviewCommentState';
 
 /** A comment thread at its current place, as shown to agents. */
 export interface ReviewCommentReport extends Omit<StoredReviewCommentThread, 'anchor'> {

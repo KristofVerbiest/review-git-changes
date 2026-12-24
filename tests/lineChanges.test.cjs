@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { GitComparisonEngine } = require('../out/comparison.js');
-const { parseLineCounts } = require('../out/lineChanges.js');
+const { GitComparisonEngine } = require('../out/git/comparison.js');
+const { parseLineCounts } = require('../out/git/lineChanges.js');
 const { createRepository } = require('./helpers/gitRepository.cjs');
 
 test('reads counts of normal, renamed and binary files', () => {

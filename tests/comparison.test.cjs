@@ -5,7 +5,7 @@ const { mkdtemp, mkdir, readFile, rename, rm, writeFile } = require('node:fs/pro
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { ComparisonError, GitComparisonEngine } = require('../out/comparison.js');
+const { ComparisonError, GitComparisonEngine } = require('../out/git/comparison.js');
 
 const main = { ref: 'refs/heads/main', name: 'main' };
 

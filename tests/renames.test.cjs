@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { combineRenames: combine, combineStagedRenames, getOldName, getRenameAction, hasEdits, splitRename } = require('../out/renames.js');
+const { combineRenames: combine, combineStagedRenames, getOldName, getRenameAction, hasEdits, splitRename } = require('../out/git/renames.js');
 
 /** The changes in these tests include their own contents. */
 const combineRenames = (files) => combine(files, new Map(files.map((file) => [file, file])));

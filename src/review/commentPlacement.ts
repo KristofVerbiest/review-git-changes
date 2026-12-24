@@ -1,8 +1,8 @@
-import { locateAnchor, splitLines } from './commentAnchor';
-import type { FileChange } from './comparison';
-import { decodeText } from './diffContent';
-import type { FileContents } from './fileContents';
-import type { StoredReviewCommentThread } from './reviewCommentState';
+import { locateAnchor, splitLines } from '../core/commentAnchor';
+import type { FileChange } from '../git/comparison';
+import { decodeText } from '../core/diffContent';
+import type { FileContents } from '../git/fileContents';
+import type { StoredReviewCommentThread } from '../core/reviewCommentState';
 
 type LoadedFile = FileChange & FileContents;
 

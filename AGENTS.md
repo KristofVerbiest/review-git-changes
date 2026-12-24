@@ -9,36 +9,46 @@ publishing.
 
 ## Code map
 
+Folders in `src/`. Only `vscode/` and `extension.ts` import `vscode`.
+
+- `core/`: comment and text logic that needs neither Git nor storage.
+- `git/`: running Git, and building comparisons from its output.
+- `storage/`: stored comments and reviewed files.
+- `review/`: the current review, its file tree, and where comments are shown.
+- `vscode/`: the view, comments, diff documents and Copilot tools.
+
+Main files:
+
 - `src/extension.ts`: activation and command registration.
-- `src/reviewSession.ts`: owns the current review. Loads and refreshes it, and tracks
+- `src/review/reviewSession.ts`: owns the current review. Loads and refreshes it, and tracks
   reviewed files. Does not import `vscode`.
-- `src/reviewProvider.ts`: the sidebar view. Shows the session's state, opens diffs, and
+- `src/vscode/reviewProvider.ts`: the sidebar view. Shows the session's state, opens diffs, and
   exchanges messages with the webview.
 - `media/review.js`, `media/review.css`: the webview's own script and styles. The view
-  is a webview, not a native TreeView. Its HTML comes from `src/webview.ts`.
-- `src/comparison.ts`: builds branch, commit and uncommitted comparisons. These say where
+  is a webview, not a native TreeView. Its HTML comes from `src/vscode/webview.ts`.
+- `src/git/comparison.ts`: builds branch, commit and uncommitted comparisons. These say where
   the content of each file is, but do not include it.
-- `src/fileContents.ts`: reads the content of files, only when it is needed.
-- `src/gitCommand.ts`: runs Git, and reads many objects with one process.
-- `src/branchBase.ts`: determines what a branch is compared with.
-- `src/renames.ts`: recognizes renamed files, and combines a rename with later edits.
-- `src/reviewTree.ts`: builds the file tree and handles its checkboxes.
-- `src/reviewStorage.ts`: stores comments and reviewed files, and migrates older formats.
-  `src/reviewState.ts` makes the key that identifies a review.
-- `src/commentAnchor.ts`, `src/commentPlacement.ts`: find the commented code again after
+- `src/git/fileContents.ts`: reads the content of files, only when it is needed.
+- `src/git/gitCommand.ts`: runs Git, and reads many objects with one process.
+- `src/git/branchBase.ts`: determines what a branch is compared with.
+- `src/git/renames.ts`: recognizes renamed files, and combines a rename with later edits.
+- `src/review/reviewTree.ts`: builds the file tree and handles its checkboxes.
+- `src/storage/reviewStorage.ts`: stores comments and reviewed files, and migrates older formats.
+  `src/storage/reviewState.ts` makes the key that identifies a review.
+- `src/core/commentAnchor.ts`, `src/review/commentPlacement.ts`: find the commented code again after
   edits, and decide in which files a comment is shown.
-- `src/reviewDocuments.ts`: the documents shown in diffs. Keeps their content and comments
+- `src/vscode/reviewDocuments.ts`: the documents shown in diffs. Keeps their content and comments
   up to date while they are open.
-- `src/reviewComments.ts`: comment UI. `src/reviewCommentState.ts` has the logic that
+- `src/vscode/reviewComments.ts`: comment UI. `src/core/reviewCommentState.ts` has the logic that
   does not need VS Code.
-- `src/reviewCommentTools.ts`: the Copilot tools. Their descriptions and input schemas
+- `src/vscode/reviewCommentTools.ts`: the Copilot tools. Their descriptions and input schemas
   are in `package.json`.
 
 ## Rules
 
 - Keep Git, storage and review logic in modules that do not import `vscode`, so that it
   can be tested without VS Code. Some existing files still mix the two.
-- When you change a message between `media/review.js` and `src/reviewProvider.ts`,
+- When you change a message between `media/review.js` and `src/vscode/reviewProvider.ts`,
   update both sides. The compiler does not check the webview script.
 
 ## Testing

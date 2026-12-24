@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { GitComparisonEngine } = require('../out/comparison.js');
+const { GitComparisonEngine } = require('../out/git/comparison.js');
 const { createRepository } = require('./helpers/gitRepository.cjs');
 
 /** Creates a repository with one commit on `main`. */
