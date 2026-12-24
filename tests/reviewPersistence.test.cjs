@@ -178,21 +178,3 @@ test('a reply is shown in every open document with the thread', async (t) => {
   view.comments.startEdit(view.threads[0].comments[0]);
   assert.equal(view.threads[0].comments[0].contextValue, 'editing');
 });
-
-test('comments from the old storage format are carried over', async (t) => {
-  const { root, git, commitAll } = createChangedRepository(t);
-  const { getLegacyStorageKey } = require('../out/storage/reviewState.js');
-  const context = createContext();
-  const oldKey = getLegacyStorageKey(root, { mode: 'uncommitted', baseRevision: git('rev-parse', 'HEAD') });
-  await context.workspaceState.update(`review-comments:${oldKey}`, [{
-    id: 'old', path: 'a.txt', layer: 'unstaged', side: 'after', startLine: 2, endLine: 2, resolved: false,
-    comments: [{ body: 'Old comment', author: 'You', timestamp: 1 }],
-  }]);
-  commitAll('Commit the change');
-
-  const view = await openView(t, root, context);
-  assert.deepEqual(view.files().map(({ path, unresolvedComments }) => [path, unresolvedComments]), [['a.txt', 1]]);
-  await view.open(view.files()[0]);
-  await view.comments.deleteDiscussion(view.threads[0]);
-  assert.deepEqual((await openView(t, root, context)).files(), []);
-});

@@ -33,7 +33,7 @@ Main files:
 - `src/git/branchBase.ts`: determines what a branch is compared with.
 - `src/git/renames.ts`: recognizes renamed files, and combines a rename with later edits.
 - `src/review/reviewTree.ts`: builds the file tree and handles its checkboxes.
-- `src/storage/reviewStorage.ts`: stores comments and reviewed files, and migrates older formats.
+- `src/storage/reviewStorage.ts`: stores comments and reviewed files.
   `src/storage/reviewState.ts` makes the key that identifies a review.
 - `src/core/commentAnchor.ts`, `src/review/commentPlacement.ts`: find the commented code again after
   edits, and decide in which files a comment is shown.
