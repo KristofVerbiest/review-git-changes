@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FileChange } from './comparison';
+import { normalizeLineEndings } from './diffContent';
 import type { FileContents } from './fileContents';
 
 export interface DirectoryNode {
@@ -96,9 +97,7 @@ export function getReviewedFileKey(
   }
   const hash = createHash('sha256');
   for (const content of [contents.previousContent, contents.currentContent]) {
-    const normalized = content && !content.includes(0)
-      ? Buffer.from(content.toString('latin1').replace(/\r\n/g, '\n'), 'latin1')
-      : content;
+    const normalized = content && normalizeLineEndings(content);
     hash.update(normalized ? `${normalized.length}:` : 'none:');
     if (normalized) {
       hash.update(normalized);

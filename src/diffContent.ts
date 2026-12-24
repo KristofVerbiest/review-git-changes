@@ -27,6 +27,13 @@ export function isDiffContentSupported(content: Buffer | undefined): boolean {
   return decodeText(content) !== undefined;
 }
 
+/** Git can convert line endings, so these are ignored when comparing text. */
+export function normalizeLineEndings(content: Buffer): Buffer {
+  return content.includes(0) || !content.includes('\r\n')
+    ? content
+    : Buffer.from(content.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
+}
+
 /** Says whether both sides can be shown in a diff. */
 export function areContentsSupported({ previousContent, currentContent }: {
   readonly previousContent: Buffer | undefined;

@@ -10,7 +10,7 @@ import {
 } from './fileContents';
 import { ComparisonError, mapLimited, runGit, splitIntoChunks } from './gitCommand';
 import { parseLineCounts, type LineChangeCounts } from './lineChanges';
-import { canBeSimilar, combineRenames, combineStagedRenames } from './renames';
+import { canBeSimilarOnDisk, combineRenames, combineStagedRenames } from './renames';
 
 export { ComparisonError };
 
@@ -593,7 +593,7 @@ export class GitComparisonEngine {
     await read(deleted);
     const sizes = [...contents.values()].map(({ previousContent }) => previousContent!.length);
     await read(untracked.filter(({ current }) =>
-      sizes.some((size) => canBeSimilar(size, current?.size ?? 0))));
+      sizes.some((size) => canBeSimilarOnDisk(size, current?.size ?? 0))));
 
     return mapLimited(combineRenames(files, contents), async (file) => {
       if (file.layer !== 'unstaged' || file.status !== 'renamed'

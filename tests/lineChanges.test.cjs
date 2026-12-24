@@ -16,6 +16,28 @@ test('reads counts of normal, renamed and binary files', () => {
   assert.equal(parseLineCounts('').size, 0);
 });
 
+test('recognizes a renamed file when Git converts its line endings', async (t) => {
+  const { root, git, write, commitAll } = createRepository(t);
+  git('config', 'core.autocrlf', 'true');
+  const text = Array.from({ length: 9 }, (_, index) => `line ${index}\r\n`).join('');
+  write('same.txt', text);
+  write('edited.txt', text.replaceAll('line', 'edited'));
+  commitAll('Initial');
+  const { renameSync } = require('node:fs');
+  renameSync(`${root}/same.txt`, `${root}/same-new.txt`);
+  renameSync(`${root}/edited.txt`, `${root}/edited-new.txt`);
+  write('edited-new.txt', `${text.replaceAll('line', 'edited')}more\r\n`);
+
+  const { files } = await new GitComparisonEngine(root).getUncommittedChanges();
+  assert.deepEqual(
+    files.map(({ status, previousPath, path, lineChanges }) => [status, previousPath, path, lineChanges]),
+    [
+      ['renamed', 'edited.txt', 'edited-new.txt', { added: 1, removed: 0 }],
+      ['renamed', 'same.txt', 'same-new.txt', { added: 0, removed: 0 }],
+    ],
+  );
+});
+
 test('counts lines of every kind of local change', async (t) => {
   const { root, git, write, commitAll } = createRepository(t);
   write('.gitattributes', 'marked.txt -diff\n');

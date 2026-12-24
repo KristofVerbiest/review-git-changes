@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { FileChange } from './comparison';
+import { normalizeLineEndings } from './diffContent';
 import type { FileContents } from './fileContents';
 
 /** Like Git, treat a file as renamed when at least half of its content is the same. */
@@ -15,8 +16,12 @@ export function combineRenames(
   files: readonly FileChange[],
   contents: ReadonlyMap<FileChange, FileContents>,
 ): FileChange[] {
-  const getBefore = (file: FileChange): Buffer | undefined => contents.get(file)?.previousContent;
-  const getAfter = (file: FileChange): Buffer | undefined => contents.get(file)?.currentContent;
+  const normalized = new Map([...contents].map(([file, { previousContent, currentContent }]) => [file, {
+    before: previousContent && normalizeLineEndings(previousContent),
+    after: currentContent && normalizeLineEndings(currentContent),
+  }]));
+  const getBefore = (file: FileChange): Buffer | undefined => normalized.get(file)?.before;
+  const getAfter = (file: FileChange): Buffer | undefined => normalized.get(file)?.after;
   const deleted = files.filter((file) =>
     file.layer === 'unstaged' && file.status === 'deleted' && getBefore(file)?.length);
   const added = files.filter((file) =>
@@ -158,8 +163,14 @@ export function splitRename(
 }
 
 /** Says whether files with these sizes can have enough in common. */
-export function canBeSimilar(first: number, second: number): boolean {
+function canBeSimilar(first: number, second: number): boolean {
   return Math.min(first, second) >= minimumSimilarity * Math.max(first, second);
+}
+
+/** Like {@link canBeSimilar}, for sizes that can still include line endings of two bytes. */
+export function canBeSimilarOnDisk(first: number, second: number): boolean {
+  const largest = Math.max(first, second);
+  return Math.min(first, second) >= minimumSimilarity * largest / 2;
 }
 
 /** Returns which part of the largest file consists of lines that are in both. */
