@@ -19,31 +19,46 @@ select { box-sizing: border-box; min-width: 0; color: var(--vscode-dropdown-fore
 #tooltip div span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .tooltip-label { flex: 0 0 2.2em; color: var(--vscode-descriptionForeground); }
 #status { margin: 6px 0; color: var(--vscode-descriptionForeground); white-space: pre-wrap; }
-ul { box-sizing: border-box; width: 100%; list-style: none; margin: 0; padding-left: 16px; }
+/* The sizes of the tree are those of the trees in VS Code itself. */
+ul { box-sizing: border-box; width: 100%; list-style: none; margin: 0; padding-left: 8px; }
 #tree { margin: 8px -8px 0; }
 /* Leaves room for the column with checkboxes. */
 #tree > ul { padding-left: 24px; }
 li, details { box-sizing: border-box; width: 100%; }
-details > summary { box-sizing: border-box; display: flex; align-items: center; width: 100%; cursor: pointer; list-style: none; }
+details > summary { box-sizing: border-box; display: flex; align-items: center; width: 100%; height: 22px; list-style: none; }
 details > summary::-webkit-details-marker { display: none; }
-details > summary.selected, .file-row.selected { position: relative; z-index: 0; background: transparent; color: var(--vscode-foreground); outline: none; }
-details > summary.selected::after, .file-row.selected::after { content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: calc(-1 * var(--row-indent)); border-radius: 2px; background: var(--vscode-list-hoverBackground); box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); pointer-events: none; }
-details > summary::before { content: ""; flex: 0 0 6px; height: 6px; margin: 0 8px 0 4px; border-right: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); border-bottom: 1.5px solid var(--vscode-icon-foreground, var(--vscode-foreground)); transform: rotate(-45deg); }
-details[open] > summary::before { transform: rotate(45deg); }
+details > summary, .file-row { position: relative; z-index: 0; cursor: pointer; }
+/* Extends each row to the left edge, so that the whole line can be clicked and hovered. */
+details > summary::after, .file-row::after { content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: calc(-8px - var(--row-indent)); }
+details > summary:hover::after, .file-row:hover::after { background: var(--vscode-list-hoverBackground); }
+details > summary.selected, .file-row.selected { color: var(--vscode-foreground); }
+details > summary:focus-visible, .file:focus-visible { outline: none; }
+details > summary.selected::after, .file-row.selected::after { background: var(--vscode-list-inactiveSelectionBackground, var(--vscode-list-hoverBackground)); box-shadow: inset 0 0 0 1px var(--vscode-contrastActiveBorder, transparent); }
+details > summary:focus-visible::after, .file-row:has(> .file:focus-visible)::after { box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); }
+.chevron { display: flex; flex: 0 0 22px; align-items: center; align-self: stretch; }
+.chevron .codicon { font-size: 16px; color: var(--vscode-icon-foreground, var(--vscode-foreground)); transform: rotate(-90deg); }
+details[open] > summary > .chevron .codicon { transform: none; }
+/* Vertical lines below the chevrons of open folders, while the mouse is over the tree. */
+details > ul { position: relative; }
+details:has(> summary > .chevron) > ul::before { content: ""; position: absolute; z-index: 1; top: 0; bottom: 0; left: 8px; border-left: 1px solid transparent; transition: border-color 0.1s linear; pointer-events: none; }
+#tree:hover details > ul::before { border-color: var(--vscode-tree-inactiveIndentGuidesStroke, var(--vscode-tree-indentGuidesStroke)); }
+/* The folder that is selected, or that contains the selected row, has a clearer line. */
+#tree:hover details:has(> summary.selected) > ul::before, #tree:hover details > ul:has(> li > .file-row.selected, > li > .directory-row > details:not([open]) > summary.selected)::before { border-color: var(--vscode-tree-indentGuidesStroke); }
 .directory-row { position: relative; display: flex; align-items: flex-start; width: 100%; }
 .directory-details { flex: 1; min-width: 0; }
-.review-checkbox { position: absolute; z-index: 1; left: 0; width: 14px; height: 14px; margin: 3px 0 0; cursor: pointer; }
+.review-checkbox { position: absolute; z-index: 1; top: 4px; left: calc(-1 * var(--row-indent)); width: 14px; height: 14px; cursor: pointer; }
 .review-checkbox input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.review-checkbox span { box-sizing: border-box; position: absolute; inset: 0; border: 1px solid var(--vscode-checkbox-border, var(--vscode-contrastBorder, var(--vscode-foreground))); border-radius: 2px; background: var(--vscode-checkbox-background, var(--vscode-input-background)); pointer-events: none; }
-/* Empty checkboxes only show for the row that is pointed at or has the keyboard focus. */
+.review-checkbox span { box-sizing: border-box; position: absolute; inset: 0; border: 1px solid var(--vscode-icon-foreground, var(--vscode-foreground)); border-radius: 2px; background: var(--vscode-checkbox-background, var(--vscode-input-background)); pointer-events: none; }
+/* Empty checkboxes only show for the row that is pointed at, is selected or has the keyboard focus. */
 .review-checkbox input:not(:checked, :focus-visible) + span { opacity: 0; }
-.review-checkbox:hover input + span, .file-row:hover > .review-checkbox input + span, .file-row:focus-within > .review-checkbox input + span, .directory-row:has(> .directory-details > summary:is(:hover, :focus-visible)) > .review-checkbox input + span { opacity: 1; }
+.review-checkbox:hover input + span, .file-row:is(:hover, .selected) > .review-checkbox input + span, .file-row:focus-within > .review-checkbox input + span, .directory-row:has(> .directory-details > summary:is(:hover, :focus-visible, .selected)) > .review-checkbox input + span { opacity: 1; }
 .review-checkbox input:checked + span::after { content: ""; position: absolute; left: 3px; top: 0; width: 4px; height: 7px; border: solid var(--vscode-checkbox-foreground, var(--vscode-foreground)); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .review-checkbox input:focus-visible + span { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
-.directory-label { flex: 1; }
-.file-row { box-sizing: border-box; position: relative; display: flex; align-items: center; width: 100%; }
-.file { box-sizing: border-box; display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 3px 0 3px 12px; cursor: pointer; font: inherit; }
-.file:hover { background: var(--vscode-list-hoverBackground); }
+.directory-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.directory-label:first-child { padding-left: 4px; }
+.file-row { box-sizing: border-box; display: flex; align-items: center; width: 100%; height: 22px; }
+/* File names line up with the names of folders, which have a chevron. */
+.file { box-sizing: border-box; height: 100%; display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 0 0 0 22px; cursor: pointer; font: inherit; }
 .open-file { display: none; flex: 0 0 24px; align-items: center; justify-content: center; height: 22px; padding: 2px; color: var(--vscode-icon-foreground, var(--vscode-foreground)); background: transparent; border: 0; border-radius: 3px; cursor: pointer; }
 .file-row:hover .open-file, .file-row.selected .open-file, .file-row:focus-within .open-file { display: inline-flex; }
 .open-file:hover { background: var(--vscode-toolbar-hoverBackground); }
@@ -56,7 +71,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 .unsupported-warning { flex: 0 0 auto; color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground)); cursor: help; }
 .detail { display: flex; align-items: center; gap: 8px; padding-left: 4px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
 .layer-badge { padding: 0 5px; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); border-radius: 8px; font-size: 0.85em; }
-.status { min-width: 12px; margin-right: 8px; text-align: right; font-weight: 600; }
+.status { min-width: 12px; margin-right: 12px; text-align: center; font-size: 0.9em; font-weight: 600; opacity: 0.75; }
 /* A renamed file that was also edited has two badges. */
 .status:has(+ .status) { margin-right: -4px; }
 .status[data-status="added"], .status[data-layer="untracked"] { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }

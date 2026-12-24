@@ -107,18 +107,25 @@ function selectRow(row) {
   saveState();
 }
 
+/** The distance of a row to the column with checkboxes. */
+function setRowIndent(element, depth) {
+  element.style.setProperty('--row-indent', (16 + depth * 8) + 'px');
+}
+
 function renderNodes(nodes, parent, depth = 0, reviewable = true) {
   const list = document.createElement('ul');
   for (const node of nodes) {
     const item = document.createElement('li');
     if (node.kind !== 'file') {
       const isGroup = node.kind === 'comments';
+      // The root with all changes always stays open.
+      const isRoot = node.path === '';
       const directoryRow = document.createElement('div');
       directoryRow.className = 'directory-row';
       if (!isGroup) directoryRow.append(createReviewCheckbox(node, depth));
       const details = document.createElement('details');
       details.className = 'directory-details';
-      details.open = !collapsedKeys.has(node.id);
+      details.open = isRoot || !collapsedKeys.has(node.id);
       details.addEventListener('toggle', () => {
         if (details.open) collapsedKeys.delete(node.id);
         else collapsedKeys.add(node.id);
@@ -126,18 +133,28 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       });
       const summary = document.createElement('summary');
       summary.dataset.treeKey = node.id;
-      summary.style.setProperty('--row-indent', ((depth + 1) * 16) + 'px');
+      setRowIndent(summary, depth);
       summary.setAttribute('aria-selected', String(node.id === selectedKey));
       if (node.id === selectedKey) summary.classList.add('selected');
+      const chevron = document.createElement('span');
+      chevron.className = 'chevron';
+      chevron.title = 'Expand or collapse';
+      const chevronIcon = document.createElement('span');
+      chevronIcon.className = 'codicon codicon-chevron-down';
+      chevronIcon.setAttribute('aria-hidden', 'true');
+      chevron.append(chevronIcon);
       const label = document.createElement('span');
       label.className = 'directory-label';
       label.textContent = node.label;
       if (isGroup) {
-        label.title = 'Files without changes in this review that still have open comments';
+        summary.title = 'Files without changes in this review that still have open comments';
       } else {
-        label.dataset.path = node.path;
-        label.title = 'Open all changed files in this folder';
+        summary.dataset.path = node.path;
+        summary.title = isRoot
+          ? 'Open all changes in one diff'
+          : 'Open all changed files in this folder';
       }
+      if (!isRoot) summary.append(chevron);
       summary.append(label);
       details.append(summary);
       renderNodes(node.children, details, depth + 1, !isGroup);
@@ -150,7 +167,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       row.dataset.treeKey = node.id;
       row.dataset.unsupported = String(node.unsupported);
       row.dataset.status = node.status;
-      row.style.setProperty('--row-indent', ((depth + 1) * 16) + 'px');
+      setRowIndent(row, depth);
       row.setAttribute('aria-selected', String(node.id === selectedKey));
       if (node.id === selectedKey) row.classList.add('selected');
       if (reviewable) row.append(createReviewCheckbox(node, depth));
@@ -268,7 +285,7 @@ function appendCommentCount(container, count, state) {
 function createReviewCheckbox(node, depth) {
   const wrapper = document.createElement('label');
   wrapper.className = 'review-checkbox';
-  wrapper.style.transform = 'translateX(' + (-(depth + 1) * 16) + 'px)';
+  setRowIndent(wrapper, depth);
   const checkbox = document.createElement('input');
   checkbox.type = 'checkbox';
   checkbox.dataset.checkId = node.id;
@@ -306,18 +323,22 @@ tree.addEventListener('click', (event) => {
   const openFile = event.target.closest('button[data-open-file]');
   if (fileRow) selectRow(fileRow);
   const summary = event.target.closest('summary[data-tree-key]');
-  if (summary) selectRow(summary);
+  if (summary) {
+    // Only the chevron expands or collapses a folder, or the keyboard, which has no click count.
+    const toggles = summary.querySelector('.chevron')
+      && (event.detail === 0 || event.target.closest('.chevron'));
+    if (!toggles) {
+      selectRow(summary);
+      event.preventDefault();
+      const { path } = summary.dataset;
+      if (path !== undefined) vscode.postMessage({ type: 'openDirectory', path });
+    }
+  }
   if (openFile && fileRow) {
     event.stopPropagation();
     vscode.postMessage({ type: 'openFile', id: fileRow.dataset.id });
-  } else if (fileRow && event.target.closest('.file') && fileRow.dataset.unsupported !== 'true') {
+  } else if (fileRow && fileRow.dataset.unsupported !== 'true') {
     vscode.postMessage({ type: 'open', id: fileRow.dataset.id, pinned: event.detail > 1 });
-  }
-  const label = event.target.closest('.directory-label');
-  if (label) {
-    event.preventDefault();
-    const path = label.dataset.path;
-    if (path !== undefined) vscode.postMessage({ type: 'openDirectory', path });
   }
 });
 
