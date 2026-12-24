@@ -47,7 +47,7 @@ Main files:
 ## Rules
 
 - Keep Git, storage and review logic in modules that do not import `vscode`, so that it
-  can be tested without VS Code. Some existing files still mix the two.
+  can be tested without VS Code. `tests/layers.test.cjs` checks this.
 - When you change a message between `media/review.js` and `src/vscode/reviewProvider.ts`,
   update both sides. The compiler does not check the webview script.
 

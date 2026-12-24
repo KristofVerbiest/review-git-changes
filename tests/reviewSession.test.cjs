@@ -416,8 +416,3 @@ test('lists a commented file as soon as its discussion is opened again', async (
   await session.commentsChanged();
   assert.deepEqual(session.state.review.commentedFiles.map(({ path }) => path), ['other.txt']);
 });
-
-test('does not depend on VS Code', () => {
-  const { readFileSync } = require('node:fs');
-  assert.doesNotMatch(readFileSync(require.resolve('../out/review/reviewSession.js'), 'utf8'), /require\("vscode"\)/);
-});
