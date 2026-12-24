@@ -18,6 +18,7 @@ publishing.
   is a webview, not a native TreeView. Its HTML comes from `src/webview.ts`.
 - `src/comparison.ts`: runs Git and builds branch, commit and uncommitted comparisons.
 - `src/branchBase.ts`: determines what a branch is compared with.
+- `src/renames.ts`: recognizes renamed files, and combines a rename with later edits.
 - `src/reviewTree.ts`: builds the file tree and handles its checkboxes.
 - `src/reviewStorage.ts`: stores comments and reviewed files, and migrates older formats.
   `src/reviewState.ts` makes the key that identifies a review.

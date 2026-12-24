@@ -5,6 +5,7 @@ import type { PlacedThread } from './commentPlacement';
 import { GitComparisonEngine, type FileChange } from './comparison';
 import { isDiffContentSupported } from './diffContent';
 import { getLineChangeCounts } from './lineChanges';
+import { getOldName, getRenameAction, hasEdits, splitRename } from './renames';
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
 import type { ReviewCommentReport } from './reviewCommentTools';
@@ -46,6 +47,7 @@ interface ViewNodes {
 interface ViewStatus {
   readonly type: 'status';
   readonly message: string;
+  readonly loading: boolean;
   readonly warning?: ReviewSessionState['warning'];
 }
 
@@ -87,9 +89,20 @@ type SerializedChangeNode =
     readonly id: string;
     readonly label: string;
     readonly path: string;
+    /** The old and the new path of a renamed file. */
+    readonly rename?: ReturnType<typeof splitRename> & {
+      readonly action: ReturnType<typeof getRenameAction>;
+      /** The old name or folder, to show next to the file name. */
+      readonly oldName: string;
+      readonly edited: boolean;
+      /** True when the rename is staged, but the edits are not. */
+      readonly onlyEditsUnstaged: boolean;
+    };
     readonly checked: boolean;
     readonly status: string;
     readonly layer?: string;
+    /** True when the file is listed twice, with staged and with unstaged changes. */
+    readonly showLayer: boolean;
     readonly addedLines?: number;
     readonly removedLines?: number;
     readonly unsupported: boolean;
@@ -111,6 +124,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   private opening: Promise<void> | undefined;
   /** Shown while there is no session. */
   private openingMessage = '';
+  private isOpening = false;
   private messageSubscription: vscode.Disposable | undefined;
   private repositorySubscription: vscode.Disposable | undefined;
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -251,7 +265,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       return;
     }
 
-    this.setOpeningMessage('Loading repository');
+    this.setOpeningMessage('Loading repository', true);
     let selected: SelectedRepository | undefined;
     try {
       selected = await selectRepository();
@@ -279,8 +293,9 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     void session.select(this.storage.getLastReview(selected.rootPath) ?? {}).catch((error: unknown) => this.reportError(error));
   }
 
-  private setOpeningMessage(message: string): void {
+  private setOpeningMessage(message: string, isOpening = false): void {
     this.openingMessage = message;
+    this.isOpening = isOpening;
     this.postState();
   }
 
@@ -316,6 +331,12 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     review: Review,
     placedThreads: ReadonlyMap<FileChange, readonly PlacedThread[]>,
   ): SerializedChangeNode[] {
+    const fileCounts = new Map<string, number>();
+    for (const node of nodes) {
+      if (node.kind === 'file') {
+        fileCounts.set(node.path, (fileCounts.get(node.path) ?? 0) + 1);
+      }
+    }
     return nodes.map((node): SerializedChangeNode => {
       if (node.kind === 'directory') {
         const children = this.serializeNodes(node.children, review, placedThreads);
@@ -345,9 +366,19 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         id: node.id,
         label: node.label,
         path: node.path,
+        rename: node.change.status === 'renamed' && node.change.previousPath
+          ? {
+            ...splitRename(node.change.previousPath, node.path),
+            action: getRenameAction(node.change.previousPath, node.path),
+            oldName: getOldName(node.change.previousPath, node.path),
+            edited: hasEdits(node.change),
+            onlyEditsUnstaged: node.change.stagedPath === node.path,
+          }
+          : undefined,
         checked: review.reviewedFileKeys.has(node.reviewedKey),
         status: isMissing ? 'deleted' : node.change.status,
         layer: node.change.layer,
+        showLayer: fileCounts.get(node.path)! > 1,
         addedLines: lineChanges?.added,
         removedLines: lineChanges?.removed,
         unsupported,
@@ -542,6 +573,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     this.post({
       type: 'status',
       message: state ? state.message : this.openingMessage,
+      loading: state ? state.loading ?? false : this.isOpening,
       warning: state?.warning,
     });
   }
@@ -557,6 +589,10 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
 
   private reportError(error: unknown): void {
     const message = error instanceof Error ? error.message : String(error);
+    const shownMessage = this.session ? this.session.state.message : this.openingMessage;
+    if (this.view?.visible && message === shownMessage) {
+      return;
+    }
     void vscode.window.showErrorMessage(`Review Git Changes: ${message}`);
   }
 }

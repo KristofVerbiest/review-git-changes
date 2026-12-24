@@ -3,6 +3,7 @@ import { lstat, readFile, readlink } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { findBranchBase, listBranches, type BranchBase } from './branchBase';
+import { combineRenames, combineStagedRenames } from './renames';
 
 const executeFile = promisify(execFile);
 
@@ -20,6 +21,8 @@ export type ChangeLayer = 'staged' | 'unstaged' | 'untracked';
 export interface FileChange {
   readonly path: string;
   readonly previousPath?: string;
+  /** The path in the index, when a staged rename is combined with unstaged changes. */
+  readonly stagedPath?: string;
   readonly status: FileChangeStatus;
   readonly layer?: ChangeLayer;
   readonly previousContent: Buffer | undefined;
@@ -280,7 +283,7 @@ export class GitComparisonEngine {
     return {
       mode: 'uncommitted',
       baseRevision: head,
-      files,
+      files: combineStagedRenames(combineRenames(files)),
     };
   }
 

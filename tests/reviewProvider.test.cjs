@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { createRepository } = require('./helpers/gitRepository.cjs');
@@ -148,6 +149,93 @@ test('a branch review leaves out what others already pushed', async (t) => {
   assert.match(view.shown.warning.details, /does not appear to be a git repository|not exist/);
   assert.deepEqual(view.paths(), ['a.txt']);
   assert.deepEqual(view.errors, []);
+});
+
+test('lists a renamed file once, with its old and new name', async (t) => {
+  const { root } = createCommittedRepository(t);
+  fs.renameSync(path.join(root, 'a.txt'), path.join(root, 'c.txt'));
+  const view = await openView(t, root);
+
+  const [file, ...others] = view.files();
+  assert.deepEqual(others, []);
+  assert.equal(file.status, 'renamed');
+  assert.deepEqual(file.rename, {
+    before: { start: '', changed: 'a', end: '.txt' },
+    after: { start: '', changed: 'c', end: '.txt' },
+    action: 'renamed',
+    oldName: 'a.txt',
+    edited: false,
+    onlyEditsUnstaged: false,
+  });
+});
+
+test('lists a file once that was moved with git mv and then edited', async (t) => {
+  const { root, git, write } = createCommittedRepository(t);
+  fs.mkdirSync(path.join(root, 'lib'));
+  git('mv', 'a.txt', 'lib/a.txt');
+  write('lib/a.txt', 'one\ntwo\nthree\n');
+  const view = await openView(t, root);
+
+  const [file, ...others] = view.files();
+  assert.deepEqual(others, []);
+  assert.equal(file.path, 'lib/a.txt');
+  assert.equal(file.status, 'renamed');
+  assert.equal(file.layer, 'unstaged');
+  assert.equal(file.addedLines, 1);
+  assert.equal(file.rename.action, 'moved');
+  assert.equal(file.rename.edited, true);
+  assert.equal(file.rename.onlyEditsUnstaged, true);
+
+  git('add', '--all');
+  write('lib/a.txt', 'one\ntwo\nthree\nfour\n');
+  view.repositoryChanged();
+  await view.waitFor(() => view.files().length === 2, 'staged and unstaged edits are separate');
+});
+
+test('names the layer only when a file is listed twice', async (t) => {
+  const { root, git, write } = createCommittedRepository(t);
+  write('a.txt', 'staged\n');
+  write('b.txt', 'staged\n');
+  git('add', '--all');
+  write('b.txt', 'unstaged\n');
+  const view = await openView(t, root);
+
+  assert.deepEqual(
+    view.files().map(({ path: file, layer, showLayer }) => [file, layer, showLayer]).sort(),
+    [['a.txt', 'staged', false], ['b.txt', 'staged', true], ['b.txt', 'unstaged', true]],
+  );
+});
+
+test('marks a renamed file as edited in a commit review too', async (t) => {
+  const { root, git, write, commitAll } = createCommittedRepository(t);
+  git('mv', 'a.txt', 'c.txt');
+  git('mv', 'b.txt', 'd.txt');
+  write('c.txt', 'one\ntwo\nthree\n');
+  commitAll('Rename');
+  const view = await openView(t, root);
+  view.send({ type: 'mode', mode: 'commit' });
+  await view.waitFor(() => view.files().length === 2, 'the commit is shown');
+
+  assert.deepEqual(view.files().map(({ path: file, rename }) => [file, rename.edited]), [
+    ['c.txt', true],
+    ['d.txt', false],
+  ]);
+});
+
+test('shows an error in the view only, and not also in a message', async (t) => {
+  const { root, git } = createCommittedRepository(t);
+  const view = await openView(t, root);
+  assert.equal(view.shown.loading, false);
+
+  // The first commit has no parent to compare with.
+  git('commit', '--amend', '-q', '-m', 'Only');
+  view.send({ type: 'mode', mode: 'commit' });
+  await view.waitFor(() => /has no parent/.test(view.shown.status), 'the error is shown');
+  assert.deepEqual(view.errors, []);
+
+  view.send({ type: 'open', id: 'missing', pinned: false });
+  await view.waitFor(() => view.errors.length > 0, 'an error without a place in the view');
+  assert.match(view.errors[0], /no longer in the active review/);
 });
 
 test('reviews a repository without commits', async (t) => {

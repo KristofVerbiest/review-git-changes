@@ -41,6 +41,7 @@ export function getWebviewHtml(
   <div id="warning" role="status" hidden></div>
   <div id="status" role="status" aria-live="polite"></div>
   <div id="tree"></div>
+  <div id="tooltip" role="tooltip" hidden></div>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;

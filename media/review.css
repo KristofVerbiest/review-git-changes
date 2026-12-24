@@ -11,9 +11,18 @@ select { box-sizing: border-box; min-width: 0; color: var(--vscode-dropdown-fore
 #change-base:hover { text-decoration: underline; }
 #change-base:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 #warning { margin-top: 6px; color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
+#status.loading { text-align: center; animation: appear 0s 0.2s both; }
+@keyframes appear { from { visibility: hidden; } to { visibility: visible; } }
+#tooltip { position: fixed; z-index: 2; left: 8px; width: max-content; max-width: calc(100% - 16px); box-sizing: border-box; padding: 4px 8px; color: var(--vscode-editorHoverWidget-foreground); background: var(--vscode-editorHoverWidget-background); border: 1px solid var(--vscode-editorHoverWidget-border); border-radius: 3px; pointer-events: none; }
+#tooltip[hidden] { display: none; }
+#tooltip div { display: flex; gap: 8px; }
+#tooltip div span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.tooltip-label { flex: 0 0 2.2em; color: var(--vscode-descriptionForeground); }
 #status { margin: 6px 0; color: var(--vscode-descriptionForeground); white-space: pre-wrap; }
 ul { box-sizing: border-box; width: 100%; list-style: none; margin: 0; padding-left: 16px; }
 #tree { margin: 8px -8px 0; }
+/* Leaves room for the column with checkboxes. */
+#tree > ul { padding-left: 24px; }
 li, details { box-sizing: border-box; width: 100%; }
 details > summary { box-sizing: border-box; display: flex; align-items: center; width: 100%; cursor: pointer; list-style: none; }
 details > summary::-webkit-details-marker { display: none; }
@@ -26,6 +35,9 @@ details[open] > summary::before { transform: rotate(45deg); }
 .review-checkbox { position: absolute; z-index: 1; left: 0; width: 14px; height: 14px; margin: 3px 0 0; cursor: pointer; }
 .review-checkbox input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .review-checkbox span { box-sizing: border-box; position: absolute; inset: 0; border: 1px solid var(--vscode-checkbox-border, var(--vscode-contrastBorder, var(--vscode-foreground))); border-radius: 2px; background: var(--vscode-checkbox-background, var(--vscode-input-background)); pointer-events: none; }
+/* Empty checkboxes only show for the row that is pointed at or has the keyboard focus. */
+.review-checkbox input:not(:checked, :focus-visible) + span { opacity: 0; }
+.review-checkbox:hover input + span, .file-row:hover > .review-checkbox input + span, .file-row:focus-within > .review-checkbox input + span, .directory-row:has(> .directory-details > summary:is(:hover, :focus-visible)) > .review-checkbox input + span { opacity: 1; }
 .review-checkbox input:checked + span::after { content: ""; position: absolute; left: 3px; top: 0; width: 4px; height: 7px; border: solid var(--vscode-checkbox-foreground, var(--vscode-foreground)); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .review-checkbox input:focus-visible + span { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 .directory-label { flex: 1; }
@@ -37,11 +49,16 @@ details[open] > summary::before { transform: rotate(45deg); }
 .open-file:hover { background: var(--vscode-toolbar-hoverBackground); }
 .open-file .codicon { font-size: 16px; }
 .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The old name only gets the space that the file name leaves, so it is cut off first. */
+.file-name:has(+ .old-name) { flex: 0 1 auto; }
+.old-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
 .file-row[data-status="deleted"] .file-name { text-decoration: line-through; }
 .unsupported-warning { flex: 0 0 auto; color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground)); cursor: help; }
 .detail { display: flex; align-items: center; gap: 8px; padding-left: 4px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
-.layer-badge { min-width: 10px; text-align: center; font-size: 0.9em; font-weight: 600; cursor: help; }
+.layer-badge { padding: 0 5px; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); border-radius: 8px; font-size: 0.85em; }
 .status { min-width: 12px; margin-right: 8px; text-align: right; font-weight: 600; }
+/* A renamed file that was also edited has two badges. */
+.status:has(+ .status) { margin-right: -4px; }
 .status[data-status="added"], .status[data-layer="untracked"] { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
 .status[data-status="deleted"] { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-foreground)); }
 .status[data-status="modified"] { color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-foreground)); }

@@ -8,7 +8,17 @@ const commit = document.getElementById('commit');
 const warning = document.getElementById('warning');
 const status = document.getElementById('status');
 const tree = document.getElementById('tree');
+const tooltip = document.getElementById('tooltip');
+const tooltipDelay = 500;
+const tooltipMargin = 8;
+let mouseX = 0;
+let tooltipTimer;
 let selectedKey = vscode.getState()?.selectedKey;
+const collapsedKeys = new Set(vscode.getState()?.collapsedKeys);
+
+function saveState() {
+  vscode.setState({ selectedKey, collapsedKeys: [...collapsedKeys] });
+}
 
 function updateVisibility() {
   targetBranch.hidden = mode.value !== 'branch';
@@ -29,6 +39,63 @@ function setOptions(select, items, selected, getValue, getLabel) {
   if (!select.value && items.length) select.selectedIndex = 0;
 }
 
+/** The old and new path of each row with a renamed file. */
+const renames = new WeakMap();
+
+function getPath({ start, changed, end }) {
+  return start + changed + end;
+}
+
+function createTooltipLine(label, path) {
+  const line = document.createElement('div');
+  const heading = document.createElement('span');
+  heading.className = 'tooltip-label';
+  heading.textContent = label;
+  const value = document.createElement('span');
+  const changed = document.createElement('strong');
+  changed.textContent = path.changed;
+  value.append(path.start, changed, path.end);
+  line.append(heading, value);
+  return line;
+}
+
+/**
+ * Shows the old and new path under each other, below the row and as close to the given
+ * horizontal position as fits. A normal title cannot have bold text.
+ */
+function showTooltip(row, x = 0) {
+  const { before, after } = renames.get(row);
+  tooltip.replaceChildren(createTooltipLine('Old', before), createTooltipLine('New', after));
+  tooltip.hidden = false;
+  const { top, bottom } = row.getBoundingClientRect();
+  const { width, height } = tooltip.getBoundingClientRect();
+  const maximumLeft = window.innerWidth - width - tooltipMargin;
+  tooltip.style.left = Math.max(tooltipMargin, Math.min(x, maximumLeft)) + 'px';
+  tooltip.style.top = (bottom + height > window.innerHeight ? Math.max(0, top - height) : bottom) + 'px';
+}
+
+function hideTooltip() {
+  clearTimeout(tooltipTimer);
+  tooltip.hidden = true;
+}
+
+/** Redraws the tree without losing the keyboard focus. */
+function showNodes(nodes) {
+  const focused = tree.contains(document.activeElement) ? document.activeElement : undefined;
+  const checkId = focused?.dataset.checkId;
+  const treeKey = focused?.closest('[data-tree-key]')?.dataset.treeKey;
+  hideTooltip();
+  tree.replaceChildren();
+  renderNodes(nodes, tree);
+  if (!focused) return;
+  const find = (selector, name, value) =>
+    [...tree.querySelectorAll(selector)].find((element) => element.dataset[name] === value);
+  const target = checkId !== undefined
+    ? find('[data-check-id]', 'checkId', checkId)
+    : find('[data-tree-key]', 'treeKey', treeKey);
+  (target?.querySelector('.file') ?? target)?.focus({ preventScroll: true });
+}
+
 function selectRow(row) {
   tree.querySelectorAll('.selected').forEach((selected) => {
     selected.classList.remove('selected');
@@ -37,7 +104,7 @@ function selectRow(row) {
   selectedKey = row.dataset.treeKey;
   row.classList.add('selected');
   row.setAttribute('aria-selected', 'true');
-  vscode.setState({ selectedKey });
+  saveState();
 }
 
 function renderNodes(nodes, parent, depth = 0, reviewable = true) {
@@ -51,10 +118,15 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       if (!isGroup) directoryRow.append(createReviewCheckbox(node, depth));
       const details = document.createElement('details');
       details.className = 'directory-details';
-      details.open = true;
+      details.open = !collapsedKeys.has(node.id);
+      details.addEventListener('toggle', () => {
+        if (details.open) collapsedKeys.delete(node.id);
+        else collapsedKeys.add(node.id);
+        saveState();
+      });
       const summary = document.createElement('summary');
       summary.dataset.treeKey = node.id;
-      summary.style.setProperty('--row-indent', (depth * 16) + 'px');
+      summary.style.setProperty('--row-indent', ((depth + 1) * 16) + 'px');
       summary.setAttribute('aria-selected', String(node.id === selectedKey));
       if (node.id === selectedKey) summary.classList.add('selected');
       const label = document.createElement('span');
@@ -78,47 +150,51 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       row.dataset.treeKey = node.id;
       row.dataset.unsupported = String(node.unsupported);
       row.dataset.status = node.status;
-      row.style.setProperty('--row-indent', (depth * 16) + 'px');
+      row.style.setProperty('--row-indent', ((depth + 1) * 16) + 'px');
       row.setAttribute('aria-selected', String(node.id === selectedKey));
       if (node.id === selectedKey) row.classList.add('selected');
       if (reviewable) row.append(createReviewCheckbox(node, depth));
       const button = document.createElement('button');
       button.className = 'file';
       button.type = 'button';
-      button.title = node.path;
+      if (node.rename) {
+        renames.set(row, node.rename);
+        button.setAttribute('aria-label', node.path + ', ' + node.rename.action + ' from ' + getPath(node.rename.before));
+      } else {
+        button.title = node.path;
+      }
       const name = document.createElement('span');
       name.className = 'file-name';
       name.textContent = node.label;
+      button.append(name);
+      if (node.rename) {
+        const oldName = document.createElement('span');
+        oldName.className = 'old-name';
+        oldName.textContent = 'old: ' + node.rename.oldName;
+        button.append(oldName);
+      }
       if (node.unsupported) {
         const warning = document.createElement('span');
         warning.className = 'unsupported-warning';
         warning.textContent = '⚠';
         warning.title = 'Binary or non-UTF-8 file "' + node.path + '"; text diff is unavailable';
         warning.setAttribute('aria-label', warning.title);
-        button.append(name, warning);
-      } else {
-        button.append(name);
+        button.append(warning);
       }
       const detail = document.createElement('span');
       detail.className = 'detail';
-      if (node.layer === 'staged') {
+      if (node.showLayer) {
         const layer = document.createElement('span');
         layer.className = 'layer-badge';
-        layer.textContent = 'S';
-        layer.title = 'Staged';
-        layer.setAttribute('aria-label', layer.title);
+        layer.textContent = node.layer === 'staged' ? 'staged' : 'unstaged';
         detail.append(layer);
       }
-      const status = document.createElement('span');
-      status.className = 'status';
-      status.dataset.status = node.status;
-      if (node.layer) status.dataset.layer = node.layer;
-      status.textContent = node.status === 'unchanged' ? '' : node.status === 'added'
-        ? (node.layer === 'untracked' ? 'U' : 'A')
-        : ({ deleted: 'D', modified: 'M', renamed: 'R', copied: 'C', 'type-changed': 'T' }[node.status] ?? node.status.slice(0, 1).toUpperCase());
-      status.title = node.status.charAt(0).toUpperCase() + node.status.slice(1)
-        + (node.layer ? ' · ' + node.layer : '');
-      status.setAttribute('aria-label', status.title);
+      const statuses = [createStatusBadge(
+        node.status,
+        node.rename?.action ?? node.status,
+        node.rename?.onlyEditsUnstaged ? 'staged' : node.layer,
+      )];
+      if (node.rename?.edited) statuses.push(createStatusBadge('modified', 'modified', node.layer));
       const counts = document.createElement('span');
       counts.className = 'line-counts';
       if (node.addedLines !== undefined && node.addedLines > 0) {
@@ -139,7 +215,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       }
       appendCommentCount(detail, node.unresolvedComments, 'unresolved');
       appendCommentCount(detail, node.resolvedComments, 'resolved');
-      detail.append(counts, status);
+      detail.append(counts, ...statuses);
       row.append(button);
       if (node.status !== 'deleted') {
         const openFile = document.createElement('button');
@@ -157,6 +233,20 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
     list.append(item);
   }
   parent.append(list);
+}
+
+function createStatusBadge(status, description, layer) {
+  const badge = document.createElement('span');
+  badge.className = 'status';
+  badge.dataset.status = status;
+  if (layer) badge.dataset.layer = layer;
+  badge.textContent = status === 'unchanged' ? '' : status === 'added'
+    ? (layer === 'untracked' ? 'U' : 'A')
+    : ({ deleted: 'D', modified: 'M', renamed: 'R', copied: 'C', 'type-changed': 'T' }[status] ?? status.slice(0, 1).toUpperCase());
+  badge.title = description.charAt(0).toUpperCase() + description.slice(1)
+    + (layer ? ' · ' + layer : '');
+  badge.setAttribute('aria-label', badge.title);
+  return badge;
 }
 
 function appendCommentCount(container, count, state) {
@@ -178,7 +268,7 @@ function appendCommentCount(container, count, state) {
 function createReviewCheckbox(node, depth) {
   const wrapper = document.createElement('label');
   wrapper.className = 'review-checkbox';
-  wrapper.style.transform = 'translateX(' + (-depth * 16) + 'px)';
+  wrapper.style.transform = 'translateX(' + (-(depth + 1) * 16) + 'px)';
   const checkbox = document.createElement('input');
   checkbox.type = 'checkbox';
   checkbox.dataset.checkId = node.id;
@@ -231,6 +321,32 @@ tree.addEventListener('click', (event) => {
   }
 });
 
+/** Skips parts with a title, because their own tooltip would overlap the one of the row. */
+function getTooltipRow(element) {
+  return element?.closest('[title]') ? null : element?.closest('.file-row');
+}
+
+tree.addEventListener('mouseover', (event) => {
+  const row = getTooltipRow(event.target);
+  if (row && row === getTooltipRow(event.relatedTarget)) return;
+  hideTooltip();
+  if (row && renames.has(row)) tooltipTimer = setTimeout(() => showTooltip(row, mouseX), tooltipDelay);
+});
+tree.addEventListener('mousemove', (event) => {
+  mouseX = event.clientX;
+});
+tree.addEventListener('mouseleave', hideTooltip);
+tree.addEventListener('focusin', (event) => {
+  hideTooltip();
+  const row = event.target.closest('.file-row');
+  if (row && renames.has(row) && event.target.matches(':focus-visible')) showTooltip(row);
+});
+tree.addEventListener('focusout', hideTooltip);
+window.addEventListener('scroll', hideTooltip);
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') hideTooltip();
+});
+
 function sendSelection() {
   vscode.postMessage({
     type: 'selection',
@@ -251,10 +367,19 @@ window.addEventListener('message', (event) => {
     setOptions(commit, message.commits, message.selectedCommit, (value) => value.revision, (value) => value.subject + ' — ' + value.revision.slice(0, 8));
     commit.setAttribute('aria-label', message.currentBranch ? 'Commit on ' + message.currentBranch : 'Commit');
   } else if (message.type === 'nodes') {
-    tree.replaceChildren();
-    renderNodes(message.nodes, tree);
+    showNodes(message.nodes);
   } else if (message.type === 'status') {
-    status.textContent = message.message;
+    status.classList.toggle('loading', message.loading);
+    if (message.loading) {
+      const spinner = document.createElement('span');
+      spinner.className = 'codicon codicon-loading codicon-modifier-spin';
+      spinner.setAttribute('role', 'img');
+      spinner.setAttribute('aria-label', message.message);
+      spinner.title = message.message;
+      status.replaceChildren(spinner);
+    } else {
+      status.textContent = message.message;
+    }
     warning.hidden = !message.warning;
     warning.textContent = message.warning ? '⚠ ' + message.warning.text : '';
     warning.title = message.warning ? message.warning.details : '';

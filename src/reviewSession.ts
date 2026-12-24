@@ -63,6 +63,7 @@ export interface ReviewSessionState {
   /** Undefined while a new selection is loading, or when it cannot be loaded. */
   readonly review?: Review;
   readonly message: string;
+  readonly loading?: boolean;
   /** Set when the review is shown, but may be out of date. */
   readonly warning?: { readonly text: string; readonly details: string };
 }
@@ -128,6 +129,7 @@ export class ReviewSession {
         ? selection
         : { ...selection, base: undefined },
       message: 'Loading changes',
+      loading: true,
     });
     await this.load();
     void this.fetchBase(fetchIntervalMilliseconds, true);

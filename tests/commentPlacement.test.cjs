@@ -74,3 +74,11 @@ test('follows a renamed file, but not a copied one', () => {
   assert.equal(placeThreads([thread()], [renamed]).get(renamed).length, 1);
   assert.equal(placeThreads([thread()], [copied]).size, 0);
 });
+
+test('keeps comments of a staged rename when the file is renamed again', () => {
+  const renamed = file('unstaged', 'commented line', {
+    path: 'c.txt', previousPath: 'a.txt', stagedPath: 'b.txt', status: 'renamed',
+  });
+  const staged = thread({ path: 'b.txt', layer: 'staged' });
+  assert.equal(placeThreads([staged], [renamed]).get(renamed).length, 1);
+});

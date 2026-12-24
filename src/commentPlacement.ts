@@ -14,10 +14,11 @@ export interface PlacedThread {
 
 export function isThreadOnFile(
   thread: StoredReviewCommentThread,
-  file: Pick<FileChange, 'path' | 'previousPath' | 'status'>,
+  file: Pick<FileChange, 'path' | 'previousPath' | 'stagedPath' | 'status'>,
 ): boolean {
   return thread.path === file.path
-    || (file.status === 'renamed' && thread.path === file.previousPath);
+    || (file.status === 'renamed'
+      && (thread.path === file.previousPath || thread.path === file.stagedPath));
 }
 
 /**

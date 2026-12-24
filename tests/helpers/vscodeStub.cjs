@@ -152,6 +152,7 @@ async function openView(t, root, context = createContext()) {
   const posted = [];
   let receive;
   provider.resolveWebviewView({
+    visible: true,
     webview: {
       asWebviewUri: (uri) => uri,
       cspSource: 'test',
@@ -165,6 +166,7 @@ async function openView(t, root, context = createContext()) {
         if (message.type === 'nodes') shown.nodes = message.nodes;
         if (message.type === 'status') {
           shown.status = message.message;
+          shown.loading = message.loading;
           shown.warning = message.warning;
         }
       },

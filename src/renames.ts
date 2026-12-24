@@ -1,0 +1,179 @@
+import path from 'node:path';
+import type { FileChange } from './comparison';
+
+/** Like Git, treat a file as renamed when at least half of its content is the same. */
+const minimumSimilarity = 0.5;
+/** Comparing more pairs than this takes too long. Identical files are still matched. */
+const maximumPairs = 10_000;
+
+/**
+ * Combines files that were renamed without telling Git. Git reports these as a deleted
+ * file and an untracked one.
+ */
+export function combineRenames(files: readonly FileChange[]): FileChange[] {
+  const deleted = files.filter((file) =>
+    file.layer === 'unstaged' && file.status === 'deleted' && file.previousContent?.length);
+  const added = files.filter((file) =>
+    file.layer === 'untracked' && file.currentContent?.length);
+  const compareLines = deleted.length * added.length <= maximumPairs;
+
+  const linesByContent = new Map<Buffer, ReadonlyMap<string, number>>();
+  const getLines = (content: Buffer): ReadonlyMap<string, number> => {
+    const lines = linesByContent.get(content) ?? countLines(content);
+    linesByContent.set(content, lines);
+    return lines;
+  };
+  const pairs = deleted.flatMap((before) => added.map((after) => {
+    const [first, second] = [before.previousContent!, after.currentContent!];
+    return {
+      before,
+      after,
+      similarity: first.equals(second)
+        ? 1
+        : compareLines && canBeSimilar(first, second)
+          // Identical files come first, also when only the order of the lines differs.
+          ? Math.min(0.99, getSimilarity(getLines(first), getLines(second), first, second))
+          : 0,
+      hasSameName: path.posix.basename(before.path) === path.posix.basename(after.path),
+    };
+  })).filter(({ similarity }) => similarity >= minimumSimilarity)
+    .sort((left, right) => right.similarity - left.similarity
+      || Number(right.hasSameName) - Number(left.hasSameName));
+
+  const matched = new Set<FileChange>();
+  const renames = new Map<FileChange, FileChange>();
+  for (const { before, after } of pairs) {
+    if (!matched.has(before) && !matched.has(after)) {
+      matched.add(before).add(after);
+      renames.set(after, {
+        path: after.path,
+        previousPath: before.path,
+        status: 'renamed',
+        layer: 'unstaged',
+        previousContent: before.previousContent,
+        currentContent: after.currentContent,
+      });
+    }
+  }
+  return files.flatMap((file) => renames.get(file) ?? (matched.has(file) ? [] : file));
+}
+
+/**
+ * Combines a staged rename, such as after `git mv`, with the unstaged changes of the same
+ * file. A rename with staged edits stays separate, because those edits can be reviewed.
+ */
+export function combineStagedRenames(files: readonly FileChange[]): FileChange[] {
+  const stagedRenames = new Map(files
+    .filter((file) => file.layer === 'staged' && file.status === 'renamed'
+      && file.previousContent && file.currentContent?.equals(file.previousContent))
+    .map((file) => [file.path, file]));
+
+  const combined = new Set<FileChange>();
+  const changes = files.map((file): FileChange => {
+    if (file.layer !== 'unstaged' || (file.status !== 'modified' && file.status !== 'renamed')) {
+      return file;
+    }
+    const staged = stagedRenames.get(file.previousPath ?? file.path);
+    // A file that was moved back to where it came from is not renamed.
+    if (!staged || staged.previousPath === file.path) {
+      return file;
+    }
+    combined.add(staged);
+    return {
+      ...file,
+      status: 'renamed',
+      previousPath: staged.previousPath,
+      stagedPath: staged.path,
+    };
+  });
+  return changes.filter((file) => !combined.has(file));
+}
+
+/** Says whether the folder of a file changed, its name, or both. */
+export function getRenameAction(
+  before: string,
+  after: string,
+): 'moved' | 'renamed' | 'moved and renamed' {
+  if (path.posix.basename(before) === path.posix.basename(after)) {
+    return 'moved';
+  }
+  return path.posix.dirname(before) === path.posix.dirname(after) ? 'renamed' : 'moved and renamed';
+}
+
+/** Returns only the part of the old path that is needed next to the new file name. */
+export function getOldName(before: string, after: string): string {
+  switch (getRenameAction(before, after)) {
+    case 'moved':
+      return `${path.posix.dirname(before)}/`;
+    case 'renamed':
+      return path.posix.basename(before);
+    case 'moved and renamed':
+      return before;
+  }
+}
+
+/** Ignores line endings, because Git can convert them. */
+export function hasEdits({ previousContent, currentContent }: FileChange): boolean {
+  const normalize = (content: Buffer | undefined): string | undefined => {
+    const text = content?.toString('latin1');
+    return content?.includes(0) ? text : text?.replace(/\r\n/g, '\n');
+  };
+  return normalize(previousContent) !== normalize(currentContent);
+}
+
+/** A path, split into the part that a rename changed and what is around it. */
+export interface RenamedPath {
+  readonly start: string;
+  readonly changed: string;
+  readonly end: string;
+}
+
+/** Finds which part of a path differs, in whole words and folder names. */
+export function splitRename(
+  before: string,
+  after: string,
+): { readonly before: RenamedPath; readonly after: RenamedPath } {
+  const [first, second] = [before, after].map((value) => value.split(/(?<=[/._\- ])|(?=[/._\- ])/));
+  const shortest = Math.min(first.length, second.length);
+  let startCount = 0;
+  while (startCount < shortest && first[startCount] === second[startCount]) {
+    startCount++;
+  }
+  let endCount = 0;
+  while (endCount < shortest - startCount && first.at(-1 - endCount) === second.at(-1 - endCount)) {
+    endCount++;
+  }
+  const split = (parts: readonly string[]): RenamedPath => ({
+    start: parts.slice(0, startCount).join(''),
+    changed: parts.slice(startCount, parts.length - endCount).join(''),
+    end: parts.slice(parts.length - endCount).join(''),
+  });
+  return { before: split(first), after: split(second) };
+}
+
+function canBeSimilar(first: Buffer, second: Buffer): boolean {
+  return Math.min(first.length, second.length)
+    >= minimumSimilarity * Math.max(first.length, second.length);
+}
+
+/** Returns which part of the largest file consists of lines that are in both. */
+function getSimilarity(
+  firstLines: ReadonlyMap<string, number>,
+  secondLines: ReadonlyMap<string, number>,
+  first: Buffer,
+  second: Buffer,
+): number {
+  let sameLength = 0;
+  for (const [line, count] of firstLines) {
+    sameLength += line.length * Math.min(count, secondLines.get(line) ?? 0);
+  }
+  return sameLength / Math.max(first.length, second.length);
+}
+
+function countLines(content: Buffer): Map<string, number> {
+  const lines = new Map<string, number>();
+  for (const line of content.toString('latin1').match(/[^\n]*\n|[^\n]+$/g) ?? []) {
+    lines.set(line, (lines.get(line) ?? 0) + 1);
+  }
+  return lines;
+}
