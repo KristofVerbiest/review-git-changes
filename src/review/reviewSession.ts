@@ -9,7 +9,7 @@ import type {
 } from '../git/comparison';
 import type { FileContents } from '../git/fileContents';
 import { ComparisonError, splitIntoChunks } from '../git/gitCommand';
-import { getReviewKey } from '../storage/reviewState';
+import { getReviewKey, type ReviewSource } from '../storage/reviewState';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import {
   buildReviewTree,
@@ -21,8 +21,6 @@ import {
   type FileNode,
   type ReviewTreeNode,
 } from './reviewTree';
-
-export type ReviewMode = 'local' | 'branch' | 'commit';
 
 export type ReviewEngine = Pick<
   GitComparisonEngine,
@@ -40,21 +38,15 @@ export type ReviewEngine = Pick<
 >;
 
 /** What the user can choose from, and what is chosen. */
-export interface ReviewSelection {
-  readonly mode: ReviewMode;
+export interface ReviewSelection extends ReviewSource {
   readonly branches: readonly string[];
   readonly commits: readonly CommitSummary[];
   /** True when there are older commits that are not listed yet. */
   readonly hasMoreCommits: boolean;
   readonly currentBranch?: string;
-  readonly targetBranch?: string;
   /** What the target branch is compared with. Only known after loading a branch review. */
   readonly base?: BranchBase;
-  readonly selectedCommit?: string;
 }
-
-/** The part of a selection that is needed to open the same review again. */
-export type ReviewSource = Pick<ReviewSelection, 'mode' | 'targetBranch' | 'selectedCommit'>;
 
 export interface Review {
   readonly source: ReviewSource;

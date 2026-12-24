@@ -1,6 +1,7 @@
 import type { ChangeLayer, FileChangeStatus } from '../git/comparison';
 import type { getRenameAction, splitRename } from '../git/renames';
-import type { ReviewMode, ReviewSelection, ReviewSessionState } from '../review/reviewSession';
+import type { ReviewSelection, ReviewSessionState } from '../review/reviewSession';
+import type { ReviewMode } from '../storage/reviewState';
 
 // The messages between the extension and media/review.js, which is checked against these
 // types too. Do not import vscode here, because the script does not have it.

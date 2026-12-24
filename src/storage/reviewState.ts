@@ -2,6 +2,15 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { GitComparison } from '../git/comparison';
 
+export type ReviewMode = 'local' | 'branch' | 'commit';
+
+/** The part of a selection that is needed to open the same review again. */
+export interface ReviewSource {
+  readonly mode: ReviewMode;
+  readonly targetBranch?: string;
+  readonly selectedCommit?: string;
+}
+
 type ComparisonIdentity = Pick<
   GitComparison,
   'mode' | 'baseRevision' | 'targetRevision' | 'targetBranch' | 'commit'

@@ -8,6 +8,7 @@ import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renam
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
 import type { ReviewCommentReport } from './reviewCommentTools';
+import type { ReviewSource } from '../storage/reviewState';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import {
   fetchRemoteBranch,
@@ -18,7 +19,6 @@ import {
   ReviewSession,
   type Review,
   type ReviewSessionState,
-  type ReviewSource,
 } from '../review/reviewSession';
 import { getWebviewHtml } from './webview';
 import type {

@@ -6,7 +6,8 @@ import type { FileChange } from '../git/comparison';
 import { decodeText, DiffContentStore } from '../core/diffContent';
 import type { FileContents } from '../git/fileContents';
 import type { ReviewCommentController } from './reviewComments';
-import type { Review, ReviewSource } from '../review/reviewSession';
+import type { Review } from '../review/reviewSession';
+import type { ReviewSource } from '../storage/reviewState';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import { getFileNodes } from '../review/reviewTree';
 

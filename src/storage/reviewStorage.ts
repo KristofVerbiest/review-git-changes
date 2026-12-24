@@ -1,5 +1,5 @@
 import type { StoredReviewCommentThread } from '../core/reviewCommentState';
-import type { ReviewSource } from '../review/reviewSession';
+import type { ReviewSource } from './reviewState';
 
 /** The part of VS Code's Memento that is needed to store reviews. */
 export interface KeyValueStore {

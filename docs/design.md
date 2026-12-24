@@ -76,8 +76,9 @@ layer can use `core/`.
 | `media/` | Drawing the view and reporting what the user does in it | Keep review state, or decide what to show |
 
 - Only `vscode/` and `extension.ts` import `vscode`. The other layers can therefore be tested
-  without VS Code, and `tests/layers.test.cjs` checks it.
-- One dependency points the wrong way: `storage/` uses the type `ReviewSource` from `review/`.
+  without VS Code.
+- A layer only uses the layers below it, also for types. `tests/layers.test.cjs` checks both
+  rules.
 
 ## Concepts
 
@@ -173,7 +174,7 @@ flowchart TD
 - **`reviewTree`**: orders files in folders, and identifies the content that was ticked.
 - **`commentPlacement`**: decides in which files a thread is shown, and where.
 - **`reviewStorage`**: reads and writes everything that is remembered, and checks its version.
-- **`reviewState`**: makes the review key.
+- **`reviewState`**: describes how to find a review again: its source and its key.
 - **`commentAnchor`**: finds commented lines again, and moves lines along with edits.
 - **`reviewCommentState`**: the stored form of a thread, and the changes that can be made to it.
 - **`diffContent`**: decides what counts as text, and holds the text of open diffs.

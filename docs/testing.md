@@ -32,13 +32,15 @@ Higher levels are more realistic, but slower. They have fewer tests.
 | --- | --- | --- | --- | --- |
 | Static | Both sides of the webview messages agree, and layers are respected | | | `npm run compile`, `layers` |
 | Pure logic | Rules for text, trees, anchors, threads, keys and versions | | | `commentPlacement`, `diffContent`, `renames`, `repository`, `reviewCommentState`, `reviewState`, `reviewTree`, `version` |
+| Webview script | The view shows what it receives, and reports what the user does | The script and HTML of the view | Browser (jsdom), the extension | `webview` |
 | Storage | What is stored, refused and deleted | | VS Code storage | `reviewStorage` |
 | Git | Git's output is understood correctly | Git, files | | `branchBase`, `comparison`, `lineChanges` |
 | Session | Loads, refreshes and fetches that overlap | | Git engine, storage | `reviewSession` |
 | Extension | The parts work together, from message to view, diff and storage | Git, files | VS Code | `reviewProvider`, `reviewDocuments`, `reviewPersistence` |
 | Real VS Code | The extension starts, and VS Code behaves as the stub assumes | Everything | | `vscode/suite` |
 
-- The first six levels run with `npm test`, and the last one with `npm run test:vscode`.
+- All levels but the last run with `npm test`. The last one runs with
+  `npm run test:vscode`.
 - `reviewSession` uses a fake Git engine, because a test can then hold back a result and decide
   what happens first. Real Git cannot be controlled like that.
 
@@ -52,7 +54,9 @@ flowchart TD
   timing -->|yes| session[reviewSession,<br/>with a fake engine]
   timing -->|no| pure{Logic without<br/>VS Code?}
   pure -->|yes| pureTest[Test of that module]
-  pure -->|no| stub{Can the stub<br/>show it?}
+  pure -->|no| script{Only the<br/>webview script?}
+  script -->|yes| webviewTest[webview]
+  script -->|no| stub{Can the stub<br/>show it?}
   stub -->|yes| extension[reviewProvider, reviewDocuments<br/>or reviewPersistence]
   stub -->|no| suite[vscode/suite,<br/>and a manual check]
 ```
@@ -69,6 +73,8 @@ In `tests/helpers/`:
 - **`gitRepository`**: makes a temporary repository, and removes it after the test.
 - **`vscodeStub`**: replaces the `vscode` module, opens the view, and acts as the user, the
   editor and the Git extension.
+- **`webviewPage`**: runs the real script and HTML of the view in jsdom, and records the messages
+  that it sends.
 - **`memento`**: VS Code storage in memory. Pass the same one twice to simulate a restart.
 
 In `tests/vscode/`:
@@ -97,8 +103,8 @@ Runs on every push to `master` and for every pull request:
 
 Check these by hand after a change that affects them:
 
-- **The webview script:** `media/review.js` is type-checked, but only a few of its actions run
-  in the VS Code test.
+- **Layout of the view:** jsdom does not lay out the page, so the position of the tooltip and
+  what fits in a row are not tested.
 - **Copilot:** the tests call the tools or the provider directly. Whether an agent uses them
   well is not tested.
 - **Restart:** restoring diffs is only tested with the stub.

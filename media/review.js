@@ -1,5 +1,5 @@
 /**
- * @import { ReviewMode } from '../src/review/reviewSession'
+ * @import { ReviewMode } from '../src/storage/reviewState'
  * @import { RenamedPath } from '../src/git/renames'
  * @import { ChangeLayer, FileChangeStatus } from '../src/git/comparison'
  * @import {
