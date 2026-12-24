@@ -3,6 +3,7 @@ import type { ReviewSource } from '../review/reviewSession';
 
 /** The part of VS Code's Memento that is needed to store reviews. */
 export interface KeyValueStore {
+  keys(): readonly string[];
   get<T>(key: string): T | undefined;
   update(key: string, value: unknown): PromiseLike<void>;
 }
@@ -28,6 +29,9 @@ interface StoredSource {
 }
 
 const formatVersion = 2;
+const commentsPrefix = 'comments:';
+/** Version 0.2.0 stored comments under these keys. They are no longer used, only deleted. */
+const obsoleteCommentsPrefix = 'review-comments:';
 
 /** Stores the comments and the reviewed files of each review. */
 export class ReviewStorage {
@@ -46,6 +50,26 @@ export class ReviewStorage {
   ): Promise<void> {
     const stored: StoredComments = { version: formatVersion, threads };
     await this.comments.update(getCommentsKey(reviewKey), stored);
+  }
+
+  async deleteThreads(reviewKey: string): Promise<void> {
+    await this.comments.update(getCommentsKey(reviewKey), undefined);
+  }
+
+  /** Returns the comments of all reviews in this workspace, also of deleted branches. */
+  getAllThreads(): readonly StoredReviewCommentThread[] {
+    const threads = this.getAllCommentsKeys().flatMap((key) =>
+      (key.startsWith(obsoleteCommentsPrefix)
+        ? this.comments.get<readonly StoredReviewCommentThread[]>(key)
+        : this.read<StoredComments>(this.comments, key)?.threads) ?? []);
+    // Older versions kept the original of comments that they converted.
+    return [...new Map(threads.map((thread) => [thread.id, thread])).values()];
+  }
+
+  async deleteAllThreads(): Promise<void> {
+    for (const key of this.getAllCommentsKeys()) {
+      await this.comments.update(key, undefined);
+    }
   }
 
   getReviewedFiles(reviewKey: string): readonly string[] {
@@ -78,6 +102,11 @@ export class ReviewStorage {
     await this.comments.update(getBaseKey(reviewKey), stored);
   }
 
+  private getAllCommentsKeys(): string[] {
+    return this.comments.keys().filter((key) =>
+      key.startsWith(commentsPrefix) || key.startsWith(obsoleteCommentsPrefix));
+  }
+
   private read<T extends { readonly version: number }>(
     store: KeyValueStore,
     key: string,
@@ -99,7 +128,7 @@ function getBaseKey(reviewKey: string): string {
 }
 
 function getCommentsKey(reviewKey: string): string {
-  return `comments:${reviewKey}`;
+  return `${commentsPrefix}${reviewKey}`;
 }
 
 function getReviewedKey(reviewKey: string): string {

@@ -475,6 +475,32 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     void this.session?.commentsChanged();
   }
 
+  /** Deletes all comments of the open review, or of all reviews in this workspace. */
+  async deleteComments(scope: 'review' | 'workspace'): Promise<void> {
+    const reviewKey = scope === 'review' ? (await this.getLoadedReview()).key : undefined;
+    const threads = reviewKey === undefined
+      ? this.storage.getAllThreads()
+      : this.storage.getThreads(reviewKey);
+    const place = scope === 'review' ? 'this review' : 'all reviews in this workspace';
+    if (threads.length === 0) {
+      void vscode.window.showInformationMessage(`There are no comments in ${place}.`);
+      return;
+    }
+
+    const unresolved = threads.filter(({ resolved }) => !resolved).length;
+    const confirmation = await vscode.window.showWarningMessage(
+      `Delete ${threads.length} comment${threads.length === 1 ? '' : 's'} in ${place}?`,
+      {
+        modal: true,
+        detail: `${unresolved} unresolved. Replies are deleted too. This cannot be undone.`,
+      },
+      'Delete',
+    );
+    if (confirmation === 'Delete') {
+      await this.comments.deleteAll(reviewKey);
+    }
+  }
+
   async getReviewComments(
     includeResolved = false,
   ): Promise<{ readonly comparison: string; readonly threads: readonly ReviewCommentReport[] }> {

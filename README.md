@@ -40,6 +40,7 @@ The tools work with Copilot Chat in VS Code, not with the hosted GitHub Copilot 
 
 ## Good to know
 
+- To delete many comments at once, use the **...** menu of the view.
 - Comments are stored in your VS Code workspace. They are not posted to
   GitHub, Azure DevOps, or any other Git host.
 - If you use the Copilot tools, your comments are shared with Copilot.
