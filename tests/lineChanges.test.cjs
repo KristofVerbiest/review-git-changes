@@ -1,47 +1,57 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { getLineChangeCounts } = require('../out/lineChanges.js');
+const { GitComparisonEngine } = require('../out/comparison.js');
+const { parseLineCounts } = require('../out/lineChanges.js');
+const { createRepository } = require('./helpers/gitRepository.cjs');
 
-test('counts lines added to a file', () => {
+test('reads counts of normal, renamed and binary files', () => {
   assert.deepEqual(
-    getLineChangeCounts(Buffer.from('first\n'), Buffer.from('first\nsecond\nthird\n')),
-    { added: 2, removed: 0 },
+    [...parseLineCounts('1\t2\ta\tb.txt\0003\t0\t\0old.txt\0new.txt\0-\t-\timage.png\0')],
+    [
+      ['a\tb.txt', { added: 1, removed: 2 }],
+      ['new.txt', { added: 3, removed: 0 }],
+      ['image.png', undefined],
+    ],
   );
+  assert.equal(parseLineCounts('').size, 0);
 });
 
-test('counts removed and added lines in an edit', () => {
+test('counts lines of every kind of local change', async (t) => {
+  const { root, git, write, commitAll } = createRepository(t);
+  write('.gitattributes', 'marked.txt -diff\n');
+  const text = Array.from({ length: 9 }, (_, index) => `line ${index}\n`).join('');
+  for (const name of ['edited', 'deleted', 'endings', 'marked', 'moved']) write(`${name}.txt`, `${name}\n${text}`);
+  write('binary.bin', Buffer.from([0, 1]));
+  commitAll('Initial');
+  write('edited.txt', `changed\n${text}`);
+  write('endings.txt', `endings\n${text}`.replaceAll('\n', '\r\n'));
+  write('marked.txt', 'changed\n');
+  write('binary.bin', Buffer.from([0, 2]));
+  git('rm', '-q', 'deleted.txt');
+  require('node:fs').renameSync(`${root}/moved.txt`, `${root}/[moved].txt`);
+  write('[moved].txt', `moved\n${text}more\n`);
+  write('no-newline.txt', 'a\nb');
+  write('empty.txt', '');
+  write('latin1.txt', Buffer.from([0x61, 0xe9, 0x0a]));
+  write('zero.bin', Buffer.from([0x61, 0]));
+
+  const { files } = await new GitComparisonEngine(root).getUncommittedChanges();
   assert.deepEqual(
-    getLineChangeCounts(Buffer.from('before\nkeep\n'), Buffer.from('after\nkeep\n')),
-    { added: 1, removed: 1 },
+    Object.fromEntries(files.map(({ path, lineChanges, unsupported }) => [
+      path,
+      unsupported ? 'unsupported' : lineChanges && [lineChanges.added, lineChanges.removed],
+    ])),
+    {
+      'edited.txt': [1, 1],
+      'deleted.txt': [0, 10],
+      'endings.txt': [0, 0],
+      'marked.txt': undefined,
+      'binary.bin': 'unsupported',
+      '[moved].txt': [1, 0],
+      'no-newline.txt': [2, 0],
+      'empty.txt': [0, 0],
+      'latin1.txt': 'unsupported',
+      'zero.bin': 'unsupported',
+    },
   );
-});
-
-test('counts complete file additions and deletions', () => {
-  assert.deepEqual(getLineChangeCounts(undefined, Buffer.from('a\nb\n')), {
-    added: 2,
-    removed: 0,
-  });
-  assert.deepEqual(getLineChangeCounts(Buffer.from('a\nb\n'), undefined), {
-    added: 0,
-    removed: 2,
-  });
-});
-
-test('counts lines when files do not end with a newline', () => {
-  assert.deepEqual(getLineChangeCounts(undefined, Buffer.from('a\nb')), {
-    added: 2,
-    removed: 0,
-  });
-  assert.deepEqual(getLineChangeCounts(Buffer.from('a\nb'), Buffer.from('a\nb\nc')), {
-    added: 1,
-    removed: 0,
-  });
-});
-
-test('ignores line-ending-only changes and returns no counts for binary content', () => {
-  assert.deepEqual(
-    getLineChangeCounts(Buffer.from('first\r\nsecond\r\n'), Buffer.from('first\nsecond\n')),
-    { added: 0, removed: 0 },
-  );
-  assert.equal(getLineChangeCounts(Buffer.from([0, 1]), Buffer.from('text\n')), undefined);
 });

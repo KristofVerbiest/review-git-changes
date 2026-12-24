@@ -47,6 +47,17 @@ function findChange(comparison, filePath, layer) {
   );
 }
 
+/** Reads both sides of all changes, and adds them to the changes. */
+async function withContents(engine, comparison) {
+  const contents = await engine.readContents(comparison.files);
+  return { ...comparison, files: comparison.files.map((file) => ({ ...file, ...contents.get(file) })) };
+}
+
+async function getUncommittedChanges(repositoryPath) {
+  const engine = new GitComparisonEngine(repositoryPath);
+  return withContents(engine, await engine.getUncommittedChanges());
+}
+
 test('compares a branch from its merge base and reads both revisions', async (t) => {
   const repositoryPath = await createRepository(t);
   await writeRepositoryFile(repositoryPath, 'shared.txt', 'base\n');
@@ -68,8 +79,8 @@ test('compares a branch from its merge base and reads both revisions', async (t)
   await writeRepositoryFile(repositoryPath, 'base-only.txt', 'base branch change\n');
   await commitFiles(repositoryPath, 'base branch changes');
 
-  const comparison = await new GitComparisonEngine(repositoryPath)
-    .compareBranches('feature', main);
+  const engine = new GitComparisonEngine(repositoryPath);
+  const comparison = await withContents(engine, await engine.compareBranches('feature', main));
 
   assert.equal(comparison.mode, 'branch');
   assert.equal(comparison.baseRevision, mergeBase);
@@ -109,8 +120,8 @@ test('compares a commit to its parent even when it is not checked out', async (t
   const selectedCommit = await commitFiles(repositoryPath, 'selected commit');
   git(repositoryPath, ['switch', 'main']);
 
-  const comparison = await new GitComparisonEngine(repositoryPath)
-    .compareCommit(selectedCommit);
+  const engine = new GitComparisonEngine(repositoryPath);
+  const comparison = await withContents(engine, await engine.compareCommit(selectedCommit));
 
   assert.equal(comparison.mode, 'commit');
   assert.equal(comparison.baseRevision, parent);
@@ -119,15 +130,16 @@ test('compares a commit to its parent even when it is not checked out', async (t
   assert.equal(findChange(comparison, 'file.txt').currentContent.toString(), 'commit content\n');
 });
 
-test('reports a root commit without a parent', async (t) => {
+test('compares the first commit with an empty tree', async (t) => {
   const repositoryPath = await createRepository(t);
-  await writeRepositoryFile(repositoryPath, 'root.txt', 'root\n');
+  await writeRepositoryFile(repositoryPath, 'root.txt', 'one\ntwo\n');
   const rootCommit = await commitFiles(repositoryPath, 'root');
 
-  await assert.rejects(
-    () => new GitComparisonEngine(repositoryPath).compareCommit(rootCommit),
-    (error) => error instanceof ComparisonError && error.code === 'commit-without-parent',
-  );
+  const comparison = await new GitComparisonEngine(repositoryPath).compareCommit(rootCommit);
+  assert.equal(comparison.baseRevision, undefined);
+  const [file] = comparison.files;
+  assert.equal(file.status, 'added');
+  assert.deepEqual(file.lineChanges, { added: 2, removed: 0 });
 });
 
 test('returns staged, unstaged, and untracked content without altering the index', async (t) => {
@@ -140,7 +152,7 @@ test('returns staged, unstaged, and untracked content without altering the index
   await writeRepositoryFile(repositoryPath, 'new file.txt', 'untracked\n');
 
   const indexBefore = await readFile(path.join(repositoryPath, '.git', 'index'));
-  const comparison = await new GitComparisonEngine(repositoryPath).getUncommittedChanges();
+  const comparison = await getUncommittedChanges(repositoryPath);
   const indexAfter = await readFile(path.join(repositoryPath, '.git', 'index'));
 
   assert.equal(comparison.mode, 'uncommitted');
@@ -166,7 +178,7 @@ test('returns staged additions and deletions accurately', async (t) => {
   await writeRepositoryFile(repositoryPath, 'add.txt', 'add\n');
   git(repositoryPath, ['add', '--all']);
 
-  const comparison = await new GitComparisonEngine(repositoryPath).getUncommittedChanges();
+  const comparison = await getUncommittedChanges(repositoryPath);
 
   assert.equal(findChange(comparison, 'add.txt', 'staged').status, 'added');
   assert.equal(findChange(comparison, 'add.txt', 'staged').previousContent, undefined);
@@ -181,7 +193,7 @@ test('supports staged changes in a repository with no commits', async (t) => {
   await writeRepositoryFile(repositoryPath, 'first.txt', 'first commit content\n');
   git(repositoryPath, ['add', '--', 'first.txt']);
 
-  const comparison = await new GitComparisonEngine(repositoryPath).getUncommittedChanges();
+  const comparison = await getUncommittedChanges(repositoryPath);
 
   assert.equal(comparison.baseRevision, undefined);
   assert.equal(findChange(comparison, 'first.txt', 'staged').status, 'added');
@@ -224,7 +236,8 @@ test('lists local branches and recent commits for review selection', async (t) =
 
   const engine = new GitComparisonEngine(repositoryPath);
   const branches = await engine.listLocalBranches();
-  const commits = await engine.listCommitsOnBranch('feature/selector-test');
+  const { commits, hasMore } = await engine.listCommitsOnBranch('feature/selector-test', 2);
+  assert.equal(hasMore, false);
 
   assert.deepEqual(branches, ['feature/selector-test', 'main']);
   assert.deepEqual(
@@ -233,4 +246,14 @@ test('lists local branches and recent commits for review selection', async (t) =
   );
   assert.equal(commits[0].subject, 'second commit');
   assert.equal(commits.some((commit) => commit.revision === mainOnlyCommit), false);
+
+  const limited = await engine.listCommitsOnBranch('feature/selector-test', 1);
+  assert.deepEqual(limited.commits.map(({ revision }) => revision), [secondCommit]);
+  assert.equal(limited.hasMore, true);
+  assert.deepEqual(
+    await engine.findCommitOnBranch(firstCommit, 'feature/selector-test'),
+    { revision: firstCommit, subject: 'initial commit' },
+  );
+  assert.equal(await engine.findCommitOnBranch(mainOnlyCommit, 'feature/selector-test'), undefined);
+  assert.equal(await engine.findCommitOnBranch('0'.repeat(40), 'feature/selector-test'), undefined);
 });

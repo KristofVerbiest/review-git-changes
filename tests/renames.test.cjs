@@ -1,11 +1,14 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { combineRenames, combineStagedRenames, getOldName, getRenameAction, hasEdits, splitRename } = require('../out/renames.js');
+const { combineRenames: combine, combineStagedRenames, getOldName, getRenameAction, hasEdits, splitRename } = require('../out/renames.js');
+
+/** The changes in these tests include their own contents. */
+const combineRenames = (files) => combine(files, new Map(files.map((file) => [file, file])));
 
 const lines = (count, prefix = 'line') =>
   Array.from({ length: count }, (_, index) => `${prefix} ${index}\n`).join('');
 const deleted = (path, text, layer = 'unstaged') => ({
-  path, status: 'deleted', layer, previousContent: Buffer.from(text), currentContent: undefined,
+  path, status: 'deleted', layer, previous: { objectId: text }, previousContent: Buffer.from(text), currentContent: undefined,
 });
 const added = (path, text) => ({
   path, status: 'added', layer: 'untracked', previousContent: undefined, currentContent: Buffer.from(text),
@@ -18,7 +21,8 @@ test('combines a renamed file, also when it was edited', () => {
   assert.equal(exact.status, 'renamed');
   assert.equal(exact.layer, 'unstaged');
   assert.equal(exact.previousPath, 'old.txt');
-  assert.equal(exact.previousContent.toString(), lines(9));
+  assert.deepEqual(exact.previous, { objectId: lines(9) });
+  assert.deepEqual(exact.lineChanges, { added: 0, removed: 0 });
 
   assert.deepEqual(
     summarize(combineRenames([deleted('old.txt', lines(9)), added('new.txt', `${lines(9)}more\n`)])),
@@ -53,8 +57,8 @@ test('uses each file once, with the best match first', () => {
 
 const change = (status, layer, previousPath, path, before, after) => ({
   path, ...previousPath && { previousPath }, status, layer,
-  previousContent: Buffer.from(before),
-  currentContent: after === undefined ? undefined : Buffer.from(after),
+  previous: { objectId: before },
+  current: after === undefined ? undefined : { objectId: after },
 });
 
 test('combines a staged rename with unstaged changes', () => {
@@ -92,11 +96,13 @@ test('shortens the old path to what differs', () => {
   assert.equal(getOldName('src/old/a.ts', 'src/b.ts'), 'src/old/a.ts');
 });
 
-test('ignores line endings when looking for edits', () => {
-  const edited = (before, after) => hasEdits(change('renamed', undefined, 'a', 'b', before, after));
-  assert.equal(edited('one\ntwo\n', 'one\r\ntwo\r\n'), false);
-  assert.equal(edited('one\n', 'one'), true);
-  assert.equal(edited('\0\n', '\0\r\n'), true);
+test('tells whether a renamed file was edited too', () => {
+  const edited = (before, after, lineChanges) =>
+    hasEdits({ ...change('renamed', undefined, 'a', 'b', before, after), lineChanges });
+  assert.equal(edited('one', 'two', { added: 0, removed: 0 }), false);
+  assert.equal(edited('one', 'two', { added: 0, removed: 1 }), true);
+  assert.equal(edited('one', 'one'), false);
+  assert.equal(edited('one', 'two'), true);
 });
 
 test('tells moving and renaming apart', () => {

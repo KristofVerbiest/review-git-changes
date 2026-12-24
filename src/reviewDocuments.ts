@@ -1,10 +1,10 @@
-import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { splitLines } from './commentAnchor';
 import { placeThreads, type PlacedThread } from './commentPlacement';
 import type { FileChange } from './comparison';
 import { decodeText, DiffContentStore } from './diffContent';
+import type { FileContents } from './fileContents';
 import type { ReviewCommentController } from './reviewComments';
 import type { Review, ReviewSource } from './reviewSession';
 import type { ReviewStorage } from './reviewStorage';
@@ -36,6 +36,8 @@ interface DiffQuery {
 export interface LoadedReview {
   readonly review: Review;
   readonly rootPath: string;
+  /** Makes sure that the contents of a change are in the review, if it can be read. */
+  loadContents(change: FileChange): Promise<void>;
 }
 
 /**
@@ -101,18 +103,27 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     throw vscode.FileSystemError.NoPermissions(uri);
   }
 
-  /** Prepares both sides of a change, so that a diff of them can be opened. */
-  async addDiff(
+  /** Returns a function that says whether a diff of a change is open now. */
+  findOpenChanges(reviewKey: string): (change: FileChange) => boolean {
+    const openIds = new Set([...this.documents.values()].map(getDocumentId));
+    return (change) => (['before', 'after'] as const)
+      .some((side) => openIds.has(getChangeId(reviewKey, change, side)));
+  }
+
+  /**
+   * Prepares both sides of a change, so that a diff of them can be opened. The contents of
+   * the change must be loaded.
+   */
+  addDiff(
     review: Review,
     change: FileChange,
     rootPath: string,
-  ): Promise<{ readonly before: vscode.Uri; readonly after: vscode.Uri }> {
+  ): { readonly before: vscode.Uri; readonly after: vscode.Uri } {
     const filePath = path.join(rootPath, change.path);
     const isWorkingFile = review.mode === 'uncommitted'
       && change.layer !== 'staged'
-      && change.currentContent !== undefined
       // A symbolic link would open the file that it points to.
-      && await lstat(filePath).then((stat) => stat.isFile(), () => false);
+      && review.contents.get(change)?.isRegularFile === true;
     return {
       before: this.add(review, change, 'before'),
       after: this.add(review, change, 'after', isWorkingFile ? filePath : undefined),
@@ -128,7 +139,7 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     for (const document of this.documents.values()) {
       const change = changes.get(getDocumentId(document));
       if (change) {
-        this.updateContent(document, change);
+        this.updateContent(document, review.contents.get(change));
       }
     }
     this.showComments(review.key);
@@ -144,11 +155,13 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     const getContent = (change: FileChange, side: Side): Buffer | undefined => {
       const document = documents.get(getChangeId(review.key, change, side));
       const openText = document && openTexts.get(document.uri.toString());
-      return openText ? Buffer.from(openText.getText()) : getSide(change, side);
+      return openText
+        ? Buffer.from(openText.getText())
+        : getSide(review.contents.get(change), side);
     };
 
     const changes = getChanges(review);
-    const current = changes.map((change): FileChange => ({
+    const current = changes.map((change) => ({
       ...change,
       previousContent: getContent(change, 'before'),
       currentContent: getContent(change, 'after'),
@@ -208,16 +221,20 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
       loading = this.loadReview(source).finally(() => this.restoring.delete(reviewKey));
       this.restoring.set(reviewKey, loading);
     }
-    const { review, rootPath } = await loading;
+    const { review, rootPath, loadContents } = await loading;
     const change = getChangesById(review)
       .get(getChangeId(reviewKey, { path: uri.path.slice(1), layer }, side));
     if (!change) {
       throw vscode.FileSystemError.FileNotFound('This change is no longer in the review.');
     }
+    await loadContents(change);
+    if (!review.contents.has(change)) {
+      throw vscode.FileSystemError.Unavailable(change.problem ?? 'This file cannot be read.');
+    }
     if (!this.reviews.has(reviewKey)) {
       this.reviews.set(reviewKey, review);
     }
-    await this.addDiff(review, change, rootPath);
+    this.addDiff(review, change, rootPath);
     if (!this.documents.has(uri.toString())) {
       this.add(review, change, side);
     }
@@ -251,13 +268,13 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
       isWorkingFile: workingFilePath !== undefined,
     };
     this.documents.set(uri.toString(), document);
-    this.updateContent(document, change);
+    this.updateContent(document, review.contents.get(change));
     this.comments.attach(uri, { ...document, getText: () => this.getText(uri) });
     return uri;
   }
 
-  private updateContent(document: ReviewDocument, change: FileChange): void {
-    const text = decodeText(getSide(change, document.side));
+  private updateContent(document: ReviewDocument, contents: FileContents | undefined): void {
+    const text = contents && decodeText(getSide(contents, document.side));
     if (text === undefined) {
       return;
     }
@@ -309,8 +326,8 @@ function createDiffUri(review: Review, change: FileChange, side: Side): vscode.U
   });
 }
 
-function getSide(change: FileChange, side: Side): Buffer | undefined {
-  return side === 'before' ? change.previousContent : change.currentContent;
+function getSide(contents: FileContents | undefined, side: Side): Buffer | undefined {
+  return side === 'before' ? contents?.previousContent : contents?.currentContent;
 }
 
 function getChanges(review: Review): FileChange[] {

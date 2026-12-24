@@ -5,7 +5,7 @@ const { ReviewStorage } = require('../out/reviewStorage.js');
 const { createMemento } = require('./helpers/memento.cjs');
 
 function change(path) {
-  return { path, status: 'modified', previousContent: Buffer.from('a'), currentContent: Buffer.from('b') };
+  return { path, status: 'modified', previous: { objectId: 'a' }, current: { objectId: 'b' } };
 }
 
 function comparison(mode, ...paths) {
@@ -28,7 +28,13 @@ function createSession(overrides = {}, fetchBranch = async () => {}) {
   const engine = {
     listLocalBranches: async () => ['feature', 'main'],
     getCurrentBranch: async () => 'feature',
-    listCommitsOnBranch: async () => [{ revision: 'c2', subject: 'Two' }, { revision: 'c1', subject: 'One' }],
+    listCommitsOnBranch: async () => ({ commits: [{ revision: 'c2', subject: 'Two' }, { revision: 'c1', subject: 'One' }], hasMore: false }),
+    findCommitOnBranch: async () => undefined,
+    readContents: async (files) => new Map(files.map((file) => [file, {
+      previousContent: Buffer.from(file.previous.objectId),
+      currentContent: Buffer.from(file.current.objectId ?? 'disk'),
+      version: file.current.version,
+    }])),
     getUncommittedChanges: async () => { calls.local++; return comparison('uncommitted', 'local.txt'); },
     findBranchBase: async (branch, chosenRef) => bases.find(({ ref }) => ref === (chosenRef ?? 'refs/heads/main')),
     listBranchBases: async () => bases,
@@ -170,7 +176,7 @@ test('remembers a chosen base per branch, and keeps the ticks', async () => {
 
   await session.chooseBase('feature', bases[2]);
   assert.equal(session.state.review.title, 'feature vs release/1');
-  assert.equal(session.state.review.reviewedFileKeys.size, 1);
+  assert.equal(session.state.review.reviewedFiles.size, 1);
 
   await session.select({ targetBranch: 'main' });
   assert.notEqual(session.state.selection.base?.name, 'release/1');
@@ -296,8 +302,87 @@ test('ticks are saved and survive a refresh', async () => {
   await session.setReviewed(session.getFiles()[0].id, true);
   await session.refresh();
 
-  assert.equal(session.state.review.reviewedFileKeys.size, 1);
+  assert.equal(session.state.review.reviewedFiles.size, 1);
   assert.equal(storage.getReviewedFiles(session.state.review.key).length, 1);
+});
+
+test('does not read files until their content is needed', async () => {
+  const { session, engine } = createSession({ getUncommittedChanges: async () => comparison('uncommitted', 'a.txt', 'b.txt') });
+  const read = [];
+  const { readContents } = engine;
+  engine.readContents = async (files) => { read.push(files.map(({ path }) => path)); return readContents(files); };
+
+  await session.select({});
+  assert.deepEqual(read, []);
+  await session.setReviewed('file:modified:b.txt', true);
+  await session.refresh();
+  assert.deepEqual(read, [['b.txt'], ['b.txt']]);
+  assert.deepEqual([...session.state.review.reviewedFiles.keys()], ['file:modified:b.txt']);
+});
+
+test('does not tick a file that changed after it was loaded', async () => {
+  let version = '1';
+  const onDisk = (path) => ({ ...change(path), layer: 'unstaged', current: { version } });
+  const { session, engine, storage } = createSession({
+    getUncommittedChanges: async () => ({ ...comparison('uncommitted'), files: [onDisk('a.txt')] }),
+  });
+  await session.select({});
+  const { readContents } = engine;
+  engine.readContents = (files) => readContents(files.map((file) => file))
+    .then((contents) => new Map([...contents].map(([file, value]) => [file, { ...value, version }])));
+  version = '2';
+
+  await assert.rejects(session.setReviewed('directory:all-changes', true), /a\.txt.*has just changed/);
+  assert.equal(session.state.review.reviewedFiles.size, 0);
+  assert.deepEqual(storage.getReviewedFiles(session.state.review.key), []);
+  await session.setReviewed('directory:all-changes', true);
+  assert.equal(session.state.review.reviewedFiles.size, 1);
+});
+
+test('a tick that is set while the review is loaded again is kept', async () => {
+  const { session, engine } = createSession();
+  await session.select({});
+  const gate = createGate();
+  const { readContents } = engine;
+  engine.readContents = async (files) => { await gate.wait(); return readContents(files); };
+  const tick = session.setReviewed('directory:all-changes', true);
+  await gate.started;
+  await session.refresh();
+  gate.release();
+  await tick;
+  assert.equal(session.state.review.reviewedFiles.size, 1);
+});
+
+test('files with a problem can be listed and ticked', async () => {
+  const { session } = createSession({
+    getUncommittedChanges: async () => ({
+      ...comparison('uncommitted', 'a.txt'),
+      files: [change('a.txt'), { path: 'nested', status: 'added', layer: 'untracked', problem: 'Nested' }],
+    }),
+  });
+  await session.select({});
+  await session.setReviewed('directory:all-changes', true);
+  await session.refresh();
+  assert.equal(session.state.review.reviewedFiles.size, 2);
+});
+
+test('lists more commits on request, and keeps an older one that is selected', async () => {
+  const all = Array.from({ length: 250 }, (_, index) => ({ revision: `c${index}`, subject: '' }));
+  const { session } = createSession({
+    listCommitsOnBranch: async (_branch, limit) => ({ commits: all.slice(0, limit), hasMore: all.length > limit }),
+    findCommitOnBranch: async (revision) => all.find((commit) => commit.revision === revision),
+  });
+  await session.select({ mode: 'commit', selectedCommit: 'c220' });
+  const { selection } = session.state;
+  assert.equal(selection.selectedCommit, 'c220');
+  assert.equal(selection.commits.length, 101);
+  assert.equal(selection.hasMoreCommits, true);
+
+  await session.loadMoreCommits();
+  await session.loadMoreCommits();
+  assert.equal(session.state.selection.commits.length, 250);
+  assert.equal(session.state.selection.hasMoreCommits, false);
+  assert.equal(session.state.selection.selectedCommit, 'c220');
 });
 
 test('a disposed session ignores late results and does not block waiting', async () => {

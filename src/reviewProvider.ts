@@ -3,8 +3,7 @@ import * as vscode from 'vscode';
 import type { BranchBase } from './branchBase';
 import type { PlacedThread } from './commentPlacement';
 import { GitComparisonEngine, type FileChange } from './comparison';
-import { isDiffContentSupported } from './diffContent';
-import { getLineChangeCounts } from './lineChanges';
+import { areContentsSupported } from './diffContent';
 import { getOldName, getRenameAction, hasEdits, splitRename } from './renames';
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
@@ -60,6 +59,7 @@ type WebviewMessage =
     readonly commit?: string;
   }
   | { readonly type: 'changeBase' }
+  | { readonly type: 'moreCommits' }
   | { readonly type: 'open'; readonly id: string; readonly pinned: boolean }
   | { readonly type: 'openFile'; readonly id: string }
   | { readonly type: 'openDirectory'; readonly path: string }
@@ -105,7 +105,10 @@ type SerializedChangeNode =
     readonly showLayer: boolean;
     readonly addedLines?: number;
     readonly removedLines?: number;
-    readonly unsupported: boolean;
+    /** Says why no diff can be shown. */
+    readonly warning?: string;
+    /** False when there is no file to open, such as for a submodule. */
+    readonly canOpenFile: boolean;
     readonly unresolvedComments: number;
     readonly resolvedComments: number;
   };
@@ -197,12 +200,15 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       case 'changeBase':
         await this.changeBase(session);
         return;
+      case 'moreCommits':
+        await session.loadMoreCommits();
+        return;
       case 'open':
-        await this.openDiff(this.getFile(session, message.id), message.pinned);
+        await this.openDiff(session, message.id, message.pinned);
         return;
       case 'openFile': {
         const node = this.getFile(session, message.id);
-        if (node.change.status !== 'deleted') {
+        if (canOpenFile(node.change)) {
           await vscode.commands.executeCommand(
             'vscode.open',
             vscode.Uri.file(path.join(this.rootPath, node.path)),
@@ -211,10 +217,17 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         return;
       }
       case 'openDirectory':
-        await this.openDirectoryDiff(session.getFiles(message.path), message.path);
+        await this.openDirectoryDiff(session, message.path);
         return;
       case 'check':
-        await session.setReviewed(message.id, message.checked);
+        try {
+          await session.setReviewed(message.id, message.checked);
+        } catch (error) {
+          // The checkbox already changed in the view, so draw it again.
+          this.postedMessages.delete('nodes');
+          this.postState();
+          throw error;
+        }
     }
   }
 
@@ -286,6 +299,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       this.storage,
       (ref, silent) => showProgress(() => fetchRemoteBranch(selected, ref, silent)),
       () => this.postState(),
+      (reviewKey) => this.documents.findOpenChanges(reviewKey),
     );
     this.rootPath = selected.rootPath;
     this.session = session;
@@ -350,17 +364,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         };
       }
 
-      const lineChanges = getLineChangeCounts(
-        node.change.previousContent,
-        node.change.currentContent,
-      );
-      const unsupported = !isDiffContentSupported(node.change.previousContent)
-        || !isDiffContentSupported(node.change.currentContent);
       const threads = (placedThreads.get(node.change) ?? [])
         .filter(({ thread }) => thread.comments.length > 0);
       const resolvedComments = threads.filter(({ thread }) => thread.resolved).length;
       const isMissing = node.change.status === 'unchanged'
-        && node.change.currentContent === undefined;
+        && node.change.current === undefined;
       return {
         kind: 'file',
         id: node.id,
@@ -375,13 +383,16 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
             onlyEditsUnstaged: node.change.stagedPath === node.path,
           }
           : undefined,
-        checked: review.reviewedFileKeys.has(node.reviewedKey),
+        checked: review.reviewedFiles.has(node.id),
         status: isMissing ? 'deleted' : node.change.status,
         layer: node.change.layer,
         showLayer: fileCounts.get(node.path)! > 1,
-        addedLines: lineChanges?.added,
-        removedLines: lineChanges?.removed,
-        unsupported,
+        addedLines: node.change.lineChanges?.added,
+        removedLines: node.change.lineChanges?.removed,
+        warning: node.change.problem ?? (node.change.unsupported
+          ? 'Binary or non-UTF-8 file; text diff is unavailable'
+          : undefined),
+        canOpenFile: canOpenFile(node.change),
         unresolvedComments: threads.length - resolvedComments,
         resolvedComments,
       };
@@ -401,18 +412,43 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     });
   }
 
-  /** Opens a diff in the preview tab, or in a tab of its own when pinned. */
-  private async openDiff(node: FileNode, pinned: boolean): Promise<void> {
-    const review = this.session?.state.review;
-    if (!review) {
-      throw new Error('Select a review to open a change diff.');
+  /** Finds files in the current review and loads their contents. */
+  private async loadFiles(
+    session: ReviewSession,
+    find: () => FileNode[],
+  ): Promise<{ readonly review: Review; readonly changes: readonly FileChange[] }> {
+    for (;;) {
+      const changes = find().map(({ change }) => change);
+      const { review } = session.state;
+      if (!review) {
+        throw new Error('Select a review to open a change diff.');
+      }
+      await session.loadContents(review, changes);
+      // Start again if the review was refreshed in the meantime.
+      const current = session.state.review;
+      if (current?.contents === review.contents) {
+        return { review: current, changes };
+      }
     }
-    const { change } = node;
-    if (!isDiffContentSupported(change.previousContent)
-      || !isDiffContentSupported(change.currentContent)) {
+  }
+
+  /** Opens a diff in the preview tab, or in a tab of its own when pinned. */
+  private async openDiff(session: ReviewSession, id: string, pinned: boolean): Promise<void> {
+    const { review, changes: [change] } = await this.loadFiles(
+      session,
+      () => [this.getFile(session, id)],
+    );
+    if (change.problem || change.unsupported) {
       return;
     }
-    const { before, after } = await this.documents.addDiff(review, change, this.rootPath);
+    const contents = review.contents.get(change);
+    if (!contents) {
+      throw new Error(`Cannot read "${change.path}".`);
+    }
+    if (!areContentsSupported(contents)) {
+      throw new Error(`"${change.path}" is not UTF-8 text, so its diff cannot be shown.`);
+    }
+    const { before, after } = this.documents.addDiff(review, change, this.rootPath);
     this.documents.refresh(review);
     const name = path.posix.basename(change.path);
     const options: vscode.TextDocumentShowOptions = { preview: !pinned };
@@ -432,28 +468,26 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
   }
 
-  private async openDirectoryDiff(nodes: readonly FileNode[], directoryPath: string): Promise<void> {
-    const review = this.session?.state.review;
-    if (!review) {
-      throw new Error('Select a review before opening directory changes.');
-    }
+  private async openDirectoryDiff(session: ReviewSession, directoryPath: string): Promise<void> {
     const directoryLabel = path.posix.basename(directoryPath) || 'All changes';
-    if (nodes.length === 0) {
+    const { review, changes: allChanges } = await this.loadFiles(session, () =>
+      session.getFiles(directoryPath).filter(({ change }) => !change.unsupported));
+    if (session.getFiles(directoryPath).length === 0) {
       throw new Error(`No changed files in "${directoryLabel}".`);
     }
 
-    const changes = nodes.map(({ change }) => change).filter((change) =>
-      isDiffContentSupported(change.previousContent)
-      && isDiffContentSupported(change.currentContent));
+    const changes = allChanges.filter((change) => {
+      const contents = review.contents.get(change);
+      return contents && areContentsSupported(contents);
+    });
     if (changes.length === 0) {
       return;
     }
 
-    const entries: [vscode.Uri, vscode.Uri, vscode.Uri][] = [];
-    for (const change of changes) {
-      const { before, after } = await this.documents.addDiff(review, change, this.rootPath);
-      entries.push([after, before, after]);
-    }
+    const entries = changes.map((change): [vscode.Uri, vscode.Uri, vscode.Uri] => {
+      const { before, after } = this.documents.addDiff(review, change, this.rootPath);
+      return [after, before, after];
+    });
     this.documents.refresh(review);
     await vscode.commands.executeCommand(
       'vscode.changes',
@@ -490,7 +524,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       throw new Error(this.openingMessage || 'No Git repository is open.');
     }
     if (isSameSource(session.state.review?.source, source)) {
-      return { review: session.state.review!, rootPath };
+      return toLoadedReview(session, rootPath);
     }
 
     const other = new ReviewSession(
@@ -505,7 +539,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       if (!other.state.review) {
         throw new Error(other.state.message);
       }
-      return { review: other.state.review, rootPath };
+      return toLoadedReview(other, rootPath);
     } finally {
       other.dispose();
     }
@@ -595,6 +629,15 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
     void vscode.window.showErrorMessage(`Review Git Changes: ${message}`);
   }
+}
+
+function toLoadedReview(session: ReviewSession, rootPath: string): LoadedReview {
+  const review = session.state.review!;
+  return { review, rootPath, loadContents: (change) => session.loadContents(review, [change]) };
+}
+
+function canOpenFile({ status, isRepository }: FileChange): boolean {
+  return status !== 'deleted' && !isRepository;
 }
 
 function isSameSource(first: ReviewSource | undefined, second: ReviewSource): boolean {

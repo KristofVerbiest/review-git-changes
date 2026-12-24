@@ -1,11 +1,18 @@
-import { execFile } from 'node:child_process';
-import { lstat, readFile, readlink } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { findBranchBase, listBranches, type BranchBase } from './branchBase';
-import { combineRenames, combineStagedRenames } from './renames';
+import { areContentsSupported } from './diffContent';
+import {
+  countLines,
+  getWorkingFile,
+  readContents,
+  type FileContents,
+  type ReadContents,
+} from './fileContents';
+import { ComparisonError, mapLimited, runGit, splitIntoChunks } from './gitCommand';
+import { parseLineCounts, type LineChangeCounts } from './lineChanges';
+import { canBeSimilar, combineRenames, combineStagedRenames } from './renames';
 
-const executeFile = promisify(execFile);
+export { ComparisonError };
 
 export type ComparisonMode = 'branch' | 'commit' | 'uncommitted';
 export type FileChangeStatus =
@@ -25,8 +32,27 @@ export interface FileChange {
   readonly stagedPath?: string;
   readonly status: FileChangeStatus;
   readonly layer?: ChangeLayer;
-  readonly previousContent: Buffer | undefined;
-  readonly currentContent: Buffer | undefined;
+  /** Where to read each side. Undefined when the file does not exist there. */
+  readonly previous?: FileSource;
+  readonly current?: FileSource;
+  /** Undefined when the lines cannot be counted, such as for binary files. */
+  readonly lineChanges?: LineChangeCounts;
+  /** True for binary files. Other files can still turn out not to be UTF-8 when read. */
+  readonly unsupported?: boolean;
+  /** True for a submodule, or another repository inside this one. */
+  readonly isRepository?: boolean;
+  /** Says why the content of this file cannot be shown. */
+  readonly problem?: string;
+}
+
+/** Tells where to read a file, so that its content is only loaded when needed. */
+export interface FileSource {
+  /** The object in Git, or undefined for the file in the working tree. */
+  readonly objectId?: string;
+  readonly isSubmodule?: boolean;
+  /** Changes when the file in the working tree is saved. */
+  readonly version?: string;
+  readonly size?: number;
 }
 
 export interface GitComparison {
@@ -44,36 +70,31 @@ export interface CommitSummary {
   readonly subject: string;
 }
 
-export type ComparisonErrorCode =
-  | 'git-command'
-  | 'invalid-branch'
-  | 'invalid-commit'
-  | 'no-merge-base'
-  | 'commit-without-parent'
-  | 'unmerged-conflicts'
-  | 'unsupported-change-status'
-  | 'working-tree-changed';
-
-export class ComparisonError extends Error {
-  constructor(
-    readonly code: ComparisonErrorCode,
-    message: string,
-    readonly exitCode?: number,
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-    this.name = 'ComparisonError';
-  }
+export interface CommitList {
+  readonly commits: readonly CommitSummary[];
+  /** True when the branch has older commits that are not listed. */
+  readonly hasMore: boolean;
 }
 
-interface GitChange {
-  readonly path: string;
-  readonly previousPath?: string;
-  readonly status: FileChangeStatus;
-}
+/** More paths than this could make a command too long. */
+const pathsPerCommand = 50;
+const binaryFilesPerRead = 20;
+const submoduleMode = '160000';
+const lineCountArgs = [
+  'diff',
+  '--no-ext-diff',
+  '--no-textconv',
+  '--find-renames',
+  // Git can convert line endings, so these do not count as changes.
+  '--ignore-cr-at-eol',
+  '--numstat',
+  '-z',
+];
 
 export class GitComparisonEngine {
   constructor(private readonly repositoryPath: string) {}
+
+  private repositoryRoot: string | undefined;
 
   async listLocalBranches(): Promise<string[]> {
     const repositoryRoot = await this.getRepositoryRoot();
@@ -97,16 +118,46 @@ export class GitComparisonEngine {
     }
   }
 
-  async listCommitsOnBranch(branch?: string): Promise<CommitSummary[]> {
+  /** Lists the latest commits of a branch, or of HEAD. */
+  async listCommitsOnBranch(branch: string | undefined, limit: number): Promise<CommitList> {
     const repositoryRoot = await this.getRepositoryRoot();
     const revision = branch
       ? await this.resolveBranch(repositoryRoot, branch)
       : 'HEAD';
+    const commits = await this.readCommits(repositoryRoot, revision, limit + 1);
+    return { commits: commits.slice(0, limit), hasMore: commits.length > limit };
+  }
+
+  /** Finds a commit that can be too old to be listed. Returns undefined if it is not on the branch. */
+  async findCommitOnBranch(
+    revision: string,
+    branch: string | undefined,
+  ): Promise<CommitSummary | undefined> {
+    const repositoryRoot = await this.getRepositoryRoot();
+    const tip = branch ? `refs/heads/${branch}` : 'HEAD';
+    try {
+      await this.git(repositoryRoot, ['merge-base', '--is-ancestor', revision, tip]);
+      return (await this.readCommits(repositoryRoot, revision, 1))[0];
+    } catch (error) {
+      if (error instanceof ComparisonError) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  private async readCommits(
+    repositoryRoot: string,
+    revision: string,
+    limit: number,
+  ): Promise<CommitSummary[]> {
     const output = await this.git(repositoryRoot, [
       'log',
       '--no-show-signature',
+      `--max-count=${limit}`,
       '--format=%H%x09%s',
       revision,
+      '--',
     ]);
     return output.toString('utf8').split(/\r?\n/).filter(Boolean).map((line) => {
       const separatorIndex = line.indexOf('\t');
@@ -174,6 +225,7 @@ export class GitComparisonEngine {
     };
   }
 
+  /** Compares a commit with its first parent. The first commit has no base revision. */
   async compareCommit(revision: string): Promise<GitComparison> {
     const repositoryRoot = await this.getRepositoryRoot();
     let commit: string;
@@ -200,14 +252,10 @@ export class GitComparisonEngine {
       .find((line) => line.startsWith('parent '))
       ?.slice('parent '.length);
 
-    if (!parent) {
-      throw new ComparisonError(
-        'commit-without-parent',
-        `Commit ${commit} has no parent to compare against.`,
-      );
-    }
-
-    const changes = await this.readRevisionChanges(repositoryRoot, parent, commit);
+    // The first commit is compared with an empty tree. Git always knows that object.
+    const base = parent
+      ?? await this.gitText(repositoryRoot, ['hash-object', '-t', 'tree', '--stdin']);
+    const changes = await this.readRevisionChanges(repositoryRoot, base, commit);
     return {
       mode: 'commit',
       baseRevision: parent,
@@ -219,103 +267,51 @@ export class GitComparisonEngine {
 
   async getUncommittedChanges(): Promise<GitComparison> {
     const repositoryRoot = await this.getRepositoryRoot();
-    await this.ensureNoUnmergedConflicts(repositoryRoot);
-    const head = await this.resolveHead(repositoryRoot);
-    const stagedChanges = await this.readNameStatusChanges(repositoryRoot, [
-      'diff',
-      '--cached',
-      '--no-ext-diff',
-      '--no-textconv',
-      '--find-renames',
-      '--name-status',
-      '-z',
-      '--',
+    const [head] = await Promise.all([
+      this.resolveHead(repositoryRoot),
+      this.ensureNoUnmergedConflicts(repositoryRoot),
     ]);
-    const unstagedChanges = await this.readNameStatusChanges(repositoryRoot, [
-      'diff',
-      '--no-ext-diff',
-      '--no-textconv',
-      '--find-renames',
-      '--name-status',
-      '-z',
-      '--',
+    const layers = await Promise.all([
+      this.readChanges(repositoryRoot, ['--cached'], 'staged'),
+      this.readChanges(repositoryRoot, [], 'unstaged'),
+      this.readUntrackedFiles(repositoryRoot),
     ]);
-    const untrackedPaths = await this.readUntrackedPaths(repositoryRoot);
-
-    const files: FileChange[] = [];
-
-    for (const change of stagedChanges) {
-      files.push({
-        ...change,
-        layer: 'staged',
-        previousContent: change.status === 'added' || !head
-          ? undefined
-          : await this.readBlobAtRevision(repositoryRoot, head, change.previousPath ?? change.path),
-        currentContent: change.status === 'deleted'
-          ? undefined
-          : await this.readIndexBlob(repositoryRoot, change.path),
-      });
-    }
-
-    for (const change of unstagedChanges) {
-      files.push({
-        ...change,
-        layer: 'unstaged',
-        previousContent: change.status === 'added'
-          ? undefined
-          : await this.readIndexBlob(repositoryRoot, change.previousPath ?? change.path),
-        currentContent: change.status === 'deleted'
-          ? undefined
-          : await this.readWorkingTreeFile(repositoryRoot, change.path),
-      });
-    }
-
-    for (const filePath of untrackedPaths) {
-      files.push({
-        path: filePath,
-        status: 'added',
-        layer: 'untracked',
-        previousContent: undefined,
-        currentContent: await this.readWorkingTreeFile(repositoryRoot, filePath),
-      });
-    }
-
+    const files = await this.combineUnstagedRenames(repositoryRoot, layers.flat());
     return {
       mode: 'uncommitted',
       baseRevision: head,
-      files: combineStagedRenames(combineRenames(files)),
+      files: combineStagedRenames(files),
     };
   }
 
   /**
-   * Reads files that are not part of a comparison, from a revision or else from the
-   * working tree. The content of files that do not exist is undefined.
+   * Describes files that are not part of a comparison, in a revision or else in the
+   * working tree. Files that do not exist have no sides.
    */
   async readUnchangedFiles(
     filePaths: readonly string[],
     revision?: string,
   ): Promise<FileChange[]> {
     const repositoryRoot = await this.getRepositoryRoot();
-    const files: FileChange[] = [];
-    for (const filePath of filePaths) {
-      let content: Buffer | undefined;
-      try {
-        content = revision
-          ? await this.readBlobAtRevision(repositoryRoot, revision, filePath)
-          : await this.readWorkingTreeFile(repositoryRoot, filePath);
-      } catch (error) {
-        if (!(error instanceof ComparisonError)) {
-          throw error;
-        }
-      }
-      files.push({
+    const sources = revision
+      ? await this.readTree(repositoryRoot, revision, filePaths)
+      : new Map(await mapLimited(filePaths, async (filePath) =>
+        [filePath, await describeWorkingFile(repositoryRoot, filePath)] as const));
+    return filePaths.map((filePath) => {
+      const source = sources.get(filePath);
+      return {
         path: filePath,
         status: 'unchanged',
-        previousContent: content,
-        currentContent: content,
-      });
-    }
-    return files;
+        previous: source,
+        current: source,
+        isRepository: source?.isSubmodule,
+      };
+    });
+  }
+
+  /** Reads both sides of changes. The result has an error for each one that cannot be read. */
+  async readContents(changes: readonly FileChange[]): Promise<ReadContents> {
+    return readContents(await this.getRepositoryRoot(), changes);
   }
 
   /** Lists the commits of a branch, or of HEAD, including replaced ones that Git remembers. */
@@ -340,8 +336,10 @@ export class GitComparisonEngine {
   }
 
   private async getRepositoryRoot(): Promise<string> {
-    const output = await this.gitText(this.repositoryPath, ['rev-parse', '--show-toplevel']);
-    return path.resolve(output);
+    this.repositoryRoot ??= path.resolve(
+      await this.gitText(this.repositoryPath, ['rev-parse', '--show-toplevel']),
+    );
+    return this.repositoryRoot;
   }
 
   /** Returns undefined when the revisions have no history in common. */
@@ -399,82 +397,142 @@ export class GitComparisonEngine {
     }
   }
 
-  private async readRevisionChanges(
+  private readRevisionChanges(
     repositoryRoot: string,
     baseRevision: string,
     targetRevision: string,
   ): Promise<FileChange[]> {
-    const changes = await this.readNameStatusChanges(repositoryRoot, [
+    return this.readChanges(repositoryRoot, [baseRevision, targetRevision]);
+  }
+
+  /** Lists the changes of a `git diff` with these arguments, without their content. */
+  private async readChanges(
+    repositoryRoot: string,
+    compared: readonly string[],
+    layer?: 'staged' | 'unstaged',
+  ): Promise<FileChange[]> {
+    const [changes, allCounts] = await Promise.all([
+      this.readRawChanges(repositoryRoot, compared, layer),
+      this.readLineCounts(repositoryRoot, compared).catch(ignoreGitError),
+    ]);
+    const counts: ReadonlyMap<string, LineChangeCounts | undefined | null> = allCounts
+      ?? await this.readLineCountsPerFile(repositoryRoot, compared, changes);
+    const counted = await mapLimited(changes, async (change): Promise<FileChange> => {
+      const count = counts.get(change.path);
+      if (count === null) {
+        return { ...change, problem: 'Git cannot read the content of this file.' };
+      }
+      const current = layer === 'unstaged' && change.current && !change.isRepository
+        ? await describeWorkingFile(repositoryRoot, change.path)
+        : change.current;
+      if (change.current && !current) {
+        return { ...change, problem: 'This file cannot be read from the working tree.' };
+      }
+      const isBinary = counts.has(change.path) && count === undefined;
+      return {
+        ...change,
+        current,
+        // Git leaves out files where only the line endings changed.
+        lineChanges: isBinary ? undefined : count ?? { added: 0, removed: 0 },
+        unsupported: isBinary,
+      };
+    });
+    return this.checkBinaryFiles(repositoryRoot, counted);
+  }
+
+  /** Text files can be marked as binary in `.gitattributes`. These can still be shown. */
+  private async checkBinaryFiles(
+    repositoryRoot: string,
+    changes: readonly FileChange[],
+  ): Promise<FileChange[]> {
+    const checked = new Map<FileChange, FileChange>();
+    const binary = changes.filter(({ unsupported }) => unsupported);
+    for (const chunk of splitIntoChunks(binary, binaryFilesPerRead)) {
+      for (const [change, contents] of await readContents(repositoryRoot, chunk)) {
+        checked.set(change, contents instanceof ComparisonError
+          ? { ...change, problem: contents.message }
+          : { ...change, unsupported: !areContentsSupported(contents) });
+      }
+    }
+    return changes.map((change) => checked.get(change) ?? change);
+  }
+
+  private async readRawChanges(
+    repositoryRoot: string,
+    compared: readonly string[],
+    layer: 'staged' | 'unstaged' | undefined,
+  ): Promise<FileChange[]> {
+    const read = (
+      config: readonly string[],
+      renames: string,
+    ): Promise<Buffer> => this.git(repositoryRoot, [
+      ...config,
       'diff',
       '--no-ext-diff',
       '--no-textconv',
-      '--find-renames',
-      '--name-status',
+      renames,
+      '--raw',
+      '--no-abbrev',
       '-z',
-      baseRevision,
-      targetRevision,
+      ...compared,
       '--',
     ]);
-
-    return Promise.all(changes.map(async (change) => ({
+    // Git reads files to find renames, and to leave out files that were saved without changes.
+    // That fails when one of them is damaged, so then do without.
+    const output = await read([], '--find-renames').catch((error: unknown) =>
+      read(['-c', 'diff.autoRefreshIndex=false'], '--no-renames').catch(() => { throw error; }));
+    return parseRawChanges(output.toString('utf8')).map((change) => ({
       ...change,
-      previousContent: change.status === 'added'
-        ? undefined
-        : await this.readBlobAtRevision(
-          repositoryRoot,
-          baseRevision,
-          change.previousPath ?? change.path,
-        ),
-      currentContent: change.status === 'deleted'
-        ? undefined
-        : await this.readBlobAtRevision(repositoryRoot, targetRevision, change.path),
-    })));
+      layer,
+      // For a submodule, Git reports a commit here even if it has more changes than that.
+      current: change.current && layer === 'unstaged'
+        ? { isSubmodule: change.current.isSubmodule }
+        : change.current,
+    }));
   }
 
-  private async readNameStatusChanges(
+  private async readLineCounts(
     repositoryRoot: string,
-    args: readonly string[],
-  ): Promise<GitChange[]> {
-    const output = await this.git(repositoryRoot, args);
-    const tokens = output.toString('utf8').split('\0');
-    const changes: GitChange[] = [];
-
-    for (let index = 0; index < tokens.length - 1;) {
-      const statusToken = tokens[index++];
-      const status = parseStatus(statusToken);
-      if (!status) {
-        throw new ComparisonError(
-          'unsupported-change-status',
-          `Git returned an unsupported change status: "${statusToken}".`,
-        );
-      }
-
-      if (status.status === 'renamed' || status.status === 'copied') {
-        const previousPath = tokens[index++];
-        const filePath = tokens[index++];
-        if (previousPath === undefined || filePath === undefined) {
-          throw new ComparisonError(
-            'git-command',
-            'Git returned an incomplete rename or copy record.',
-          );
-        }
-        changes.push({ path: filePath, previousPath, status: status.status });
-      } else {
-        const filePath = tokens[index++];
-        if (filePath === undefined) {
-          throw new ComparisonError(
-            'git-command',
-            'Git returned an incomplete file change record.',
-          );
-        }
-        changes.push({ path: filePath, status: status.status });
-      }
-    }
-
-    return changes;
+    compared: readonly string[],
+    filePaths: readonly string[] = [],
+  ): Promise<Map<string, LineChangeCounts | undefined>> {
+    const output = await this.git(repositoryRoot, [
+      '--literal-pathspecs',
+      ...lineCountArgs,
+      ...compared,
+      '--',
+      ...filePaths,
+    ]);
+    return parseLineCounts(output.toString('utf8'));
   }
 
-  private async readUntrackedPaths(repositoryRoot: string): Promise<string[]> {
+  /** Counts the lines of each file that Git can read. The others get null. */
+  private async readLineCountsPerFile(
+    repositoryRoot: string,
+    compared: readonly string[],
+    changes: readonly FileChange[],
+  ): Promise<Map<string, LineChangeCounts | undefined | null>> {
+    const counts = new Map<string, LineChangeCounts | undefined | null>();
+    const read = async (files: readonly FileChange[]): Promise<void> => {
+      const paths = files.flatMap(({ previousPath, path: filePath }) =>
+        (previousPath ? [previousPath, filePath] : [filePath]));
+      const found = await this.readLineCounts(repositoryRoot, compared, paths)
+        .catch(ignoreGitError);
+      if (found) {
+        found.forEach((count, filePath) => counts.set(filePath, count));
+      } else if (files.length === 1) {
+        counts.set(files[0].path, null);
+      } else {
+        await mapLimited(files, (file) => read([file]));
+      }
+    };
+    for (const chunk of splitIntoChunks(changes, pathsPerCommand)) {
+      await read(chunk);
+    }
+    return counts;
+  }
+
+  private async readUntrackedFiles(repositoryRoot: string): Promise<FileChange[]> {
     const output = await this.git(repositoryRoot, [
       'ls-files',
       '--others',
@@ -482,7 +540,102 @@ export class GitComparisonEngine {
       '-z',
       '--',
     ]);
-    return output.toString('utf8').split('\0').filter((filePath) => filePath.length > 0);
+    const filePaths = output.toString('utf8').split('\0').filter(Boolean);
+    return mapLimited(filePaths, async (filePath): Promise<FileChange> => {
+      const change = { path: filePath, status: 'added', layer: 'untracked' } as const;
+      if (filePath.endsWith('/')) {
+        return {
+          ...change,
+          path: filePath.slice(0, -1),
+          isRepository: true,
+          problem: 'This folder is another Git repository, so its files are not listed.',
+        };
+      }
+      try {
+        const current = await describeWorkingFile(repositoryRoot, filePath);
+        const added = await countLines(repositoryRoot, filePath);
+        return {
+          ...change,
+          current,
+          lineChanges: added === undefined ? undefined : { added, removed: 0 },
+          unsupported: added === undefined,
+        };
+      } catch (error) {
+        if (error instanceof ComparisonError) {
+          return { ...change, problem: error.message };
+        }
+        throw error;
+      }
+    });
+  }
+
+  /** Combines files that were renamed without telling Git. This compares their content. */
+  private async combineUnstagedRenames(
+    repositoryRoot: string,
+    files: readonly FileChange[],
+  ): Promise<FileChange[]> {
+    const canCompare = ({ problem, isRepository }: FileChange): boolean =>
+      !problem && !isRepository;
+    const deleted = files.filter((file) =>
+      file.layer === 'unstaged' && file.status === 'deleted' && canCompare(file));
+    const untracked = files.filter((file) => file.layer === 'untracked' && canCompare(file));
+    if (deleted.length === 0 || untracked.length === 0) {
+      return [...files];
+    }
+    const contents = new Map<FileChange, FileContents>();
+    const read = async (changes: readonly FileChange[]): Promise<void> => {
+      for (const [change, result] of await readContents(repositoryRoot, changes)) {
+        if (!(result instanceof ComparisonError)) {
+          contents.set(change, result);
+        }
+      }
+    };
+    await read(deleted);
+    const sizes = [...contents.values()].map(({ previousContent }) => previousContent!.length);
+    await read(untracked.filter(({ current }) =>
+      sizes.some((size) => canBeSimilar(size, current?.size ?? 0))));
+
+    return mapLimited(combineRenames(files, contents), async (file) => {
+      if (file.layer !== 'unstaged' || file.status !== 'renamed'
+        || file.lineChanges || file.unsupported || !file.previous?.objectId) {
+        return file;
+      }
+      const counts = await this.readLineCounts(
+        repositoryRoot,
+        [file.previous.objectId],
+        [file.path],
+      ).catch(ignoreGitError);
+      return counts
+        ? { ...file, lineChanges: counts.get(file.path) ?? { added: 0, removed: 0 } }
+        : file;
+    });
+  }
+
+  /** Finds files in a revision. */
+  private async readTree(
+    repositoryRoot: string,
+    revision: string,
+    filePaths: readonly string[],
+  ): Promise<Map<string, FileSource>> {
+    const sources = new Map<string, FileSource>();
+    for (const chunk of splitIntoChunks(filePaths, pathsPerCommand)) {
+      const output = await this.git(repositoryRoot, [
+        '--literal-pathspecs',
+        'ls-tree',
+        '-z',
+        '--full-tree',
+        revision,
+        '--',
+        ...chunk,
+      ]);
+      for (const [, type, objectId, filePath] of output.toString('utf8')
+        .matchAll(/\d+ (\w+) (\w+)\t([^\0]+)\0/g)) {
+        if (type !== 'tree') {
+          sources.set(filePath, { objectId, isSubmodule: type === 'commit' });
+        }
+      }
+    }
+    return sources;
   }
 
   private async ensureNoUnmergedConflicts(repositoryRoot: string): Promise<void> {
@@ -495,133 +648,78 @@ export class GitComparisonEngine {
     }
   }
 
-  private async readBlobAtRevision(
-    repositoryRoot: string,
-    revision: string,
-    filePath: string,
-  ): Promise<Buffer> {
-    const objectId = await this.gitText(repositoryRoot, [
-      'rev-parse',
-      '--verify',
-      '--end-of-options',
-      `${revision}:${filePath}`,
-    ]);
-    return this.git(repositoryRoot, ['cat-file', 'blob', objectId]);
-  }
-
-  private async readIndexBlob(repositoryRoot: string, filePath: string): Promise<Buffer> {
-    const objectId = await this.gitText(repositoryRoot, [
-      'rev-parse',
-      '--verify',
-      '--end-of-options',
-      `:${filePath}`,
-    ]);
-    return this.git(repositoryRoot, ['cat-file', 'blob', objectId]);
-  }
-
-  private async readWorkingTreeFile(repositoryRoot: string, filePath: string): Promise<Buffer> {
-    const absolutePath = path.resolve(repositoryRoot, filePath);
-    const relativePath = path.relative(repositoryRoot, absolutePath);
-    if (relativePath === '..'
-      || relativePath.startsWith(`..${path.sep}`)
-      || path.isAbsolute(relativePath)) {
-      throw new ComparisonError(
-        'working-tree-changed',
-        `Git returned a path outside the repository: "${filePath}".`,
-      );
-    }
-
-    try {
-      const fileInfo = await lstat(absolutePath);
-      if (fileInfo.isSymbolicLink()) {
-        return Buffer.from(await readlink(absolutePath));
-      }
-      if (!fileInfo.isFile()) {
-        throw new ComparisonError(
-          'working-tree-changed',
-          `Changed path "${filePath}" is no longer a file.`,
-        );
-      }
-      return await readFile(absolutePath);
-    } catch (error) {
-      if (error instanceof ComparisonError) {
-        throw error;
-      }
-      throw new ComparisonError(
-        'working-tree-changed',
-        `Cannot read changed path "${filePath}" from the working tree.`,
-        undefined,
-        { cause: error },
-      );
-    }
-  }
-
   private async gitText(repositoryRoot: string, args: readonly string[]): Promise<string> {
     return (await this.git(repositoryRoot, args)).toString('utf8').trim();
   }
 
-  private async git(repositoryRoot: string, args: readonly string[]): Promise<Buffer> {
-    try {
-      const result = await executeFile('git', [...args], {
-        cwd: repositoryRoot,
-        encoding: 'buffer',
-        env: {
-          ...process.env,
-          GIT_OPTIONAL_LOCKS: '0',
-        },
-        maxBuffer: 256 * 1024 * 1024,
-        windowsHide: true,
-      });
-      return Buffer.isBuffer(result.stdout) ? result.stdout : Buffer.from(result.stdout);
-    } catch (error) {
-      const exitCode = getExitCode(error);
-      const stderr = getStderr(error);
-      const details = stderr || (error instanceof Error ? error.message : String(error));
-      throw new ComparisonError(
-        'git-command',
-        `Git command failed: git ${args.join(' ')}${details ? `: ${details}` : ''}`,
-        exitCode,
-        { cause: error },
-      );
-    }
+  private git(repositoryRoot: string, args: readonly string[]): Promise<Buffer> {
+    return runGit(repositoryRoot, args);
   }
 }
 
-function parseStatus(statusToken: string): { status: FileChangeStatus } | undefined {
+function ignoreGitError(error: unknown): undefined {
+  if (!(error instanceof ComparisonError)) {
+    throw error;
+  }
+}
+
+/** Returns undefined when there is no file at this path. */
+async function describeWorkingFile(
+  repositoryRoot: string,
+  filePath: string,
+): Promise<FileSource | undefined> {
+  const file = await getWorkingFile(repositoryRoot, filePath).catch(ignoreGitError);
+  return file && { version: file.version, size: file.size };
+}
+
+/** Reads the output of `git diff --raw --no-abbrev -z`. */
+function parseRawChanges(output: string): FileChange[] {
+  const tokens = output.split('\0');
+  const changes: FileChange[] = [];
+  for (let index = 0; index < tokens.length - 1;) {
+    const [previousMode, currentMode, previousId, currentId, statusToken = ''] =
+      tokens[index++].slice(1).split(' ');
+    const status = parseStatus(statusToken);
+    if (!status) {
+      throw new ComparisonError(
+        'unsupported-change-status',
+        `Git returned an unsupported change status: "${statusToken}".`,
+      );
+    }
+    const previousPath = status === 'renamed' || status === 'copied' ? tokens[index++] : undefined;
+    const filePath = tokens[index++];
+    if (!filePath) {
+      throw new ComparisonError('git-command', 'Git returned an incomplete file change record.');
+    }
+    const toSource = (mode: string, objectId: string): FileSource =>
+      ({ objectId, isSubmodule: mode === submoduleMode });
+    changes.push({
+      path: filePath,
+      previousPath,
+      status,
+      previous: status === 'added' ? undefined : toSource(previousMode, previousId),
+      current: status === 'deleted' ? undefined : toSource(currentMode, currentId),
+      isRepository: [previousMode, currentMode].includes(submoduleMode),
+    });
+  }
+  return changes;
+}
+
+function parseStatus(statusToken: string): FileChangeStatus | undefined {
   switch (statusToken[0]) {
     case 'A':
-      return { status: 'added' };
+      return 'added';
     case 'C':
-      return { status: 'copied' };
+      return 'copied';
     case 'D':
-      return { status: 'deleted' };
+      return 'deleted';
     case 'M':
-      return { status: 'modified' };
+      return 'modified';
     case 'R':
-      return { status: 'renamed' };
+      return 'renamed';
     case 'T':
-      return { status: 'type-changed' };
+      return 'type-changed';
     default:
       return undefined;
   }
-}
-
-function getExitCode(error: unknown): number | undefined {
-  if (typeof error === 'object' && error !== null && 'code' in error
-    && typeof error.code === 'number') {
-    return error.code;
-  }
-  return undefined;
-}
-
-function getStderr(error: unknown): string {
-  if (typeof error === 'object' && error !== null && 'stderr' in error) {
-    if (Buffer.isBuffer(error.stderr)) {
-      return error.stderr.toString('utf8').trim();
-    }
-    if (typeof error.stderr === 'string') {
-      return error.stderr.trim();
-    }
-  }
-  return '';
 }

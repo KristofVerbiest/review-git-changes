@@ -223,19 +223,97 @@ test('marks a renamed file as edited in a commit review too', async (t) => {
 });
 
 test('shows an error in the view only, and not also in a message', async (t) => {
-  const { root, git } = createCommittedRepository(t);
+  const { root, git, write, commitAll } = createCommittedRepository(t);
+  git('switch', '-q', '--orphan', 'other');
+  write('c.txt', 'other\n');
+  commitAll('Other');
   const view = await openView(t, root);
   assert.equal(view.shown.loading, false);
 
-  // The first commit has no parent to compare with.
-  git('commit', '--amend', '-q', '-m', 'Only');
-  view.send({ type: 'mode', mode: 'commit' });
-  await view.waitFor(() => /has no parent/.test(view.shown.status), 'the error is shown');
+  // The branches have no commit in common.
+  view.send({ type: 'mode', mode: 'branch' });
+  view.pickBase('main');
+  await view.waitFor(() => /no merge base/.test(view.shown.status), 'the error is shown');
   assert.deepEqual(view.errors, []);
 
   view.send({ type: 'open', id: 'missing', pinned: false });
   await view.waitFor(() => view.errors.length > 0, 'an error without a place in the view');
   assert.match(view.errors[0], /no longer in the active review/);
+});
+
+test('reviews the first commit', async (t) => {
+  const { root } = createCommittedRepository(t);
+  const view = await openView(t, root);
+  view.send({ type: 'mode', mode: 'commit' });
+  await view.waitFor(() => view.files().length === 2, 'the commit is shown');
+  assert.match((await view.provider.getReviewComments()).comparison, /first commit/);
+  const { before, after } = await view.open(view.files()[0]);
+  assert.equal(await view.read(before), '');
+  assert.equal(await view.read(after), 'one\ntwo\n');
+});
+
+test('one file that cannot be read does not block the others', async (t) => {
+  const { root, git, write } = createCommittedRepository(t);
+  write('a.txt', 'damaged\n');
+  write('b.txt', 'good\n');
+  write('nested/file.txt', 'nested\n');
+  git('add', 'a.txt', 'b.txt');
+  git('init', '-q', 'nested');
+  git('-C', 'nested', 'add', '.');
+  git('-C', 'nested', '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'Nested');
+  const objectId = git('rev-parse', ':a.txt');
+  fs.rmSync(path.join(root, '.git/objects', objectId.slice(0, 2), objectId.slice(2)), { force: true });
+  // Git would read the staged file from the working tree if they were the same.
+  write('a.txt', 'newer\n');
+
+  const view = await openView(t, root);
+  const byPath = Object.fromEntries(view.files().map((file) => [file.path, file]));
+  assert.equal(view.shown.status, '');
+  assert.match(byPath['a.txt'].warning, /cannot read/);
+  assert.match(byPath.nested.warning, /another Git repository/);
+  assert.equal(byPath.nested.canOpenFile, false);
+  assert.equal(byPath['b.txt'].warning, undefined);
+  assert.equal(byPath['b.txt'].addedLines, 1);
+  assert.deepEqual(await openAllChanges(view), ['b.txt']);
+
+  view.send({ type: 'check', id: 'directory:all-changes', checked: true });
+  await view.waitFor(() => view.files().every(({ checked }) => checked), 'all files are ticked');
+  assert.deepEqual(view.errors, []);
+});
+
+test('shows which commit of a submodule changed', async (t) => {
+  const { root, git } = createCommittedRepository(t);
+  const commitInSubmodule = () => {
+    git('-C', 'sub', '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'Change');
+    return git('-C', 'sub', 'rev-parse', 'HEAD');
+  };
+  git('init', '-q', 'sub');
+  const first = commitInSubmodule();
+  git('-c', 'advice.addEmbeddedRepo=false', 'add', 'sub');
+  git('commit', '-qm', 'Add submodule');
+  const second = commitInSubmodule();
+
+  const view = await openView(t, root);
+  const { before, after } = await view.open(view.files()[0]);
+  assert.equal(await view.read(before), `Subproject commit ${first}\n`);
+  assert.equal(await view.read(after), `Subproject commit ${second}\n`);
+  assert.equal(view.files()[0].canOpenFile, false);
+
+  view.send({ type: 'check', id: view.files()[0].id, checked: true });
+  await view.waitFor(() => view.files()[0].checked, 'the submodule is ticked');
+  git('add', 'sub');
+  view.repositoryChanged();
+  await view.waitFor(() => view.files()[0].layer === 'staged', 'the submodule is staged');
+  assert.equal(view.files()[0].checked, true);
+});
+
+test('says why a file with another encoding cannot be opened', async (t) => {
+  const { root, write } = createCommittedRepository(t);
+  write('a.txt', Buffer.from([0x61, 0xe9, 0x0a]));
+  const view = await openView(t, root);
+  view.send({ type: 'open', id: view.files()[0].id, pinned: false });
+  await view.waitFor(() => view.errors.length > 0, 'the reason is shown');
+  assert.match(view.errors[0], /not UTF-8/);
 });
 
 test('reviews a repository without commits', async (t) => {

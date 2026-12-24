@@ -27,6 +27,14 @@ export function isDiffContentSupported(content: Buffer | undefined): boolean {
   return decodeText(content) !== undefined;
 }
 
+/** Says whether both sides can be shown in a diff. */
+export function areContentsSupported({ previousContent, currentContent }: {
+  readonly previousContent: Buffer | undefined;
+  readonly currentContent: Buffer | undefined;
+}): boolean {
+  return isDiffContentSupported(previousContent) && isDiffContentSupported(currentContent);
+}
+
 /** Returns undefined for binary or non-UTF-8 content. */
 export function decodeText(content: Buffer | undefined): string | undefined {
   const bytes = content ?? Buffer.alloc(0);

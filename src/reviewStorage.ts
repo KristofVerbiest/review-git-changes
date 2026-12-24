@@ -1,6 +1,8 @@
 import { createAnchor, splitLines } from './commentAnchor';
 import type { FileChange, GitComparison } from './comparison';
 import { decodeText } from './diffContent';
+import type { FileContents, ReadContents } from './fileContents';
+import { ComparisonError } from './gitCommand';
 import type { StoredReviewCommentThread } from './reviewCommentState';
 import type { ReviewSource } from './reviewSession';
 import { getBranchPairKey, getLegacyStorageKey } from './reviewState';
@@ -41,6 +43,7 @@ export interface ReviewHistory {
   listRevisions(): Promise<readonly string[]>;
   /** Lists the commits that a branch may have been compared with. */
   listBaseRevisions(): Promise<readonly string[]>;
+  readContents(files: readonly FileChange[]): Promise<ReadContents>;
 }
 
 const formatVersion = 2;
@@ -112,7 +115,7 @@ export class ReviewStorage {
     const pairKeys = mode === 'branch' && targetBranch
       ? history.branches.map((branch) => getBranchPairKey(repositoryPath, targetBranch, branch))
       : [];
-    await this.migrateReviewedFiles(repositoryPath, reviewKey, comparison, pairKeys);
+    await this.migrateReviewedFiles(repositoryPath, reviewKey, comparison, pairKeys, history);
     await this.migrateComments(repositoryPath, reviewKey, comparison, pairKeys, history);
   }
 
@@ -147,10 +150,16 @@ export class ReviewStorage {
       const oldKey = `review-comments:${getLegacyStorageKey(repositoryPath, candidate)}`;
       if (oldKeys.has(oldKey)) {
         for (const thread of this.comments.get<StoredReviewCommentThread[]>(oldKey) ?? []) {
-          threads.set(thread.id, addAnchor(thread, comparison.files));
+          threads.set(thread.id, thread);
         }
       }
     }
+    const paths = new Set([...threads.values()].map((thread) => thread.path));
+    const contents = await readAvailableContents(
+      comparison.files.filter((file) => paths.has(file.path)),
+      history,
+    );
+    threads.forEach((thread, id) => threads.set(id, addAnchor(thread, contents)));
     // Listing old comparisons of a branch is slow, so do that only once.
     if (threads.size > 0 || comparison.mode === 'branch') {
       await this.saveThreads(reviewKey, [...threads.values()]);
@@ -162,6 +171,7 @@ export class ReviewStorage {
     reviewKey: string,
     comparison: GitComparison,
     pairKeys: readonly string[],
+    history: ReviewHistory,
   ): Promise<void> {
     // Local files may have changed since they were ticked, so those ticks are not kept.
     if (comparison.mode === 'uncommitted'
@@ -178,11 +188,12 @@ export class ReviewStorage {
       return;
     }
     const oldFiles = new Set(old);
+    const files = comparison.files
+      .filter((file) => oldFiles.has(JSON.stringify([file.path, 'revision'])));
+    const contents = await readAvailableContents(files, history);
     await this.saveReviewedFiles(
       reviewKey,
-      comparison.files
-        .filter((file) => oldFiles.has(JSON.stringify([file.path, 'revision'])))
-        .map(getReviewedFileKey),
+      [...contents].map(([file, content]) => getReviewedFileKey(file, content)),
     );
   }
 
@@ -219,6 +230,15 @@ async function listOldComparisons(
   }
 }
 
+/** Reads the files that can be read, and leaves out the others. */
+async function readAvailableContents(
+  files: readonly FileChange[],
+  history: ReviewHistory,
+): Promise<Map<FileChange, FileContents>> {
+  return new Map([...await history.readContents(files)].flatMap(([file, contents]) =>
+    (contents instanceof ComparisonError ? [] : [[file, contents] as const])));
+}
+
 function getLastReviewKey(repositoryPath: string): string {
   return `last-review:${repositoryPath}`;
 }
@@ -237,11 +257,12 @@ function getReviewedKey(reviewKey: string): string {
 
 function addAnchor(
   thread: StoredReviewCommentThread,
-  files: readonly FileChange[],
+  files: ReadonlyMap<FileChange, FileContents>,
 ): StoredReviewCommentThread {
-  const file = files.find(({ path, layer }) => path === thread.path && layer === thread.layer);
-  const text = file
-    && decodeText(thread.side === 'before' ? file.previousContent : file.currentContent);
+  const contents = [...files]
+    .find(([{ path, layer }]) => path === thread.path && layer === thread.layer)?.[1];
+  const text = contents
+    && decodeText(thread.side === 'before' ? contents.previousContent : contents.currentContent);
   const lines = text === undefined ? [] : splitLines(text);
   return thread.endLine < lines.length
     ? { ...thread, anchor: createAnchor(lines, thread.startLine, thread.endLine) }

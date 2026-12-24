@@ -1,7 +1,10 @@
 import { locateAnchor, splitLines } from './commentAnchor';
 import type { FileChange } from './comparison';
 import { decodeText } from './diffContent';
+import type { FileContents } from './fileContents';
 import type { StoredReviewCommentThread } from './reviewCommentState';
+
+type LoadedFile = FileChange & FileContents;
 
 /** A comment thread at its current place in a file. */
 export interface PlacedThread {
@@ -28,7 +31,7 @@ export function isThreadOnFile(
  */
 export function placeThreads(
   threads: readonly StoredReviewCommentThread[],
-  files: readonly FileChange[],
+  files: readonly LoadedFile[],
 ): Map<FileChange, PlacedThread[]> {
   const linesByContent = new Map<Buffer | undefined, readonly string[]>();
   const getLines = (content: Buffer | undefined): readonly string[] => {
@@ -56,9 +59,13 @@ export function placeThreads(
 
 function placeThread(
   thread: StoredReviewCommentThread,
-  file: FileChange,
+  file: LoadedFile,
   getLines: (content: Buffer | undefined) => readonly string[],
 ): PlacedThread {
+  if (file.problem) {
+    // The file cannot be read, so nothing is known about its code.
+    return { thread, startLine: thread.startLine, endLine: thread.endLine, outdated: false };
+  }
   const lines = getLines(thread.side === 'before' ? file.previousContent : file.currentContent);
   if (!thread.anchor) {
     // Comments from before version 0.3.0 may only have line numbers.

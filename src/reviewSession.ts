@@ -1,13 +1,23 @@
 import type { BranchBase } from './branchBase';
 import { isThreadOnFile } from './commentPlacement';
-import type { CommitSummary, ComparisonMode, GitComparison, GitComparisonEngine } from './comparison';
+import type {
+  CommitSummary,
+  ComparisonMode,
+  FileChange,
+  GitComparison,
+  GitComparisonEngine,
+} from './comparison';
+import type { FileContents } from './fileContents';
+import { ComparisonError, splitIntoChunks } from './gitCommand';
 import { getReviewKey } from './reviewState';
 import type { ReviewStorage } from './reviewStorage';
 import {
   buildReviewTree,
   createFileNode,
+  findFileNodes,
   getFileNodes,
-  setReviewedFiles,
+  getReviewedFileKey,
+  getReviewedFilePath,
   type FileNode,
   type ReviewTreeNode,
 } from './reviewTree';
@@ -19,6 +29,7 @@ export type ReviewEngine = Pick<
   | 'compareBranches'
   | 'compareCommit'
   | 'findBranchBase'
+  | 'findCommitOnBranch'
   | 'getCurrentBranch'
   | 'getUncommittedChanges'
   | 'listBranchBases'
@@ -26,6 +37,7 @@ export type ReviewEngine = Pick<
   | 'listKnownRevisions'
   | 'listLocalBranches'
   | 'listMergeBases'
+  | 'readContents'
   | 'readUnchangedFiles'
 >;
 
@@ -34,6 +46,8 @@ export interface ReviewSelection {
   readonly mode: ReviewMode;
   readonly branches: readonly string[];
   readonly commits: readonly CommitSummary[];
+  /** True when there are older commits that are not listed yet. */
+  readonly hasMoreCommits: boolean;
   readonly currentBranch?: string;
   readonly targetBranch?: string;
   /** What the target branch is compared with. Only known after loading a branch review. */
@@ -55,7 +69,13 @@ export interface Review {
   readonly tree: readonly ReviewTreeNode[];
   /** Files that are not changed in this review, but still had open comments. */
   readonly commentedFiles: readonly FileNode[];
-  readonly reviewedFileKeys: ReadonlySet<string>;
+  /** The files that are ticked, by the ID of their node, with the key that is stored. */
+  readonly reviewedFiles: ReadonlyMap<string, string>;
+  /**
+   * The contents that were needed until now: of files with comments, and of opened diffs.
+   * More can be added with {@link ReviewSession.loadContents}.
+   */
+  readonly contents: Map<FileChange, FileContents>;
 }
 
 export interface ReviewSessionState {
@@ -73,6 +93,10 @@ export type FetchBranch = (ref: string, silent: boolean) => Promise<void>;
 
 /** Opening a review does not fetch a branch again within this time. */
 const fetchIntervalMilliseconds = 60_000;
+/** How many commits are listed at first, and added on request. */
+const commitsPerPage = 100;
+/** Limits how many files are in memory at once when only their hash is needed. */
+const filesPerRead = 50;
 
 /**
  * Owns the review of one repository. The state is only ever replaced as a whole, so
@@ -80,13 +104,14 @@ const fetchIntervalMilliseconds = 60_000;
  */
 export class ReviewSession {
   private currentState: ReviewSessionState = {
-    selection: { mode: 'local', branches: [], commits: [] },
+    selection: { mode: 'local', branches: [], commits: [], hasMoreCommits: false },
     message: '',
   };
   /** Identifies the latest load. Results of earlier loads are discarded. */
   private generation = 0;
   private activeLoad: Promise<void> | undefined;
   private choicesOutdated = true;
+  private commitLimit = commitsPerPage;
   private refreshQueued = false;
   private disposed = false;
   /** The last fetch of each remote branch, by its full name. */
@@ -102,6 +127,9 @@ export class ReviewSession {
     private readonly storage: ReviewStorage,
     private readonly fetchBranch: FetchBranch,
     private readonly onDidChange: () => void,
+    /** Finds out which changes have an open diff, so that their content is kept up to date. */
+    private readonly findOpenChanges: (reviewKey: string) => (change: FileChange) => boolean =
+      () => () => false,
   ) {}
 
   get state(): ReviewSessionState {
@@ -133,6 +161,12 @@ export class ReviewSession {
     });
     await this.load();
     void this.fetchBase(fetchIntervalMilliseconds, true);
+  }
+
+  /** Lists more of the older commits. */
+  async loadMoreCommits(): Promise<void> {
+    this.commitLimit += commitsPerPage;
+    await this.refresh();
   }
 
   /** Lists what a branch can be compared with. */
@@ -190,24 +224,54 @@ export class ReviewSession {
       : files;
   }
 
+  /** Ticks files, or removes their ticks. Files that changed since they were loaded are skipped. */
   async setReviewed(nodeId: string, reviewed: boolean): Promise<void> {
     const review = this.currentState.review;
     if (!review) {
       throw new Error('The review is not ready yet.');
     }
-    const reviewedFileKeys = setReviewedFiles(
-      review.tree,
-      nodeId,
-      review.reviewedFileKeys,
-      reviewed,
-    );
-    this.setState({ ...this.currentState, review: { ...review, reviewedFileKeys } });
-    // Drop the keys of files that have changed since they were ticked.
-    const currentKeys = new Set(this.getFiles().map((file) => file.reviewedKey));
-    await this.storage.saveReviewedFiles(
-      review.key,
-      [...reviewedFileKeys].filter((key) => currentKeys.has(key)),
-    );
+    const files = findFileNodes(review.tree, nodeId);
+    const keys = reviewed
+      ? await this.getReviewedKeys(files, review.contents)
+      : new Map<string, string>();
+
+    const current = this.currentState.review;
+    if (current?.contents === review.contents) {
+      const reviewedFiles = new Map([...current.reviewedFiles, ...keys]);
+      if (!reviewed) {
+        files.forEach(({ id }) => reviewedFiles.delete(id));
+      }
+      this.setState({ ...this.currentState, review: { ...current, reviewedFiles } });
+      // This drops the keys of files that have changed since they were ticked.
+      await this.storage.saveReviewedFiles(review.key, [...new Set(reviewedFiles.values())]);
+    } else {
+      // The review was loaded again in the meantime, so check the ticks against its files.
+      await this.storage.saveReviewedFiles(
+        review.key,
+        [...new Set([...this.storage.getReviewedFiles(review.key), ...keys.values()])],
+      );
+      if (current?.key === review.key) {
+        await this.refresh();
+      }
+    }
+    if (reviewed && keys.size < files.length) {
+      const [skipped] = files.filter(({ id }) => !keys.has(id));
+      await this.refresh();
+      throw new Error(`"${skipped.path}" has just changed, so it is not marked as reviewed.`);
+    }
+  }
+
+  /** Loads the contents of files in a review. Those that cannot be read stay missing. */
+  async loadContents(review: Review, changes: readonly FileChange[]): Promise<void> {
+    const missing = changes.filter((change) => !change.problem && !review.contents.has(change));
+    if (missing.length === 0) {
+      return;
+    }
+    for (const [change, contents] of await this.engine.readContents(missing)) {
+      if (!(contents instanceof ComparisonError)) {
+        review.contents.set(change, contents);
+      }
+    }
   }
 
   /** Refreshes when an open comment belongs to a file that is not listed yet. */
@@ -326,9 +390,16 @@ export class ReviewSession {
     const head = await this.engine.getCurrentBranch();
     const hasCommits = head === undefined || branches.includes(head);
     const currentBranch = head !== undefined && hasCommits ? head : branches[0];
-    const commits = hasCommits || currentBranch
-      ? await this.engine.listCommitsOnBranch(currentBranch)
-      : [];
+    const listed = hasCommits || currentBranch
+      ? await this.engine.listCommitsOnBranch(currentBranch, this.commitLimit)
+      : { commits: [], hasMore: false };
+    // The selected commit can be older than the ones that are listed.
+    const { selectedCommit } = selection;
+    const older = selectedCommit && listed.hasMore
+      && !listed.commits.some(({ revision }) => revision === selectedCommit)
+      ? await this.engine.findCommitOnBranch(selectedCommit, currentBranch)
+      : undefined;
+    const commits = older ? [...listed.commits, older] : listed.commits;
 
     const targetBranch = selection.targetBranch && branches.includes(selection.targetBranch)
       ? selection.targetBranch
@@ -337,6 +408,7 @@ export class ReviewSession {
       mode: selection.mode,
       branches,
       commits,
+      hasMoreCommits: listed.hasMore,
       currentBranch,
       targetBranch,
       base: targetBranch === selection.targetBranch ? selection.base : undefined,
@@ -379,24 +451,88 @@ export class ReviewSession {
           branches.filter((branch) => branch !== targetBranch),
         )
         : [],
+      readContents: (files) => this.engine.readContents(files),
     });
 
     const unlistedPaths = this.getUnlistedPaths(key, comparison.files);
     const commentedFiles = unlistedPaths.length > 0
       ? await this.engine.readUnchangedFiles(unlistedPaths, comparison.targetRevision)
       : [];
-    return {
-      source: getReviewSource(selection),
-      mode,
-      title: getComparisonTitle(comparison),
-      shortTitle: getShortTitle(comparison),
-      key,
-      tree: buildReviewTree(comparison.files),
-      commentedFiles: commentedFiles.map((file) => createFileNode(file, file.path)),
-      // Read the ticks last, so ticks set during a refresh are included.
-      reviewedFileKeys: this.getReviewOf(selection)?.reviewedFileKeys
-        ?? new Set(this.storage.getReviewedFiles(key)),
-    };
+    const contents = new Map<FileChange, FileContents>();
+    const problems = new Map<FileChange, string>();
+    const checkedKeys = new Map<string, string | undefined>();
+    const nodes = comparison.files.map((file) => createFileNode(file, file.path));
+
+    // Files can be ticked, opened or commented on while reading, so repeat until all is there.
+    for (;;) {
+      const threads = this.storage.getThreads(key).filter(({ comments }) => comments.length > 0);
+      const isOpen = this.findOpenChanges(key);
+      const missing = [...comparison.files, ...commentedFiles].filter((file) =>
+        !file.problem && !contents.has(file) && !problems.has(file)
+        && (isOpen(file) || threads.some((thread) => isThreadOnFile(thread, file))));
+      const storedKeys = new Set(this.storage.getReviewedFiles(key));
+      const tickedPaths = new Set([...storedKeys].map(getReviewedFilePath));
+      const unchecked = nodes.filter((node) =>
+        tickedPaths.has(node.path) && !checkedKeys.has(node.id));
+
+      if (missing.length === 0 && unchecked.length === 0) {
+        const addProblem = (file: FileChange): FileChange => {
+          const problem = problems.get(file);
+          return problem ? { ...file, problem } : file;
+        };
+        return {
+          source: getReviewSource(selection),
+          mode,
+          title: getComparisonTitle(comparison),
+          shortTitle: getShortTitle(comparison),
+          key,
+          tree: buildReviewTree(comparison.files.map(addProblem)),
+          commentedFiles: commentedFiles.map((file) => createFileNode(addProblem(file), file.path)),
+          reviewedFiles: new Map([...checkedKeys].flatMap(([id, reviewedKey]) =>
+            (reviewedKey !== undefined && storedKeys.has(reviewedKey)
+              ? [[id, reviewedKey] as const]
+              : []))),
+          contents,
+        };
+      }
+
+      if (missing.length > 0) {
+        for (const [file, result] of await this.engine.readContents(missing)) {
+          if (result instanceof ComparisonError) {
+            problems.set(file, result.message);
+          } else {
+            contents.set(file, result);
+          }
+        }
+      }
+      const keys = await this.getReviewedKeys(unchecked, contents);
+      unchecked.forEach(({ id }) => checkedKeys.set(id, keys.get(id)));
+    }
+  }
+
+  /**
+   * Returns the key that is stored when a file is ticked, by the ID of its node. Leaves out
+   * files on disk that have changed since the review was loaded.
+   */
+  private async getReviewedKeys(
+    files: readonly FileNode[],
+    loaded: ReadonlyMap<FileChange, FileContents>,
+  ): Promise<Map<string, string>> {
+    const keys = new Map<string, string>();
+    for (const chunk of splitIntoChunks(files, filesPerRead)) {
+      const missing = chunk.map(({ change }) => change)
+        .filter((change) => !change.problem && !loaded.has(change));
+      const read = missing.length > 0 ? await this.engine.readContents(missing) : undefined;
+      for (const { id, change } of chunk) {
+        const contents = loaded.get(change) ?? read?.get(change);
+        const isReadable = contents !== undefined && !(contents instanceof ComparisonError);
+        const version = isReadable ? contents.version : undefined;
+        if (change.problem || loaded.has(change) || version === change.current?.version) {
+          keys.set(id, getReviewedFileKey(change, isReadable ? contents : undefined));
+        }
+      }
+    }
+    return keys;
   }
 
   /** Returns the paths with open comments that are not in the given files. */
@@ -479,7 +615,8 @@ function getComparisonTitle(comparison: GitComparison): string {
     case 'branch':
       return `${comparison.targetBranch} vs ${comparison.baseBranch}`;
     case 'commit':
-      return `Commit ${comparison.commit?.slice(0, 8)} vs first parent`;
+      return `Commit ${comparison.commit?.slice(0, 8)} ${
+        comparison.baseRevision ? 'vs first parent' : '(first commit)'}`;
     case 'uncommitted':
       return 'Local changes';
   }

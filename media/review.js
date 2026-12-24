@@ -26,6 +26,17 @@ function updateVisibility() {
   commit.hidden = mode.value !== 'commit';
 }
 
+/** The value of the last item in the list of commits, which lists more of them. */
+const moreCommits = 'more';
+let selectedCommit = '';
+
+function showCommits({ commits, hasMoreCommits, currentBranch, selectedCommit: selected }) {
+  setOptions(commit, commits, selected, (value) => value.revision, (value) => value.subject + ' — ' + value.revision.slice(0, 8));
+  selectedCommit = commit.value;
+  if (hasMoreCommits) commit.append(new Option('Load more commits…', moreCommits));
+  commit.setAttribute('aria-label', currentBranch ? 'Commit on ' + currentBranch : 'Commit');
+}
+
 function setOptions(select, items, selected, getValue, getLabel) {
   const previous = select.value;
   select.replaceChildren();
@@ -165,7 +176,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       row.className = 'file-row';
       row.dataset.id = node.id;
       row.dataset.treeKey = node.id;
-      row.dataset.unsupported = String(node.unsupported);
+      row.dataset.unsupported = String(Boolean(node.warning));
       row.dataset.status = node.status;
       setRowIndent(row, depth);
       row.setAttribute('aria-selected', String(node.id === selectedKey));
@@ -190,11 +201,11 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
         oldName.textContent = 'old: ' + node.rename.oldName;
         button.append(oldName);
       }
-      if (node.unsupported) {
+      if (node.warning) {
         const warning = document.createElement('span');
         warning.className = 'unsupported-warning';
         warning.textContent = '⚠';
-        warning.title = 'Binary or non-UTF-8 file "' + node.path + '"; text diff is unavailable';
+        warning.title = node.warning;
         warning.setAttribute('aria-label', warning.title);
         button.append(warning);
       }
@@ -234,7 +245,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       appendCommentCount(detail, node.resolvedComments, 'resolved');
       detail.append(counts, ...statuses);
       row.append(button);
-      if (node.status !== 'deleted') {
+      if (node.canOpenFile) {
         const openFile = document.createElement('button');
         openFile.className = 'open-file';
         openFile.type = 'button';
@@ -306,7 +317,15 @@ mode.addEventListener('change', () => {
 });
 targetBranch.addEventListener('change', sendSelection);
 changeBase.addEventListener('click', () => vscode.postMessage({ type: 'changeBase' }));
-commit.addEventListener('change', sendSelection);
+commit.addEventListener('change', () => {
+  if (commit.value === moreCommits) {
+    commit.value = selectedCommit;
+    vscode.postMessage({ type: 'moreCommits' });
+    return;
+  }
+  selectedCommit = commit.value;
+  sendSelection();
+});
 tree.addEventListener('click', (event) => {
   const checkbox = event.target.closest('.review-checkbox input[data-check-id]');
   if (checkbox) {
@@ -385,8 +404,7 @@ window.addEventListener('message', (event) => {
     targetBranch.title = targetBranch.value;
     baseName.textContent = message.base ? 'Compared with ' + message.base.name : '';
     baseName.title = baseName.textContent;
-    setOptions(commit, message.commits, message.selectedCommit, (value) => value.revision, (value) => value.subject + ' — ' + value.revision.slice(0, 8));
-    commit.setAttribute('aria-label', message.currentBranch ? 'Commit on ' + message.currentBranch : 'Commit');
+    showCommits(message);
   } else if (message.type === 'nodes') {
     showNodes(message.nodes);
   } else if (message.type === 'status') {

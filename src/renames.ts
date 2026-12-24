@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { FileChange } from './comparison';
+import type { FileContents } from './fileContents';
 
 /** Like Git, treat a file as renamed when at least half of its content is the same. */
 const minimumSimilarity = 0.5;
@@ -8,13 +9,18 @@ const maximumPairs = 10_000;
 
 /**
  * Combines files that were renamed without telling Git. Git reports these as a deleted
- * file and an untracked one.
+ * file and an untracked one. Only files with known contents are combined.
  */
-export function combineRenames(files: readonly FileChange[]): FileChange[] {
+export function combineRenames(
+  files: readonly FileChange[],
+  contents: ReadonlyMap<FileChange, FileContents>,
+): FileChange[] {
+  const getBefore = (file: FileChange): Buffer | undefined => contents.get(file)?.previousContent;
+  const getAfter = (file: FileChange): Buffer | undefined => contents.get(file)?.currentContent;
   const deleted = files.filter((file) =>
-    file.layer === 'unstaged' && file.status === 'deleted' && file.previousContent?.length);
+    file.layer === 'unstaged' && file.status === 'deleted' && getBefore(file)?.length);
   const added = files.filter((file) =>
-    file.layer === 'untracked' && file.currentContent?.length);
+    file.layer === 'untracked' && getAfter(file)?.length);
   const compareLines = deleted.length * added.length <= maximumPairs;
 
   const linesByContent = new Map<Buffer, ReadonlyMap<string, number>>();
@@ -24,13 +30,13 @@ export function combineRenames(files: readonly FileChange[]): FileChange[] {
     return lines;
   };
   const pairs = deleted.flatMap((before) => added.map((after) => {
-    const [first, second] = [before.previousContent!, after.currentContent!];
+    const [first, second] = [getBefore(before)!, getAfter(after)!];
     return {
       before,
       after,
       similarity: first.equals(second)
         ? 1
-        : compareLines && canBeSimilar(first, second)
+        : compareLines && canBeSimilar(first.length, second.length)
           // Identical files come first, also when only the order of the lines differs.
           ? Math.min(0.99, getSimilarity(getLines(first), getLines(second), first, second))
           : 0,
@@ -42,7 +48,7 @@ export function combineRenames(files: readonly FileChange[]): FileChange[] {
 
   const matched = new Set<FileChange>();
   const renames = new Map<FileChange, FileChange>();
-  for (const { before, after } of pairs) {
+  for (const { before, after, similarity } of pairs) {
     if (!matched.has(before) && !matched.has(after)) {
       matched.add(before).add(after);
       renames.set(after, {
@@ -50,8 +56,10 @@ export function combineRenames(files: readonly FileChange[]): FileChange[] {
         previousPath: before.path,
         status: 'renamed',
         layer: 'unstaged',
-        previousContent: before.previousContent,
-        currentContent: after.currentContent,
+        previous: before.previous,
+        current: after.current,
+        lineChanges: similarity === 1 ? { added: 0, removed: 0 } : undefined,
+        unsupported: before.unsupported || after.unsupported,
       });
     }
   }
@@ -65,7 +73,7 @@ export function combineRenames(files: readonly FileChange[]): FileChange[] {
 export function combineStagedRenames(files: readonly FileChange[]): FileChange[] {
   const stagedRenames = new Map(files
     .filter((file) => file.layer === 'staged' && file.status === 'renamed'
-      && file.previousContent && file.currentContent?.equals(file.previousContent))
+      && file.previous?.objectId && file.current?.objectId === file.previous.objectId)
     .map((file) => [file.path, file]));
 
   const combined = new Set<FileChange>();
@@ -112,13 +120,11 @@ export function getOldName(before: string, after: string): string {
   }
 }
 
-/** Ignores line endings, because Git can convert them. */
-export function hasEdits({ previousContent, currentContent }: FileChange): boolean {
-  const normalize = (content: Buffer | undefined): string | undefined => {
-    const text = content?.toString('latin1');
-    return content?.includes(0) ? text : text?.replace(/\r\n/g, '\n');
-  };
-  return normalize(previousContent) !== normalize(currentContent);
+/** Says whether a renamed file has other changes too. */
+export function hasEdits({ lineChanges, previous, current }: FileChange): boolean {
+  return lineChanges
+    ? lineChanges.added + lineChanges.removed > 0
+    : previous?.objectId !== current?.objectId;
 }
 
 /** A path, split into the part that a rename changed and what is around it. */
@@ -151,9 +157,9 @@ export function splitRename(
   return { before: split(first), after: split(second) };
 }
 
-function canBeSimilar(first: Buffer, second: Buffer): boolean {
-  return Math.min(first.length, second.length)
-    >= minimumSimilarity * Math.max(first.length, second.length);
+/** Says whether files with these sizes can have enough in common. */
+export function canBeSimilar(first: number, second: number): boolean {
+  return Math.min(first, second) >= minimumSimilarity * Math.max(first, second);
 }
 
 /** Returns which part of the largest file consists of lines that are in both. */

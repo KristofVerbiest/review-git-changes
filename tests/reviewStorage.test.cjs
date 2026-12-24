@@ -20,6 +20,8 @@ const history = (overrides = {}) => ({
   branches: ['develop', 'feature', 'main'],
   listRevisions: async () => [],
   listBaseRevisions: async () => [],
+  // The files in these tests include their own contents.
+  readContents: async (files) => new Map(files.map((file) => [file, file])),
   ...overrides,
 });
 
@@ -73,7 +75,7 @@ test('searches for old comments of a branch only once', async () => {
 
 test('merges the comments and ticks of all pairs with the same branch', async () => {
   const { comments, storage } = createStorage();
-  const ticks = comparison.files.map(getReviewedFileKey);
+  const ticks = comparison.files.map((file) => getReviewedFileKey(file, file));
   for (const [index, base] of ['develop', 'main'].entries()) {
     const pairKey = getBranchPairKey('/repo', 'feature', base);
     await storage.saveThreads(pairKey, [oldThread(base)]);
@@ -104,7 +106,7 @@ test('carries over ticks only when the content is certain to be the same', async
   const oldTicks = [JSON.stringify(['a.txt', 'revision'])];
   await reviewed.update(getLegacyStorageKey('/repo', comparison), oldTicks);
   await storage.migrate('/repo', 'key', comparison, history());
-  assert.deepEqual(storage.getReviewedFiles('key'), [getReviewedFileKey(comparison.files[0])]);
+  assert.deepEqual(storage.getReviewedFiles('key'), [getReviewedFileKey(comparison.files[0], comparison.files[0])]);
 
   const local = { mode: 'uncommitted', baseRevision: 'base', files: comparison.files };
   await reviewed.update(getLegacyStorageKey('/repo', local), [JSON.stringify(['a.txt', 'unstaged'])]);

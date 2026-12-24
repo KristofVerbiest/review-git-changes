@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FileChange } from './comparison';
+import type { FileContents } from './fileContents';
 
 export interface DirectoryNode {
   readonly kind: 'directory';
@@ -15,8 +16,6 @@ export interface FileNode {
   readonly label: string;
   readonly path: string;
   readonly change: FileChange;
-  /** Identifies this change of the file. It differs when the content changes. */
-  readonly reviewedKey: string;
 }
 
 export type ReviewTreeNode = DirectoryNode | FileNode;
@@ -78,17 +77,25 @@ export function createFileNode(change: FileChange, label: string): FileNode {
     label,
     path: change.path,
     change,
-    reviewedKey: getReviewedFileKey(change),
   };
 }
 
 /**
+ * Identifies a change of a file, to remember that it was reviewed. Without contents, the
+ * key is that of a file that cannot be read.
+ *
  * Staging a file does not change its key, because the change stays the same. Line
  * endings are ignored, because Git can convert them while staging.
  */
-export function getReviewedFileKey(change: FileChange): string {
+export function getReviewedFileKey(
+  { path }: Pick<FileChange, 'path'>,
+  contents: FileContents | undefined,
+): string {
+  if (!contents) {
+    return JSON.stringify([path, 'unreadable']);
+  }
   const hash = createHash('sha256');
-  for (const content of [change.previousContent, change.currentContent]) {
+  for (const content of [contents.previousContent, contents.currentContent]) {
     const normalized = content && !content.includes(0)
       ? Buffer.from(content.toString('latin1').replace(/\r\n/g, '\n'), 'latin1')
       : content;
@@ -97,53 +104,36 @@ export function getReviewedFileKey(change: FileChange): string {
       hash.update(normalized);
     }
   }
-  return JSON.stringify([change.path, hash.digest('hex')]);
+  return JSON.stringify([path, hash.digest('hex')]);
 }
 
 export function getFileNodes(nodes: readonly ReviewTreeNode[]): FileNode[] {
   return nodes.flatMap((node) => (node.kind === 'file' ? [node] : getFileNodes(node.children)));
 }
 
-export function setReviewedFiles(
-  nodes: readonly ReviewTreeNode[],
-  nodeId: string,
-  checkedFileKeys: ReadonlySet<string>,
-  checked: boolean,
-): Set<string> {
-  const updated = new Set(checkedFileKeys);
-  const setDescendants = (node: ReviewTreeNode): void => {
-    if (node.kind === 'file') {
-      const key = node.reviewedKey;
-      if (checked) {
-        updated.add(key);
-      } else {
-        updated.delete(key);
-      }
-      return;
-    }
+/** Returns the path of the file that a key belongs to. */
+export function getReviewedFilePath(key: string): string {
+  return (JSON.parse(key) as [string])[0];
+}
 
-    node.children.forEach(setDescendants);
-  };
-  const updateMatchingNode = (treeNodes: readonly ReviewTreeNode[]): boolean => {
+/** Returns the file with this ID, or all files in the directory with this ID. */
+export function findFileNodes(nodes: readonly ReviewTreeNode[], nodeId: string): FileNode[] {
+  const find = (treeNodes: readonly ReviewTreeNode[]): FileNode[] | undefined => {
     for (const node of treeNodes) {
-      if (node.id === nodeId) {
-        setDescendants(node);
-        return true;
-      }
-      if (node.kind === 'directory' && updateMatchingNode(node.children)) {
-        return true;
+      const found = node.id === nodeId
+        ? getFileNodes([node])
+        : node.kind === 'directory' ? find(node.children) : undefined;
+      if (found) {
+        return found;
       }
     }
-    return false;
+    return undefined;
   };
-
-  if (nodeId === allChangesNodeId) {
-    nodes.forEach(setDescendants);
-  } else if (!updateMatchingNode(nodes)) {
+  const files = nodeId === allChangesNodeId ? getFileNodes(nodes) : find(nodes);
+  if (!files) {
     throw new Error('That review item is no longer in the active review.');
   }
-
-  return updated;
+  return files;
 }
 
 export function getDirectoryCheckState(

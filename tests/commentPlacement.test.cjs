@@ -75,6 +75,12 @@ test('follows a renamed file, but not a copied one', () => {
   assert.equal(placeThreads([thread()], [copied]).size, 0);
 });
 
+test('keeps the lines of a comment on a file that cannot be read', () => {
+  const damaged = file('unstaged', '', { currentContent: undefined, problem: 'Damaged' });
+  const [placed] = placeThreads([thread({ startLine: 4, endLine: 5 })], [damaged]).get(damaged);
+  assert.deepEqual([placed.startLine, placed.endLine, placed.outdated], [4, 5, false]);
+});
+
 test('keeps comments of a staged rename when the file is renamed again', () => {
   const renamed = file('unstaged', 'commented line', {
     path: 'c.txt', previousPath: 'a.txt', stagedPath: 'b.txt', status: 'renamed',

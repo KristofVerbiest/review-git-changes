@@ -16,7 +16,10 @@ publishing.
   exchanges messages with the webview.
 - `media/review.js`, `media/review.css`: the webview's own script and styles. The view
   is a webview, not a native TreeView. Its HTML comes from `src/webview.ts`.
-- `src/comparison.ts`: runs Git and builds branch, commit and uncommitted comparisons.
+- `src/comparison.ts`: builds branch, commit and uncommitted comparisons. These say where
+  the content of each file is, but do not include it.
+- `src/fileContents.ts`: reads the content of files, only when it is needed.
+- `src/gitCommand.ts`: runs Git, and reads many objects with one process.
 - `src/branchBase.ts`: determines what a branch is compared with.
 - `src/renames.ts`: recognizes renamed files, and combines a rename with later edits.
 - `src/reviewTree.ts`: builds the file tree and handles its checkboxes.
