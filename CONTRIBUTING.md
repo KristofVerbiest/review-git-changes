@@ -1,5 +1,8 @@
 # Contributing
 
+- [Design](docs/design.md): how the extension is built, and why.
+- [Testing strategy](docs/testing.md): what is tested where, and where to add a test.
+
 ## Set up
 
 1. Install Node.js and Git.

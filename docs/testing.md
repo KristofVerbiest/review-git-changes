@@ -1,0 +1,108 @@
+# Testing strategy
+
+What is tested where, and why. For the commands and the manual check, see
+[CONTRIBUTING.md](../CONTRIBUTING.md#test). For the modules, see [design.md](design.md).
+
+## Principles
+
+- **Test at the lowest level that can show the problem.** Most logic does not need VS Code.
+- **Use real Git.** Its output and special cases are where mistakes happen, so a fake would
+  prove little.
+- **Test behavior, not structure.** Tests of the view send the messages that a user causes, and
+  check what is shown.
+- **Fake only what is slow, or cannot be controlled:** VS Code, and the timing of Git.
+
+## Levels
+
+```mermaid
+flowchart TD
+  manual["Manual check with F5<br/>look and feel, Copilot"]
+  real["Real VS Code<br/>a few main steps"]
+  stub["Extension with a VS Code stub<br/>real Git, view, diffs, comments"]
+  parts["Parts<br/>Git with real repositories, session with a fake engine"]
+  pure["Pure logic<br/>no Git, no files"]
+  static["Static checks<br/>types, messages, layers"]
+
+  manual --- real --- stub --- parts --- pure --- static
+```
+
+Higher levels are more realistic, but slower. They have fewer tests.
+
+| Level | Proves | Real | Fake | Tests |
+| --- | --- | --- | --- | --- |
+| Static | Both sides of the webview messages agree, and layers are respected | | | `npm run compile`, `layers` |
+| Pure logic | Rules for text, trees, anchors, threads, keys and versions | | | `commentPlacement`, `diffContent`, `renames`, `repository`, `reviewCommentState`, `reviewState`, `reviewTree`, `version` |
+| Storage | What is stored, refused and deleted | | VS Code storage | `reviewStorage` |
+| Git | Git's output is understood correctly | Git, files | | `branchBase`, `comparison`, `lineChanges` |
+| Session | Loads, refreshes and fetches that overlap | | Git engine, storage | `reviewSession` |
+| Extension | The parts work together, from message to view, diff and storage | Git, files | VS Code | `reviewProvider`, `reviewDocuments`, `reviewPersistence` |
+| Real VS Code | The extension starts, and VS Code behaves as the stub assumes | Everything | | `vscode/suite` |
+
+- The first six levels run with `npm test`, and the last one with `npm run test:vscode`.
+- `reviewSession` uses a fake Git engine, because a test can then hold back a result and decide
+  what happens first. Real Git cannot be controlled like that.
+
+## Where to add a test
+
+```mermaid
+flowchart TD
+  start[What changed?] --> git{How Git is called<br/>or understood?}
+  git -->|yes| gitTest[Test with a real repository]
+  git -->|no| timing{Order or timing<br/>of loads?}
+  timing -->|yes| session[reviewSession,<br/>with a fake engine]
+  timing -->|no| pure{Logic without<br/>VS Code?}
+  pure -->|yes| pureTest[Test of that module]
+  pure -->|no| stub{Can the stub<br/>show it?}
+  stub -->|yes| extension[reviewProvider, reviewDocuments<br/>or reviewPersistence]
+  stub -->|no| suite[vscode/suite,<br/>and a manual check]
+```
+
+- For a bug, first write a test that fails because of it.
+- `reviewPersistence` is for what must survive a refresh, a commit or a restart.
+- Add to `vscode/suite` only what depends on VS Code itself, such as focus, shortcuts and
+  styles. These tests are slow, and build on each other.
+
+## Test tools
+
+In `tests/helpers/`:
+
+- **`gitRepository`**: makes a temporary repository, and removes it after the test.
+- **`vscodeStub`**: replaces the `vscode` module, opens the view, and acts as the user, the
+  editor and the Git extension.
+- **`memento`**: VS Code storage in memory. Pass the same one twice to simulate a restart.
+
+In `tests/vscode/`:
+
+- **`run`**: starts VS Code with a new profile and repository.
+- **`suite`**: the tests, which run inside VS Code.
+- **`devtools`**: clicks and types in the window, because extensions cannot do that.
+
+Conventions:
+
+- Tests load the compiled files from `out/`, so they check the code that is shipped.
+- Wait for a visible result, not for a fixed time.
+- When the stub differs from VS Code, correct the stub and consider a test in `vscode/suite`.
+
+## Continuous integration
+
+Runs on every push to `master` and for every pull request:
+
+| Tests | Windows | Linux |
+| --- | --- | --- |
+| `npm test` | Yes | Yes |
+| `npm run test:vscode`, current VS Code | Yes | Yes |
+| `npm run test:vscode`, oldest supported VS Code | | Yes |
+
+## Known gaps
+
+Check these by hand after a change that affects them:
+
+- **The webview script:** `media/review.js` is type-checked, but only a few of its actions run
+  in the VS Code test.
+- **Copilot:** the tests call the tools or the provider directly. Whether an agent uses them
+  well is not tested.
+- **Restart:** restoring diffs is only tested with the stub.
+- **Fetching:** the stub fetches with Git. The built-in Git extension and signing in are not
+  tested.
+- **Appearance:** colors, themes, layout and accessibility.
+- **macOS:** not part of continuous integration.
