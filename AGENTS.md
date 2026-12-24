@@ -57,7 +57,11 @@ Main files:
 Run `npm test`. It compiles the extension and runs the tests in `tests/`, which load the
 compiled files from `out/`.
 
-The tests do not cover the VS Code UI. After a UI change, say that it still needs a
+Run `npm run test:vscode` after a change to the view, diffs, comments or shortcuts. It runs
+`tests/vscode/suite.cjs` in a real VS Code, with a temporary Git repository that
+`tests/vscode/run.cjs` creates. It opens a window, so it is not part of `npm test`.
+
+The tests cover only a small part of the VS Code UI. After a UI change, say that it still needs a
 manual check with F5, and what to check.
 
 ## Drafts
