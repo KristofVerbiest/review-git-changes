@@ -39,7 +39,7 @@ itself. For everyday testing, use F5.
    and choose the generated file.
 
 Only files listed in `.vscodeignore` are packaged. When you add a runtime file or
-dependency outside `media/` and `out/`, add it there. Run `npx vsce ls` to check the
+dependency that is not a script or style in `media/` or a script in `out/`, add it there. Run `npx vsce ls` to check the
 package contents.
 
 `README.md` is shown on the extension's gallery page, so keep developer information

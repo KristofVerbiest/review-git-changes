@@ -240,7 +240,7 @@
   },
   "scripts": {
     "clean": "node -e \"fs.rmSync('out', { recursive: true, force: true })\"",
-    "compile": "npm run clean && tsc -p ./",
+    "compile": "npm run clean && tsc -p ./ && tsc -p media",
     "test": "npm run compile && node --test tests/*.test.cjs",
     "vscode:prepublish": "npm test",
     "package": "vsce package",

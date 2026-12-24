@@ -1,0 +1,89 @@
+import type { ChangeLayer, FileChangeStatus } from '../git/comparison';
+import type { getRenameAction, splitRename } from '../git/renames';
+import type { ReviewMode, ReviewSelection, ReviewSessionState } from '../review/reviewSession';
+
+// The messages between the extension and media/review.js, which is checked against these
+// types too. Do not import vscode here, because the script does not have it.
+
+export interface ViewControls extends ReviewSelection {
+  readonly type: 'controls';
+}
+
+export interface ViewNodes {
+  readonly type: 'nodes';
+  readonly nodes: readonly SerializedTreeNode[];
+}
+
+export interface ViewStatus {
+  readonly type: 'status';
+  readonly message: string;
+  readonly loading: boolean;
+  readonly warning?: ReviewSessionState['warning'];
+}
+
+/** What the extension sends to the view. */
+export type ViewMessage = ViewControls | ViewNodes | ViewStatus;
+
+/** What the view sends to the extension. */
+export type WebviewMessage =
+  | { readonly type: 'ready' }
+  | { readonly type: 'mode'; readonly mode: ReviewMode }
+  | {
+    readonly type: 'selection';
+    readonly targetBranch?: string;
+    readonly commit?: string;
+  }
+  | { readonly type: 'changeBase' }
+  | { readonly type: 'moreCommits' }
+  | { readonly type: 'open'; readonly id: string; readonly pinned: boolean }
+  | { readonly type: 'openFile'; readonly id: string }
+  | { readonly type: 'openDirectory'; readonly path: string }
+  | { readonly type: 'check'; readonly id: string; readonly checked: boolean };
+
+export type SerializedTreeNode =
+  | SerializedChangeNode
+  | {
+    /** Groups files that are not changed, but still have open comments. */
+    readonly kind: 'comments';
+    readonly id: string;
+    readonly label: string;
+    readonly children: readonly SerializedChangeNode[];
+  };
+
+export type SerializedChangeNode =
+  | {
+    readonly kind: 'directory';
+    readonly id: string;
+    readonly label: string;
+    readonly path: string;
+    readonly checked: boolean;
+    readonly children: readonly SerializedChangeNode[];
+  }
+  | {
+    readonly kind: 'file';
+    readonly id: string;
+    readonly label: string;
+    readonly path: string;
+    /** The old and the new path of a renamed file. */
+    readonly rename?: ReturnType<typeof splitRename> & {
+      readonly action: ReturnType<typeof getRenameAction>;
+      /** The old name or folder, to show next to the file name. */
+      readonly oldName: string;
+      readonly edited: boolean;
+      /** True when the rename is staged, but the edits are not. */
+      readonly onlyEditsUnstaged: boolean;
+    };
+    readonly checked: boolean;
+    readonly status: FileChangeStatus;
+    readonly layer?: ChangeLayer;
+    /** True when the file is listed twice, with staged and with unstaged changes. */
+    readonly showLayer: boolean;
+    readonly addedLines?: number;
+    readonly removedLines?: number;
+    /** Says why no diff can be shown. */
+    readonly warning?: string;
+    /** False when there is no file to open, such as for a submodule. */
+    readonly canOpenFile: boolean;
+    readonly unresolvedComments: number;
+    readonly resolvedComments: number;
+  };
