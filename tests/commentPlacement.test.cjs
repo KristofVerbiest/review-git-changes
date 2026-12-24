@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createAnchor, locateAnchor } = require('../out/commentAnchor.js');
-const { placeThreads } = require('../out/commentPlacement.js');
+const { createAnchor, locateAnchor } = require('../out/core/commentAnchor.js');
+const { placeThreads } = require('../out/review/commentPlacement.js');
 
 const source = ['function first() {', '  return null;', '}', '', 'function second() {', '  return null;', '}'];
 

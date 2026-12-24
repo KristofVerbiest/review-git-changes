@@ -1,20 +1,40 @@
+/**
+ * @import { ReviewMode } from '../src/review/reviewSession'
+ * @import { RenamedPath } from '../src/git/renames'
+ * @import { ChangeLayer, FileChangeStatus } from '../src/git/comparison'
+ * @import {
+ *   SerializedChangeNode, SerializedTreeNode, ViewControls, ViewMessage,
+ * } from '../src/vscode/webviewMessages'
+ */
+
 const vscode = acquireVsCodeApi();
-const mode = document.getElementById('mode');
-const targetBranch = document.getElementById('target-branch');
-const branchBase = document.getElementById('branch-base');
-const baseName = document.getElementById('base-name');
-const changeBase = document.getElementById('change-base');
-const commit = document.getElementById('commit');
-const warning = document.getElementById('warning');
-const status = document.getElementById('status');
-const tree = document.getElementById('tree');
-const tooltip = document.getElementById('tooltip');
+const mode = /** @type {HTMLSelectElement} */ (document.getElementById('mode'));
+const targetBranch = /** @type {HTMLSelectElement} */ (document.getElementById('target-branch'));
+const branchBase = /** @type {HTMLElement} */ (document.getElementById('branch-base'));
+const baseName = /** @type {HTMLElement} */ (document.getElementById('base-name'));
+const changeBase = /** @type {HTMLElement} */ (document.getElementById('change-base'));
+const commit = /** @type {HTMLSelectElement} */ (document.getElementById('commit'));
+const warning = /** @type {HTMLElement} */ (document.getElementById('warning'));
+const status = /** @type {HTMLElement} */ (document.getElementById('status'));
+const tree = /** @type {HTMLElement} */ (document.getElementById('tree'));
+const tooltip = /** @type {HTMLElement} */ (document.getElementById('tooltip'));
 const tooltipDelay = 500;
 const tooltipMargin = 8;
 let mouseX = 0;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
 let tooltipTimer;
 let selectedKey = vscode.getState()?.selectedKey;
 const collapsedKeys = new Set(vscode.getState()?.collapsedKeys);
+
+/**
+ * Events and the focus are always on elements in this view.
+ * @param {EventTarget | null | undefined} target
+ * @param {string} selector
+ * @returns {HTMLElement | null | undefined}
+ */
+function findClosest(target, selector) {
+  return /** @type {Element | null | undefined} */ (target)?.closest(selector);
+}
 
 function saveState() {
   vscode.setState({ selectedKey, collapsedKeys: [...collapsedKeys] });
@@ -30,6 +50,7 @@ function updateVisibility() {
 const moreCommits = 'more';
 let selectedCommit = '';
 
+/** @param {ViewControls} controls */
 function showCommits({ commits, hasMoreCommits, currentBranch, selectedCommit: selected }) {
   setOptions(commit, commits, selected, (value) => value.revision, (value) => value.subject + ' — ' + value.revision.slice(0, 8));
   selectedCommit = commit.value;
@@ -37,6 +58,14 @@ function showCommits({ commits, hasMoreCommits, currentBranch, selectedCommit: s
   commit.setAttribute('aria-label', currentBranch ? 'Commit on ' + currentBranch : 'Commit');
 }
 
+/**
+ * @template T
+ * @param {HTMLSelectElement} select
+ * @param {readonly T[]} items
+ * @param {string | undefined} selected
+ * @param {(item: T) => string} getValue
+ * @param {(item: T) => string} getLabel
+ */
 function setOptions(select, items, selected, getValue, getLabel) {
   const previous = select.value;
   select.replaceChildren();
@@ -46,17 +75,25 @@ function setOptions(select, items, selected, getValue, getLabel) {
     option.textContent = getLabel(item);
     select.append(option);
   }
-  select.value = items.some((item) => getValue(item) === selected) ? selected : previous;
+  select.value = selected !== undefined && items.some((item) => getValue(item) === selected) ? selected : previous;
   if (!select.value && items.length) select.selectedIndex = 0;
 }
 
-/** The old and new path of each row with a renamed file. */
+/**
+ * The old and new path of each row with a renamed file.
+ * @type {WeakMap<Element, { readonly before: RenamedPath, readonly after: RenamedPath }>}
+ */
 const renames = new WeakMap();
 
+/** @param {RenamedPath} path */
 function getPath({ start, changed, end }) {
   return start + changed + end;
 }
 
+/**
+ * @param {string} label
+ * @param {RenamedPath} path
+ */
 function createTooltipLine(label, path) {
   const line = document.createElement('div');
   const heading = document.createElement('span');
@@ -73,9 +110,12 @@ function createTooltipLine(label, path) {
 /**
  * Shows the old and new path under each other, below the row and as close to the given
  * horizontal position as fits. A normal title cannot have bold text.
+ * @param {Element} row
  */
 function showTooltip(row, x = 0) {
-  const { before, after } = renames.get(row);
+  const rename = renames.get(row);
+  if (!rename) return;
+  const { before, after } = rename;
   tooltip.replaceChildren(createTooltipLine('Old', before), createTooltipLine('New', after));
   tooltip.hidden = false;
   const { top, bottom } = row.getBoundingClientRect();
@@ -90,23 +130,31 @@ function hideTooltip() {
   tooltip.hidden = true;
 }
 
-/** Redraws the tree without losing the keyboard focus. */
+/**
+ * Redraws the tree without losing the keyboard focus.
+ * @param {readonly SerializedTreeNode[]} nodes
+ */
 function showNodes(nodes) {
-  const focused = tree.contains(document.activeElement) ? document.activeElement : undefined;
+  const active = /** @type {HTMLElement | null} */ (document.activeElement);
+  const focused = active && tree.contains(active) ? active : undefined;
   const checkId = focused?.dataset.checkId;
-  const treeKey = focused?.closest('[data-tree-key]')?.dataset.treeKey;
+  const treeKey = findClosest(focused, '[data-tree-key]')?.dataset.treeKey;
   hideTooltip();
   tree.replaceChildren();
   renderNodes(nodes, tree);
   if (!focused) return;
+  /** @type {(selector: string, name: string, value: string | undefined) => HTMLElement | undefined} */
   const find = (selector, name, value) =>
-    [...tree.querySelectorAll(selector)].find((element) => element.dataset[name] === value);
+    [.../** @type {NodeListOf<HTMLElement>} */ (tree.querySelectorAll(selector))]
+      .find((element) => element.dataset[name] === value);
   const target = checkId !== undefined
     ? find('[data-check-id]', 'checkId', checkId)
     : find('[data-tree-key]', 'treeKey', treeKey);
-  (target?.querySelector('.file') ?? target)?.focus({ preventScroll: true });
+  const button = /** @type {HTMLElement | null | undefined} */ (target?.querySelector('.file'));
+  (button ?? target)?.focus({ preventScroll: true });
 }
 
+/** @param {HTMLElement} row */
 function selectRow(row) {
   tree.querySelectorAll('.selected').forEach((selected) => {
     selected.classList.remove('selected');
@@ -118,11 +166,19 @@ function selectRow(row) {
   saveState();
 }
 
-/** The distance of a row to the column with checkboxes. */
+/**
+ * Sets the distance of a row to the column with checkboxes.
+ * @param {HTMLElement} element
+ * @param {number} depth
+ */
 function setRowIndent(element, depth) {
   element.style.setProperty('--row-indent', (16 + depth * 8) + 'px');
 }
 
+/**
+ * @param {readonly SerializedTreeNode[]} nodes
+ * @param {HTMLElement} parent
+ */
 function renderNodes(nodes, parent, depth = 0, reviewable = true) {
   const list = document.createElement('ul');
   for (const node of nodes) {
@@ -130,7 +186,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
     if (node.kind !== 'file') {
       const isGroup = node.kind === 'comments';
       // The root with all changes always stays open.
-      const isRoot = node.path === '';
+      const isRoot = !isGroup && node.path === '';
       const directoryRow = document.createElement('div');
       directoryRow.className = 'directory-row';
       if (!isGroup) directoryRow.append(createReviewCheckbox(node, depth));
@@ -263,6 +319,14 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
   parent.append(list);
 }
 
+/** @type {Partial<Record<FileChangeStatus, string>>} */
+const statusLetters = { deleted: 'D', modified: 'M', renamed: 'R', copied: 'C', 'type-changed': 'T' };
+
+/**
+ * @param {FileChangeStatus} status
+ * @param {string} description
+ * @param {ChangeLayer | undefined} layer
+ */
 function createStatusBadge(status, description, layer) {
   const badge = document.createElement('span');
   badge.className = 'status';
@@ -270,13 +334,18 @@ function createStatusBadge(status, description, layer) {
   if (layer) badge.dataset.layer = layer;
   badge.textContent = status === 'unchanged' ? '' : status === 'added'
     ? (layer === 'untracked' ? 'U' : 'A')
-    : ({ deleted: 'D', modified: 'M', renamed: 'R', copied: 'C', 'type-changed': 'T' }[status] ?? status.slice(0, 1).toUpperCase());
+    : (statusLetters[status] ?? status.slice(0, 1).toUpperCase());
   badge.title = description.charAt(0).toUpperCase() + description.slice(1)
     + (layer ? ' · ' + layer : '');
   badge.setAttribute('aria-label', badge.title);
   return badge;
 }
 
+/**
+ * @param {HTMLElement} container
+ * @param {number} count
+ * @param {'resolved' | 'unresolved'} state
+ */
 function appendCommentCount(container, count, state) {
   if (count === 0) return;
   const badge = document.createElement('span');
@@ -293,6 +362,10 @@ function appendCommentCount(container, count, state) {
   container.append(badge);
 }
 
+/**
+ * @param {SerializedChangeNode} node
+ * @param {number} depth
+ */
 function createReviewCheckbox(node, depth) {
   const wrapper = document.createElement('label');
   wrapper.className = 'review-checkbox';
@@ -313,7 +386,7 @@ function createReviewCheckbox(node, depth) {
 
 mode.addEventListener('change', () => {
   updateVisibility();
-  vscode.postMessage({ type: 'mode', mode: mode.value });
+  vscode.postMessage({ type: 'mode', mode: /** @type {ReviewMode} */ (mode.value) });
 });
 targetBranch.addEventListener('change', sendSelection);
 changeBase.addEventListener('click', () => vscode.postMessage({ type: 'changeBase' }));
@@ -327,25 +400,27 @@ commit.addEventListener('change', () => {
   sendSelection();
 });
 tree.addEventListener('click', (event) => {
-  const checkbox = event.target.closest('.review-checkbox input[data-check-id]');
+  const checkbox = /** @type {HTMLInputElement | null} */ (
+    findClosest(event.target, '.review-checkbox input[data-check-id]')
+  );
   if (checkbox) {
     event.stopPropagation();
     vscode.postMessage({
       type: 'check',
-      id: checkbox.dataset.checkId,
+      id: checkbox.dataset.checkId ?? '',
       checked: checkbox.checked
     });
     return;
   }
 
-  const fileRow = event.target.closest('.file-row[data-id]');
-  const openFile = event.target.closest('button[data-open-file]');
+  const fileRow = findClosest(event.target, '.file-row[data-id]');
+  const openFile = findClosest(event.target, 'button[data-open-file]');
   if (fileRow) selectRow(fileRow);
-  const summary = event.target.closest('summary[data-tree-key]');
+  const summary = findClosest(event.target, 'summary[data-tree-key]');
   if (summary) {
     // Only the chevron expands or collapses a folder, or the keyboard, which has no click count.
     const toggles = summary.querySelector('.chevron')
-      && (event.detail === 0 || event.target.closest('.chevron'));
+      && (event.detail === 0 || findClosest(event.target, '.chevron'));
     if (!toggles) {
       selectRow(summary);
       event.preventDefault();
@@ -355,15 +430,18 @@ tree.addEventListener('click', (event) => {
   }
   if (openFile && fileRow) {
     event.stopPropagation();
-    vscode.postMessage({ type: 'openFile', id: fileRow.dataset.id });
+    vscode.postMessage({ type: 'openFile', id: fileRow.dataset.id ?? '' });
   } else if (fileRow && fileRow.dataset.unsupported !== 'true') {
-    vscode.postMessage({ type: 'open', id: fileRow.dataset.id, pinned: event.detail > 1 });
+    vscode.postMessage({ type: 'open', id: fileRow.dataset.id ?? '', pinned: event.detail > 1 });
   }
 });
 
-/** Skips parts with a title, because their own tooltip would overlap the one of the row. */
-function getTooltipRow(element) {
-  return element?.closest('[title]') ? null : element?.closest('.file-row');
+/**
+ * Skips parts with a title, because their own tooltip would overlap the one of the row.
+ * @param {EventTarget | null} target
+ */
+function getTooltipRow(target) {
+  return findClosest(target, '[title]') ? null : findClosest(target, '.file-row');
 }
 
 tree.addEventListener('mouseover', (event) => {
@@ -378,8 +456,9 @@ tree.addEventListener('mousemove', (event) => {
 tree.addEventListener('mouseleave', hideTooltip);
 tree.addEventListener('focusin', (event) => {
   hideTooltip();
-  const row = event.target.closest('.file-row');
-  if (row && renames.has(row) && event.target.matches(':focus-visible')) showTooltip(row);
+  const target = /** @type {Element} */ (event.target);
+  const row = target.closest('.file-row');
+  if (row && renames.has(row) && target.matches(':focus-visible')) showTooltip(row);
 });
 tree.addEventListener('focusout', hideTooltip);
 window.addEventListener('scroll', hideTooltip);
@@ -396,6 +475,7 @@ function sendSelection() {
 }
 
 window.addEventListener('message', (event) => {
+  /** @type {ViewMessage} */
   const message = event.data;
   if (message.type === 'controls') {
     mode.value = message.mode;

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
-import { createAnchor, isAnchorAt, moveLine, splitLines, type TextEdit } from './commentAnchor';
-import type { PlacedThread } from './commentPlacement';
+import { createAnchor, isAnchorAt, moveLine, splitLines, type TextEdit } from '../core/commentAnchor';
+import type { PlacedThread } from '../review/commentPlacement';
 import {
   appendReviewComment,
   findStoredCommentIndex,
@@ -9,8 +9,8 @@ import {
   removeReviewCommentThread,
   type StoredReviewComment,
   type StoredReviewCommentThread,
-} from './reviewCommentState';
-import type { ReviewStorage } from './reviewStorage';
+} from '../core/reviewCommentState';
+import type { ReviewStorage } from '../storage/reviewStorage';
 
 interface ReviewCommentReference {
   readonly reviewKey: string;

@@ -5,7 +5,7 @@ const {
   findStoredCommentIndex,
   getLastUserCommentIndex,
   removeReviewCommentThread,
-} = require('../out/reviewCommentState.js');
+} = require('../out/core/reviewCommentState.js');
 
 function thread(overrides = {}) {
   return {

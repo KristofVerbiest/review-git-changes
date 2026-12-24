@@ -19,7 +19,15 @@ After changing code, stop debugging and press F5 again.
 
 Run `npm test` to compile the extension and run the automated tests.
 
-These tests do not cover the VS Code UI, so also press F5 and check your change by hand:
+Run `npm run test:vscode` to test the main steps in a real VS Code: opening the view and a
+diff, and adding a comment. This downloads VS Code to the temporary folder the first time,
+and opens a window for a few seconds. Do not type in it. To test the oldest supported
+version, run `npm run test:vscode -- 1.100.0`.
+
+GitHub runs both on every push to `master` and for every pull request.
+
+These tests cover only a small part of the VS Code UI, so also press F5 and check your
+change by hand:
 
 1. Open **Review Git Changes** and select a changed file.
 2. Add a comment from the diff editor's gutter, reply to it, and resolve it. Check
@@ -39,7 +47,7 @@ itself. For everyday testing, use F5.
    and choose the generated file.
 
 Only files listed in `.vscodeignore` are packaged. When you add a runtime file or
-dependency outside `media/` and `out/`, add it there. Run `npx vsce ls` to check the
+dependency that is not a script or style in `media/` or a script in `out/`, add it there. Run `npx vsce ls` to check the
 package contents.
 
 `README.md` is shown on the extension's gallery page, so keep developer information

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { getReviewKey } = require('../out/reviewState.js');
+const { getReviewKey } = require('../out/storage/reviewState.js');
 
 test('a review keeps its key after new commits', () => {
   const local = (baseRevision) => getReviewKey('/repo', { mode: 'uncommitted', baseRevision });

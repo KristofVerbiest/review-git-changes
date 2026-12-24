@@ -115,7 +115,7 @@
       {
         "command": "editor.action.submitComment",
         "key": "enter",
-        "when": "commentEditorFocused"
+        "when": "commentEditorFocused && commentController == review-git-changes.comments"
       },
       {
         "command": "type",
@@ -123,7 +123,7 @@
           "text": "\n"
         },
         "key": "shift+enter",
-        "when": "commentEditorFocused"
+        "when": "commentEditorFocused && commentController == review-git-changes.comments"
       }
     ],
     "menus": {
@@ -240,8 +240,9 @@
   },
   "scripts": {
     "clean": "node -e \"fs.rmSync('out', { recursive: true, force: true })\"",
-    "compile": "npm run clean && tsc -p ./",
+    "compile": "npm run clean && tsc -p ./ && tsc -p media",
     "test": "npm run compile && node --test tests/*.test.cjs",
+    "test:vscode": "npm run compile && node tests/vscode/run.cjs",
     "vscode:prepublish": "npm test",
     "package": "vsce package",
     "release": "node scripts/release.cjs",
@@ -253,6 +254,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/vscode": "~1.100.0",
+    "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
     "typescript": "^7.1.2"
   }

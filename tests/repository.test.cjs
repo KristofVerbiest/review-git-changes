@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
-const { findRepositoryRoot } = require('../out/repository.js');
+const { findRepositoryRoot } = require('../out/git/repository.js');
 
 test('finds a repository when the workspace is its root', () => {
   const repository = path.resolve('sample-repository');

@@ -1,12 +1,12 @@
-import { createAnchor, splitLines } from './commentAnchor';
-import type { FileChange, GitComparison } from './comparison';
-import { decodeText } from './diffContent';
-import type { FileContents, ReadContents } from './fileContents';
-import { ComparisonError } from './gitCommand';
-import type { StoredReviewCommentThread } from './reviewCommentState';
-import type { ReviewSource } from './reviewSession';
+import { createAnchor, splitLines } from '../core/commentAnchor';
+import type { FileChange, GitComparison } from '../git/comparison';
+import { decodeText } from '../core/diffContent';
+import type { FileContents, ReadContents } from '../git/fileContents';
+import { ComparisonError } from '../git/gitCommand';
+import type { StoredReviewCommentThread } from '../core/reviewCommentState';
+import type { ReviewSource } from '../review/reviewSession';
 import { getBranchPairKey, getLegacyStorageKey } from './reviewState';
-import { getReviewedFileKey } from './reviewTree';
+import { getReviewedFileKey } from '../review/reviewTree';
 
 /** The part of VS Code's Memento that is needed to store reviews. */
 export interface KeyValueStore {

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import type { GitComparison } from './comparison';
+import type { GitComparison } from '../git/comparison';
 
 type ComparisonIdentity = Pick<
   GitComparison,

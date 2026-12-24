@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { DiffContentStore, isDiffContentSupported } = require('../out/diffContent.js');
+const { DiffContentStore, isDiffContentSupported } = require('../out/core/diffContent.js');
 
 test('serves content until it is released, and tells when it changes', () => {
   const store = new DiffContentStore();

@@ -7,7 +7,7 @@ const {
   findFileNodes,
   getReviewedFileKey,
   getReviewedFilePath,
-} = require('../out/reviewTree.js');
+} = require('../out/review/reviewTree.js');
 
 function change(filePath, layer = undefined) {
   return {

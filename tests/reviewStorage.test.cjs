@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { getBranchPairKey, getLegacyStorageKey } = require('../out/reviewState.js');
-const { ReviewStorage } = require('../out/reviewStorage.js');
-const { getReviewedFileKey } = require('../out/reviewTree.js');
+const { getBranchPairKey, getLegacyStorageKey } = require('../out/storage/reviewState.js');
+const { ReviewStorage } = require('../out/storage/reviewStorage.js');
+const { getReviewedFileKey } = require('../out/review/reviewTree.js');
 const { createMemento } = require('./helpers/memento.cjs');
 
 const comparison = {

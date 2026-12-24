@@ -1,6 +1,6 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { findRepositoryRoot } from './repository';
+import { findRepositoryRoot } from '../git/repository';
 
 interface GitRepository {
   readonly rootUri: vscode.Uri;

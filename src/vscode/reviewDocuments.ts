@@ -1,14 +1,14 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { splitLines } from './commentAnchor';
-import { placeThreads, type PlacedThread } from './commentPlacement';
-import type { FileChange } from './comparison';
-import { decodeText, DiffContentStore } from './diffContent';
-import type { FileContents } from './fileContents';
+import { splitLines } from '../core/commentAnchor';
+import { placeThreads, type PlacedThread } from '../review/commentPlacement';
+import type { FileChange } from '../git/comparison';
+import { decodeText, DiffContentStore } from '../core/diffContent';
+import type { FileContents } from '../git/fileContents';
 import type { ReviewCommentController } from './reviewComments';
-import type { Review, ReviewSource } from './reviewSession';
-import type { ReviewStorage } from './reviewStorage';
-import { getFileNodes } from './reviewTree';
+import type { Review, ReviewSource } from '../review/reviewSession';
+import type { ReviewStorage } from '../storage/reviewStorage';
+import { getFileNodes } from '../review/reviewTree';
 
 export const diffScheme = 'review-git-changes-diff';
 
