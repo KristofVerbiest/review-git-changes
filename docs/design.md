@@ -4,6 +4,7 @@ How the extension is built, and why. For how it is tested, see [testing.md](test
 For setup and publishing, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 - [Context](#context)
+- [Parts of the extension](#parts-of-the-extension)
 - [Layers](#layers)
 - [Concepts](#concepts)
 - [Modules](#modules)
@@ -13,35 +14,60 @@ For setup and publishing, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Context
 
+Review Git Changes is a VS Code extension for reviewing local Git changes, without a pull
+request. It adds a view with the changed files, where the user opens diffs, comments on lines
+and ticks files as reviewed. Copilot can read those comments and answer them.
+
 ```mermaid
-flowchart LR
+flowchart TD
   user([User])
   copilot([Copilot agent])
 
   subgraph vscode [VS Code]
-    view[Sidebar webview]
+    extension[This extension:<br/>Review Git Changes]
     editors[Diff editors and<br/>comment threads]
     gitExtension[Built-in Git extension]
-    ext[Review Git Changes]
   end
 
   git[(Git repository)]
 
-  user --> view
-  user --> editors
-  view <-->|messages| ext
-  ext <-->|documents, comments| editors
-  copilot -->|tools| ext
-  gitExtension -->|repository found or changed| ext
-  ext -->|fetch| gitExtension
-  ext -->|git commands, file reads| git
+  user -->|chooses what to review,<br/>ticks files| extension
+  user -->|reads, comments| editors
+  copilot -->|reads and answers comments| extension
+  extension <-->|documents, comments| editors
+  gitExtension -->|repository found or changed| extension
+  extension -->|fetch| gitExtension
+  extension -->|git commands, file reads| git
   gitExtension --> git
+
+  style extension fill:#e3f2fd,stroke:#1976d2,stroke-width:2px,color:#0d2b45
 ```
 
+- The diff editors and comment threads are VS Code's own. The extension provides their content.
 - Everything is local. There is no server, and comments are not posted to a Git host.
 - The extension runs Git itself to find and read changes.
 - The built-in Git extension is only used to find the repository, to hear about changes, and
   to fetch, because it can sign in to a remote.
+
+## Parts of the extension
+
+```mermaid
+flowchart LR
+  subgraph extension [This extension: Review Git Changes]
+    view[Sidebar view<br/>media/]
+    code[Extension code<br/>src/]
+    view -->|what the user does| code
+    code -->|what to show| view
+  end
+
+  style extension fill:#e3f2fd,stroke:#1976d2,stroke-width:2px,color:#0d2b45
+```
+
+- **Sidebar view**: a web page inside VS Code, with the choice of review and the tree of changed
+  files. It only draws what it receives, and has no access to Git or to files.
+- **Extension code**: does everything else, such as comparing, storing comments and opening
+  diffs. The next section shows how it is divided.
+- The two run separately, and only exchange messages.
 
 ## Layers
 
