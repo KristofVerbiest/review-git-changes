@@ -179,20 +179,44 @@ test('a reply is shown in every open document with the thread', async (t) => {
   assert.equal(view.threads[0].comments[0].contextValue, 'editing');
 });
 
-test('comments from the old storage format are carried over', async (t) => {
-  const { root, git, commitAll } = createChangedRepository(t);
-  const { getLegacyStorageKey } = require('../out/storage/reviewState.js');
-  const context = createContext();
-  const oldKey = getLegacyStorageKey(root, { mode: 'uncommitted', baseRevision: git('rev-parse', 'HEAD') });
-  await context.workspaceState.update(`review-comments:${oldKey}`, [{
-    id: 'old', path: 'a.txt', layer: 'unstaged', side: 'after', startLine: 2, endLine: 2, resolved: false,
-    comments: [{ body: 'Old comment', author: 'You', timestamp: 1 }],
-  }]);
-  commitAll('Commit the change');
+test('deletes the comments of only this review, or of the whole workspace', async (t) => {
+  const { root, git, write, commitAll } = createChangedRepository(t);
+  git('checkout', '-q', '-b', 'feature');
+  commitAll('First');
+  write('a.txt', lines(...original, 'one more'));
+  const view = await openView(t, root);
+  await view.provider.deleteComments('review');
+  assert.deepEqual(view.questions.splice(0), ['There are no comments in this review.']);
 
-  const view = await openView(t, root, context);
-  assert.deepEqual(view.files().map(({ path, unresolvedComments }) => [path, unresolvedComments]), [['a.txt', 1]]);
-  await view.open(view.files()[0]);
-  await view.comments.deleteDiscussion(view.threads[0]);
-  assert.deepEqual((await openView(t, root, context)).files(), []);
+  const show = async (mode) => {
+    view.send({ type: 'mode', mode });
+    await view.waitFor(() => view.shown.controls.mode === mode && view.files().length === 1, `${mode} is shown`);
+  };
+  await view.addComment(view.files()[0], 1);
+  await view.addComment(view.files()[0], 2);
+  await view.comments.setResolved(view.threads[0], true);
+  await show('branch');
+  await view.addComment(view.files()[0], 3);
+  await show('local');
+  assert.equal(view.threads.length, 3);
+
+  await view.provider.deleteComments('review');
+  assert.match(view.questions.pop(), /^Delete 2 comments in this review\? 1 unresolved\./);
+  assert.equal(view.threads.length, 3);
+
+  view.answer('Delete');
+  await view.provider.deleteComments('review');
+  assert.equal(view.files()[0].unresolvedComments, 0);
+  assert.equal(view.files()[0].resolvedComments, 0);
+  assert.equal(view.threads.length, 1);
+  await show('branch');
+  assert.equal(view.files()[0].unresolvedComments, 1);
+
+  await show('local');
+  await view.provider.deleteComments('workspace');
+  assert.match(view.questions.pop(), /^Delete 1 comment in all reviews in this workspace\?/);
+  assert.deepEqual(view.threads, []);
+  await show('branch');
+  assert.equal(view.files()[0].unresolvedComments, 0);
+  assert.deepEqual(view.errors, []);
 });

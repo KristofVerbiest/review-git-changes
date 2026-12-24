@@ -285,6 +285,19 @@ export class ReviewCommentController implements vscode.Disposable {
     this.onDidChange();
   }
 
+  /** Deletes all comments of one review, or of all reviews in this workspace. */
+  async deleteAll(reviewKey?: string): Promise<void> {
+    const threads = reviewKey === undefined
+      ? this.storage.getAllThreads()
+      : this.storage.getThreads(reviewKey);
+    await (reviewKey === undefined
+      ? this.storage.deleteAllThreads()
+      : this.storage.deleteThreads(reviewKey));
+    threads.flatMap(({ id }) => this.getLiveThreads(id))
+      .forEach((liveThread) => this.disposeThread(liveThread));
+    this.onDidChange();
+  }
+
   disposeDocument(uri: vscode.Uri): void {
     const uriKey = uri.toString();
     [...this.threadsByUri.get(uriKey) ?? []].forEach((thread) => this.disposeThread(thread));

@@ -48,6 +48,14 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.workspace.registerFileSystemProvider(diffScheme, documents, { isReadonly: true }),
     vscode.commands.registerCommand('reviewGitChanges.refresh', () => provider.refresh()),
     registerCommentCommand(
+      'reviewGitChanges.deleteReviewComments',
+      () => provider.deleteComments('review'),
+    ),
+    registerCommentCommand(
+      'reviewGitChanges.deleteWorkspaceComments',
+      () => provider.deleteComments('workspace'),
+    ),
+    registerCommentCommand(
       'reviewGitChanges.createComment',
       (reply: vscode.CommentReply) => comments.addComment(reply),
     ),

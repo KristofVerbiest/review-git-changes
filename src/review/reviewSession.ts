@@ -34,9 +34,7 @@ export type ReviewEngine = Pick<
   | 'getUncommittedChanges'
   | 'listBranchBases'
   | 'listCommitsOnBranch'
-  | 'listKnownRevisions'
   | 'listLocalBranches'
-  | 'listMergeBases'
   | 'readContents'
   | 'readUnchangedFiles'
 >;
@@ -438,22 +436,6 @@ export class ReviewSession {
     comparison: GitComparison,
   ): Promise<Review> {
     const key = getReviewKey(this.repositoryPath, comparison);
-    const { mode, baseRevision, targetBranch } = comparison;
-    const { branches } = selection;
-    await this.storage.migrate(this.repositoryPath, key, comparison, {
-      branches,
-      listRevisions: async () => mode === 'uncommitted' && !baseRevision
-        ? []
-        : this.engine.listKnownRevisions(targetBranch),
-      listBaseRevisions: async () => targetBranch
-        ? this.engine.listMergeBases(
-          targetBranch,
-          branches.filter((branch) => branch !== targetBranch),
-        )
-        : [],
-      readContents: (files) => this.engine.readContents(files),
-    });
-
     const unlistedPaths = this.getUnlistedPaths(key, comparison.files);
     const commentedFiles = unlistedPaths.length > 0
       ? await this.engine.readUnchangedFiles(unlistedPaths, comparison.targetRevision)
@@ -482,7 +464,7 @@ export class ReviewSession {
         };
         return {
           source: getReviewSource(selection),
-          mode,
+          mode: comparison.mode,
           title: getComparisonTitle(comparison),
           shortTitle: getShortTitle(comparison),
           key,

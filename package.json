@@ -75,6 +75,16 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "reviewGitChanges.deleteReviewComments",
+        "title": "Delete Comments in This Review...",
+        "category": "Review Git Changes"
+      },
+      {
+        "command": "reviewGitChanges.deleteWorkspaceComments",
+        "title": "Delete All Comments in This Workspace...",
+        "category": "Review Git Changes"
+      },
+      {
         "command": "reviewGitChanges.createComment",
         "title": "Add Comment",
         "enablement": "!commentIsEmpty"
@@ -165,6 +175,16 @@
         {
           "command": "reviewGitChanges.refresh",
           "group": "navigation",
+          "when": "view == reviewGitChanges.changes"
+        },
+        {
+          "command": "reviewGitChanges.deleteReviewComments",
+          "group": "comments@1",
+          "when": "view == reviewGitChanges.changes"
+        },
+        {
+          "command": "reviewGitChanges.deleteWorkspaceComments",
+          "group": "comments@2",
           "when": "view == reviewGitChanges.changes"
         }
       ],

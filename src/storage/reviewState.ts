@@ -22,31 +22,6 @@ export function getReviewKey(repositoryPath: string, comparison: ComparisonIdent
   }
 }
 
-/** The key of a branch review when it still depended on the local branch to compare with. */
-export function getBranchPairKey(
-  repositoryPath: string,
-  targetBranch: string,
-  baseBranch: string,
-): string {
-  return hashIdentity(repositoryPath, ['branch', targetBranch, baseBranch]);
-}
-
-/** The key used up to version 0.2.0, which changed with every commit. */
-export function getLegacyStorageKey(
-  repositoryPath: string,
-  comparison: ComparisonIdentity,
-): string {
-  const identity = comparison.mode === 'uncommitted'
-    ? [comparison.mode, comparison.baseRevision ?? null]
-    : [
-      comparison.mode,
-      comparison.baseRevision ?? null,
-      comparison.targetRevision ?? null,
-      comparison.commit ?? null,
-    ];
-  return `reviewed-files:${hashIdentity(repositoryPath, JSON.stringify(identity))}`;
-}
-
 function hashIdentity(repositoryPath: string, identity: unknown): string {
   const resolvedPath = path.resolve(repositoryPath);
   const repositoryIdentity = process.platform === 'win32'

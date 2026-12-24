@@ -180,23 +180,6 @@ export class GitComparisonEngine {
     return listBranches((args) => this.gitText(repositoryRoot, args));
   }
 
-  /** Lists the commits where a local branch split off from any of the other local branches. */
-  async listMergeBases(branch: string, otherBranches: readonly string[]): Promise<string[]> {
-    const repositoryRoot = await this.getRepositoryRoot();
-    const mergeBases = new Set<string>();
-    for (const other of otherBranches) {
-      const mergeBase = await this.findMergeBase(
-        repositoryRoot,
-        `refs/heads/${other}`,
-        `refs/heads/${branch}`,
-      );
-      if (mergeBase) {
-        mergeBases.add(mergeBase);
-      }
-    }
-    return [...mergeBases];
-  }
-
   async compareBranches(targetBranch: string, base: BranchBase): Promise<GitComparison> {
     const repositoryRoot = await this.getRepositoryRoot();
     const targetRevision = await this.resolveBranch(repositoryRoot, targetBranch);
@@ -312,27 +295,6 @@ export class GitComparisonEngine {
   /** Reads both sides of changes. The result has an error for each one that cannot be read. */
   async readContents(changes: readonly FileChange[]): Promise<ReadContents> {
     return readContents(await this.getRepositoryRoot(), changes);
-  }
-
-  /** Lists the commits of a branch, or of HEAD, including replaced ones that Git remembers. */
-  async listKnownRevisions(branch?: string): Promise<string[]> {
-    const repositoryRoot = await this.getRepositoryRoot();
-    const ref = branch ? `refs/heads/${branch}` : 'HEAD';
-    const revisions = new Set<string>();
-    for (const options of [[], ['--walk-reflogs']]) {
-      const output = await this.git(repositoryRoot, [
-        'log',
-        '--no-show-signature',
-        '--format=%H',
-        ...options,
-        ref,
-        '--',
-      ]);
-      output.toString('utf8').split(/\r?\n/).filter(Boolean).forEach((revision) => {
-        revisions.add(revision);
-      });
-    }
-    return [...revisions];
   }
 
   private async getRepositoryRoot(): Promise<string> {

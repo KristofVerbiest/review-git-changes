@@ -35,7 +35,7 @@ class EventEmitter {
 }
 
 // Shared by the compiled extension modules, so each test resets it with openView().
-const host = { root: '', repository: undefined, commands: [], errors: [], pick: undefined, textDocuments: [] };
+const host = { root: '', repository: undefined, commands: [], errors: [], pick: undefined, answer: undefined, questions: [], textDocuments: [] };
 const vscode = {
   Disposable: class { dispose() {} },
   EventEmitter,
@@ -63,7 +63,11 @@ const vscode = {
   window: {
     activeTextEditor: undefined,
     showErrorMessage: async (message) => { host.errors.push(message); },
-    showWarningMessage: async () => undefined,
+    showInformationMessage: async (message) => { host.questions.push(message); },
+    showWarningMessage: async (message, options) => {
+      host.questions.push(`${message} ${options?.detail}`);
+      return host.answer;
+    },
     withProgress: (_options, task) => task(),
     showQuickPick: async (items) => items.find(({ label }) => label === host.pick),
   },
@@ -109,6 +113,8 @@ async function openView(t, root, context = createContext()) {
   host.root = root;
   host.commands = [];
   host.errors = [];
+  host.answer = undefined;
+  host.questions = [];
   host.textDocuments = [];
   host.repository = {
     rootUri: Uri.file(root),
@@ -180,6 +186,10 @@ async function openView(t, root, context = createContext()) {
     commands: host.commands,
     documents,
     errors: host.errors,
+    /** The questions and information that were shown. */
+    questions: host.questions,
+    /** Chooses a button in the questions that follow, or dismisses them. */
+    answer: (button) => { host.answer = button; },
     posted,
     provider,
     storage,
