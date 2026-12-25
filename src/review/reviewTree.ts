@@ -74,7 +74,7 @@ export function buildReviewTree(changes: readonly FileChange[]): ReviewTreeNode[
 export function createFileNode(change: FileChange, label: string): FileNode {
   return {
     kind: 'file',
-    id: `file:${change.layer ?? change.status}:${change.path}`,
+    id: `file:${change.stagingState ?? change.status}:${change.path}`,
     label,
     path: change.path,
     change,

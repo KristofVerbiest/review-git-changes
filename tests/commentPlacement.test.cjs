@@ -35,13 +35,13 @@ test('handles empty content', () => {
   assert.deepEqual(locate(4, 6, ['']), { startLine: 0, endLine: 0, found: false });
 });
 
-function file(layer, text, overrides = {}) {
-  return { path: 'a.txt', layer, status: 'modified', previousContent: Buffer.from('old'), currentContent: Buffer.from(text), ...overrides };
+function file(stagingState, text, overrides = {}) {
+  return { path: 'a.txt', stagingState, status: 'modified', previousContent: Buffer.from('old'), currentContent: Buffer.from(text), ...overrides };
 }
 
 function thread(overrides = {}) {
   return {
-    id: '1', path: 'a.txt', layer: 'unstaged', side: 'after', startLine: 0, endLine: 0, resolved: false,
+    id: '1', path: 'a.txt', stagingState: 'unstaged', side: 'after', startLine: 0, endLine: 0, resolved: false,
     anchor: createAnchor(['commented line'], 0, 0), comments: [], ...overrides,
   };
 }
@@ -85,6 +85,6 @@ test('keeps comments of a staged rename when the file is renamed again', () => {
   const renamed = file('unstaged', 'commented line', {
     path: 'c.txt', previousPath: 'a.txt', stagedPath: 'b.txt', status: 'renamed',
   });
-  const staged = thread({ path: 'b.txt', layer: 'staged' });
+  const staged = thread({ path: 'b.txt', stagingState: 'staged' });
   assert.equal(placeThreads([staged], [renamed]).get(renamed).length, 1);
 });

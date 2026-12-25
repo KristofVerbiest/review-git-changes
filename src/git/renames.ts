@@ -23,9 +23,9 @@ export function combineRenames(
   const getBefore = (file: FileChange): Buffer | undefined => normalized.get(file)?.before;
   const getAfter = (file: FileChange): Buffer | undefined => normalized.get(file)?.after;
   const deleted = files.filter((file) =>
-    file.layer === 'unstaged' && file.status === 'deleted' && getBefore(file)?.length);
+    file.stagingState === 'unstaged' && file.status === 'deleted' && getBefore(file)?.length);
   const added = files.filter((file) =>
-    file.layer === 'untracked' && getAfter(file)?.length);
+    file.stagingState === 'untracked' && getAfter(file)?.length);
   const compareLines = deleted.length * added.length <= maximumPairs;
 
   const linesByContent = new Map<Buffer, ReadonlyMap<string, number>>();
@@ -60,7 +60,7 @@ export function combineRenames(
         path: after.path,
         previousPath: before.path,
         status: 'renamed',
-        layer: 'unstaged',
+        stagingState: 'unstaged',
         previous: before.previous,
         current: after.current,
         lineChanges: similarity === 1 ? { added: 0, removed: 0 } : undefined,
@@ -77,13 +77,13 @@ export function combineRenames(
  */
 export function combineStagedRenames(files: readonly FileChange[]): FileChange[] {
   const stagedRenames = new Map(files
-    .filter((file) => file.layer === 'staged' && file.status === 'renamed'
+    .filter((file) => file.stagingState === 'staged' && file.status === 'renamed'
       && file.previous?.objectId && file.current?.objectId === file.previous.objectId)
     .map((file) => [file.path, file]));
 
   const combined = new Set<FileChange>();
   const changes = files.map((file): FileChange => {
-    if (file.layer !== 'unstaged' || (file.status !== 'modified' && file.status !== 'renamed')) {
+    if (file.stagingState !== 'unstaged' || (file.status !== 'modified' && file.status !== 'renamed')) {
       return file;
     }
     const staged = stagedRenames.get(file.previousPath ?? file.path);

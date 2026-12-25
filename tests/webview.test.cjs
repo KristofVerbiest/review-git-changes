@@ -21,7 +21,7 @@ function file(path, properties = {}) {
     path,
     checked: false,
     status: 'modified',
-    showLayer: false,
+    showStagingState: false,
     canOpenFile: true,
     unresolvedComments: 0,
     resolvedComments: 0,
@@ -197,20 +197,20 @@ test('keeps the focus when the tree is drawn again', (t) => {
   }
 });
 
-test('shows the status, layer, lines and comments of a file', (t) => {
+test('shows the status, staging state, lines and comments of a file', (t) => {
   const page = openTree(t, [directory(
     '',
-    file('a.txt', { status: 'added', layer: 'untracked', addedLines: 3, removedLines: 0 }),
-    file('b.txt', { layer: 'staged', showLayer: true, removedLines: 2, unresolvedComments: 1, resolvedComments: 2 }),
+    file('a.txt', { status: 'added', stagingState: 'untracked', addedLines: 3, removedLines: 0 }),
+    file('b.txt', { stagingState: 'staged', showStagingState: true, removedLines: 2, unresolvedComments: 1, resolvedComments: 2 }),
   )]);
   const text = (selector) => [...page.document.querySelectorAll(selector)].map((element) => element.textContent);
 
   assert.deepEqual(text(`${row('a.txt')} .status`), ['U']);
   assert.deepEqual(text(`${row('a.txt')} .line-count`), ['↑ 3']);
-  assert.deepEqual(text(`${row('a.txt')} .layer-badge, ${row('a.txt')} .comment-count`), []);
+  assert.deepEqual(text(`${row('a.txt')} .staging-badge, ${row('a.txt')} .comment-count`), []);
   assert.deepEqual(text(`${row('b.txt')} .status`), ['M']);
   assert.deepEqual(text(`${row('b.txt')} .line-count`), ['↓ 2']);
-  assert.deepEqual(text(`${row('b.txt')} .layer-badge`), ['staged']);
+  assert.deepEqual(text(`${row('b.txt')} .staging-badge`), ['staged']);
   assert.deepEqual(text(`${row('b.txt')} .comment-count.unresolved`), ['1']);
   assert.deepEqual(text(`${row('b.txt')} .comment-count.resolved`), ['2']);
 });

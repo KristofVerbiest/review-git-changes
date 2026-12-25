@@ -110,10 +110,10 @@ flowchart LR
 | Term | Meaning |
 | --- | --- |
 | Selection | What the user chose: local changes, a branch or a commit, and what else can be chosen |
-| Source | The small part of a selection that is needed to open the same review again |
+| Review target | The small part of a selection that is needed to open the same review again |
 | Base | The branch that a branch is compared with |
 | Comparison | The list of changed files. Says where each side can be read, but does not contain it |
-| Layer | Whether a local change is staged, unstaged or untracked. One file can be in two layers |
+| Staging state | Whether a local change is staged, unstaged or untracked. A file with both staged and unstaged changes is listed twice |
 | Review | A comparison combined with its reviewed files and the contents read until now |
 | Review key | Identifies a review in storage |
 | Reviewed file | A file that the user ticked, remembered by its path and a hash of its content |
@@ -185,7 +185,7 @@ flowchart TD
 - **`reviewTree`**: orders files in folders, and identifies the content that was ticked.
 - **`commentPlacement`**: decides in which files a thread is shown, and where.
 - **`reviewStorage`**: reads and writes everything that is remembered, and checks its version.
-- **`reviewState`**: describes how to find a review again: its source and its key.
+- **`reviewState`**: describes how to find a review again: its target and its key.
 - **`commentAnchor`**: finds commented lines again, and moves lines along with edits.
 - **`reviewCommentState`**: the stored form of a thread, and the changes that can be made to it.
 - **`diffContent`**: decides what counts as text, and holds the text of open diffs.

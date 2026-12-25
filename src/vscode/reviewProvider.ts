@@ -8,7 +8,7 @@ import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renam
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
 import type { ReviewCommentReport } from './reviewCommentTools';
-import type { ReviewSource } from '../storage/reviewState';
+import type { ReviewTarget } from '../storage/reviewState';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import {
   fetchRemoteBranch,
@@ -310,8 +310,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
           : undefined,
         checked: review.reviewedFiles.has(node.id),
         status: isMissing ? 'deleted' : node.change.status,
-        layer: node.change.layer,
-        showLayer: fileCounts.get(node.path)! > 1,
+        stagingState: node.change.stagingState,
+        showStagingState: fileCounts.get(node.path)! > 1,
         addedLines: node.change.lineChanges?.added,
         removedLines: node.change.lineChanges?.removed,
         warning: node.change.problem ?? (node.change.unsupported
@@ -384,7 +384,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         'vscode.diff',
         before,
         after,
-        `${name} (${change.layer ?? review.shortTitle})`,
+        `${name} (${change.stagingState ?? review.shortTitle})`,
         options,
       );
     }
@@ -441,14 +441,14 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   }
 
   /** Loads the review of a diff that VS Code restored. It can be another one than in the view. */
-  async loadReview(source: ReviewSource): Promise<LoadedReview> {
+  async loadReview(target: ReviewTarget): Promise<LoadedReview> {
     await this.openSession();
     await this.session?.settled();
     const { session, rootPath } = this;
     if (!session) {
       throw new Error(this.openingMessage || 'No Git repository is open.');
     }
-    if (isSameSource(session.state.review?.source, source)) {
+    if (isSameTarget(session.state.review?.target, target)) {
       return toLoadedReview(session, rootPath);
     }
 
@@ -460,7 +460,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       () => undefined,
     );
     try {
-      await other.select(source);
+      await other.select(target);
       if (!other.state.review) {
         throw new Error(other.state.message);
       }
@@ -549,9 +549,9 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
     if (state?.review) {
       this.documents.refresh(state.review);
-      const { source } = state.review;
-      if (!isSameSource(this.storage.getLastReview(this.rootPath), source)) {
-        void this.storage.saveLastReview(this.rootPath, source);
+      const { target } = state.review;
+      if (!isSameTarget(this.storage.getLastReview(this.rootPath), target)) {
+        void this.storage.saveLastReview(this.rootPath, target);
       }
     }
     this.post({ type: 'nodes', nodes: state?.review ? this.serializeReview(state.review) : [] });
@@ -591,7 +591,7 @@ function canOpenFile({ status, isRepository }: FileChange): boolean {
   return status !== 'deleted' && !isRepository;
 }
 
-function isSameSource(first: ReviewSource | undefined, second: ReviewSource): boolean {
+function isSameTarget(first: ReviewTarget | undefined, second: ReviewTarget): boolean {
   return first?.mode === second.mode
     && first.targetBranch === second.targetBranch
     && first.selectedCommit === second.selectedCommit;

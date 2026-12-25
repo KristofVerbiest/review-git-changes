@@ -49,7 +49,7 @@ export function placeThreads(
       .filter((file) => isThreadOnFile(thread, file))
       .map((file) => ({ file, place: placeThread(thread, file, getLines) }));
     const current = places.filter(({ place }) => !place.outdated);
-    const fallback = places.find(({ file }) => file.layer === thread.layer) ?? places[0];
+    const fallback = places.find(({ file }) => file.stagingState === thread.stagingState) ?? places[0];
     for (const { file, place } of current.length > 0 || !fallback ? current : [fallback]) {
       placed.set(file, [...(placed.get(file) ?? []), place]);
     }

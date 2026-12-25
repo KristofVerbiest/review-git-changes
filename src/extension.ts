@@ -35,7 +35,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const documents = new ReviewDocuments(
     comments,
     storage,
-    (source) => provider.loadReview(source),
+    (target) => provider.loadReview(target),
   );
   provider = new ChangeReviewViewProvider(context, comments, storage, documents);
   registerReviewCommentTools(context, provider);

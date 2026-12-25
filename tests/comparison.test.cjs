@@ -41,9 +41,9 @@ async function writeRepositoryFile(repositoryPath, filePath, contents) {
   await writeFile(absolutePath, contents);
 }
 
-function findChange(comparison, filePath, layer) {
+function findChange(comparison, filePath, stagingState) {
   return comparison.files.find(
-    (file) => file.path === filePath && (layer === undefined || file.layer === layer),
+    (file) => file.path === filePath && (stagingState === undefined || file.stagingState === stagingState),
   );
 }
 

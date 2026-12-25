@@ -320,7 +320,7 @@ test('does not read files until their content is needed', async () => {
 
 test('does not tick a file that changed after it was loaded', async () => {
   let version = '1';
-  const onDisk = (path) => ({ ...change(path), layer: 'unstaged', current: { version } });
+  const onDisk = (path) => ({ ...change(path), stagingState: 'unstaged', current: { version } });
   const { session, engine, storage } = createSession({
     getUncommittedChanges: async () => ({ ...comparison('uncommitted'), files: [onDisk('a.txt')] }),
   });
@@ -355,7 +355,7 @@ test('files with a problem can be listed and ticked', async () => {
   const { session } = createSession({
     getUncommittedChanges: async () => ({
       ...comparison('uncommitted', 'a.txt'),
-      files: [change('a.txt'), { path: 'nested', status: 'added', layer: 'untracked', problem: 'Nested' }],
+      files: [change('a.txt'), { path: 'nested', status: 'added', stagingState: 'untracked', problem: 'Nested' }],
     }),
   });
   await session.select({});

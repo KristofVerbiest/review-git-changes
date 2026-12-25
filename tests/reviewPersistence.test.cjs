@@ -75,7 +75,7 @@ test('staging a file keeps its comments and its tick', async (t) => {
   await view.waitFor(() => view.files()[0].checked, 'the tick is shown');
 
   git('add', 'a.txt');
-  await refresh(view, () => view.files()[0].layer === 'staged', 'the file is staged');
+  await refresh(view, () => view.files()[0].stagingState === 'staged', 'the file is staged');
   assert.equal(view.files()[0].unresolvedComments, 1);
   assert.equal(view.files()[0].checked, true);
 });

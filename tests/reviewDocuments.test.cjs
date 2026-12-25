@@ -25,7 +25,7 @@ test('opens the file itself for changes that are not staged', async (t) => {
   for (const file of view.files()) {
     const { before, after } = await view.open(file);
     assert.notEqual(before.scheme, 'file');
-    assert.equal(after.scheme === 'file', file.layer !== 'staged', file.layer);
+    assert.equal(after.scheme === 'file', file.stagingState !== 'staged', file.stagingState);
     if (after.scheme === 'file') assert.equal(after.fsPath, path.join(root, file.path));
   }
 });
@@ -64,7 +64,7 @@ test('updates an open diff when its content changes', async (t) => {
 
   git('add', '--all');
   view.repositoryChanged();
-  await view.waitFor(() => view.files()[0]?.layer === 'staged', 'the file is staged');
+  await view.waitFor(() => view.files()[0]?.stagingState === 'staged', 'the file is staged');
   assert.deepEqual(changed, []);
 
   git('commit', '-q', '-m', 'Second');
@@ -137,7 +137,7 @@ test('opens the last review and restores the diffs of any review after a restart
   const first = await openView(t, root, context);
   const local = await first.open(first.files()[0]);
   first.send({ type: 'mode', mode: 'branch' });
-  await first.waitFor(() => first.files()[0]?.layer === undefined && first.files().length, 'the branch is loaded');
+  await first.waitFor(() => first.files()[0]?.stagingState === undefined && first.files().length, 'the branch is loaded');
   await first.addComment(first.files()[0], 2);
   const branch = await first.open(first.files()[0]);
 

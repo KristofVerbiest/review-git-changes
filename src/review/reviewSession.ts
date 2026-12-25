@@ -9,7 +9,7 @@ import type {
 } from '../git/comparison';
 import type { FileContents } from '../git/fileContents';
 import { ComparisonError, splitIntoChunks } from '../git/gitCommand';
-import { getReviewKey, type ReviewSource } from '../storage/reviewState';
+import { getReviewKey, type ReviewTarget } from '../storage/reviewState';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import {
   buildReviewTree,
@@ -38,7 +38,7 @@ export type ReviewEngine = Pick<
 >;
 
 /** What the user can choose from, and what is chosen. */
-export interface ReviewSelection extends ReviewSource {
+export interface ReviewSelection extends ReviewTarget {
   readonly branches: readonly string[];
   readonly commits: readonly CommitSummary[];
   /** True when there are older commits that are not listed yet. */
@@ -49,7 +49,7 @@ export interface ReviewSelection extends ReviewSource {
 }
 
 export interface Review {
-  readonly source: ReviewSource;
+  readonly target: ReviewTarget;
   readonly mode: ComparisonMode;
   readonly title: string;
   /** Says which review it is in a few characters, for the title of a tab. */
@@ -455,7 +455,7 @@ export class ReviewSession {
           return problem ? { ...file, problem } : file;
         };
         return {
-          source: getReviewSource(selection),
+          target: getReviewTarget(selection),
           mode: comparison.mode,
           title: getComparisonTitle(comparison),
           shortTitle: getShortTitle(comparison),
@@ -562,7 +562,7 @@ function getSelectionIdentity(selection: ReviewSelection): string {
   }
 }
 
-function getReviewSource({ mode, targetBranch, selectedCommit }: ReviewSelection): ReviewSource {
+function getReviewTarget({ mode, targetBranch, selectedCommit }: ReviewSelection): ReviewTarget {
   switch (mode) {
     case 'local':
       return { mode };

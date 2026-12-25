@@ -1,4 +1,4 @@
-import type { ChangeLayer, FileChangeStatus } from '../git/comparison';
+import type { StagingState, FileChangeStatus } from '../git/comparison';
 import type { getRenameAction, splitRename } from '../git/renames';
 import type { ReviewSelection, ReviewSessionState } from '../review/reviewSession';
 import type { ReviewMode } from '../storage/reviewState';
@@ -76,9 +76,9 @@ export type SerializedChangeNode =
     };
     readonly checked: boolean;
     readonly status: FileChangeStatus;
-    readonly layer?: ChangeLayer;
+    readonly stagingState?: StagingState;
     /** True when the file is listed twice, with staged and with unstaged changes. */
-    readonly showLayer: boolean;
+    readonly showStagingState: boolean;
     readonly addedLines?: number;
     readonly removedLines?: number;
     /** Says why no diff can be shown. */

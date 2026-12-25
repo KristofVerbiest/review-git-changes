@@ -5,7 +5,7 @@ import type { GitComparison } from '../git/comparison';
 export type ReviewMode = 'local' | 'branch' | 'commit';
 
 /** The part of a selection that is needed to open the same review again. */
-export interface ReviewSource {
+export interface ReviewTarget {
   readonly mode: ReviewMode;
   readonly targetBranch?: string;
   readonly selectedCommit?: string;

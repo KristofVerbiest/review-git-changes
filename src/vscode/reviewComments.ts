@@ -21,7 +21,7 @@ interface ReviewCommentReference {
 export interface ReviewCommentLocation {
   readonly reviewKey: string;
   readonly path: string;
-  readonly layer?: string;
+  readonly stagingState?: string;
   readonly side: 'before' | 'after';
   /** Returns the current text, including edits that are not saved yet. */
   getText(): string;
@@ -142,7 +142,7 @@ export class ReviewCommentController implements vscode.Disposable {
       updatedThread = {
         id,
         path: location.path,
-        layer: location.layer,
+        stagingState: location.stagingState,
         side: location.side,
         startLine: range.start.line,
         endLine: range.end.line,

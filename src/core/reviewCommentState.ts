@@ -9,7 +9,7 @@ export interface StoredReviewComment {
 export interface StoredReviewCommentThread {
   readonly id: string;
   readonly path: string;
-  readonly layer?: string;
+  readonly stagingState?: string;
   readonly side: 'before' | 'after';
   readonly startLine: number;
   readonly endLine: number;
