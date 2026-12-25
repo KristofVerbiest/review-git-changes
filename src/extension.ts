@@ -75,7 +75,7 @@ export function activate(context: vscode.ExtensionContext): void {
       'reviewGitChanges.deleteThread',
       async (thread: vscode.CommentThread) => {
         const confirmation = await vscode.window.showWarningMessage(
-          'Delete this thread and all its replies?',
+          'Delete this comment thread and all its replies?',
           { modal: true },
           'Delete',
         );

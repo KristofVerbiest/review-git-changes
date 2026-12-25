@@ -97,7 +97,7 @@ layer can use `core/`.
 flowchart LR
   target[Review target] -->|git/ compares| comparison[Comparison]
   comparison --> review[Review]
-  stored[(Stored threads and<br/>reviewed files)] --> review
+  stored[(Stored comment threads<br/>and reviewed files)] --> review
   review --> tree[File tree]
   review -->|when needed| contents[File contents]
   stored --> placed[Placed threads]
@@ -117,7 +117,7 @@ flowchart LR
 | Review | A comparison combined with its reviewed files and the contents read until now |
 | Review key | Identifies a review in storage |
 | Reviewed file | A file that the user ticked, remembered by its path and a hash of its content |
-| Thread | A comment with its replies, on one side of a file |
+| Comment thread | A comment with its replies, on one side of a file. Called "thread" for short |
 | Anchor | The commented lines and a few lines around them |
 | Placed thread | A thread at its current lines, or marked as outdated when its code is gone |
 
