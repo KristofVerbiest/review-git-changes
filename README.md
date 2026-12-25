@@ -26,8 +26,8 @@ It works on the Git repository on your computer: no account or pull request is n
 
    <img src="docs/images/choose-review.png" alt="A branch review with its changed files" width="298">
 
-3. Click a file to open its diff, or a folder name to see all its changes together. Changes
-   that are not staged can be edited in the diff itself.
+3. Click a file to open its diff. Changes that are not staged can be edited in the diff
+   itself.
 
    <img src="docs/images/open-diff.png" alt="The diff of a file, next to the changed files" width="800">
 
@@ -51,6 +51,11 @@ The tools work with Copilot Chat in VS Code, not with the hosted GitHub Copilot 
 
 ## Good to know
 
+- Click a folder name to see the changes of all its files together, or **All changes** to see
+  everything. Only the arrow opens or closes a folder.
+- Staged and unstaged files are shown in one tree, not in separate lists as in VS Code, so you
+  see all your local changes at once. A file with both kinds of changes is listed twice, marked
+  **staged** and **unstaged**.
 - To delete many comments at once, use the **...** menu of the view.
 - Comments are stored in your VS Code workspace. They are not posted to
   GitHub, Azure DevOps, or any other Git host.
