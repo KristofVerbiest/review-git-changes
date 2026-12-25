@@ -28,7 +28,7 @@
         "name": "review-git-changes_get_review_comments",
         "toolReferenceName": "getComments",
         "displayName": "Get Comments",
-        "userDescription": "Read comment threads in the active Git review.",
+        "userDescription": "Read the review comments.",
         "modelDescription": "Read inline comment threads for the active Review Git Changes comparison, including file path, diff side, line number, thread ID, commented code, resolution state, and replies. A thread is outdated when its commented code has changed or was removed; its line number is then an estimate. If no comparison is loaded, loads the one that was open last, or local changes. Select a branch or commit comparison in the Review Git Changes view before asking about its comments.",
         "canBeReferencedInPrompt": true,
         "inputSchema": {
@@ -45,7 +45,7 @@
         "name": "review-git-changes_reply_to_review_comment",
         "toolReferenceName": "replyToComment",
         "displayName": "Reply to Comment",
-        "userDescription": "Post a reply to an existing inline comment.",
+        "userDescription": "Reply to a review comment.",
         "modelDescription": "Post a reply to an existing thread from the currently loaded Review Git Changes comparison. First call getComments to obtain a valid thread ID. Replies are stored with the local comments; this does not post to a Git hosting service.",
         "canBeReferencedInPrompt": true,
         "inputSchema": {
@@ -76,12 +76,12 @@
       },
       {
         "command": "reviewGitChanges.deleteReviewComments",
-        "title": "Delete Comments in This Review...",
+        "title": "Delete Review Comments...",
         "category": "Review Git Changes"
       },
       {
         "command": "reviewGitChanges.deleteWorkspaceComments",
-        "title": "Delete All Comments in This Workspace...",
+        "title": "Delete All Comments...",
         "category": "Review Git Changes"
       },
       {

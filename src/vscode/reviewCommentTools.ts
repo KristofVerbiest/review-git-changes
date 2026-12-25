@@ -74,9 +74,9 @@ class ReplyToReviewCommentTool implements vscode.LanguageModelTool<ReplyToReview
     return {
       invocationMessage: 'Replying to a comment',
       confirmationMessages: {
-        title: 'Post a reply to this comment?',
+        title: 'Post this reply?',
         message: new vscode.MarkdownString(
-          `Reply to thread \`${options.input.threadId}\`?\n\n> ${options.input.reply.replace(/\n/g, '\n> ')}`,
+          `> ${options.input.reply.replace(/\n/g, '\n> ')}`,
         ),
       },
     };

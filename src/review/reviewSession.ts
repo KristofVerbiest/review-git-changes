@@ -132,7 +132,7 @@ export class ReviewSession {
       ? {
         ...this.currentState,
         warning: {
-          text: `Could not fetch ${base.name}, so this review may be out of date.`,
+          text: `Could not fetch ${base.name}`,
           details: error,
         },
       }
@@ -220,7 +220,7 @@ export class ReviewSession {
   async setReviewed(nodeId: string, reviewed: boolean): Promise<void> {
     const review = this.currentState.review;
     if (!review) {
-      throw new Error('The review is not ready yet.');
+      throw new Error('Review is still loading');
     }
     const files = findFileNodes(review.tree, nodeId);
     const keys = reviewed
@@ -249,7 +249,7 @@ export class ReviewSession {
     if (reviewed && keys.size < files.length) {
       const [skipped] = files.filter(({ id }) => !keys.has(id));
       await this.refresh();
-      throw new Error(`"${skipped.path}" has just changed, so it is not marked as reviewed.`);
+      throw new Error(`"${skipped.path}" just changed, not marked as reviewed`);
     }
   }
 
@@ -372,7 +372,7 @@ export class ReviewSession {
         target,
         options,
         review,
-        message: review ? `${message} The list below may be out of date.` : message,
+        message: review ? `${message.replace(/\.?$/, '.')} List may be outdated.` : message,
       });
       throw error;
     }
@@ -554,16 +554,16 @@ export class ReviewSession {
 function getMessage(target: ReviewTarget, comparison: GitComparison | undefined): string {
   if (!comparison) {
     if (target.mode !== 'branch') {
-      return 'No commits are available on the current branch.';
+      return 'No commits';
     }
     return target.targetBranch
-      ? `Could not find a branch to compare "${target.targetBranch}" with. Use Change to select one.`
-      : 'There are no local branches to review.';
+      ? 'No base branch found. Use Change to pick one.'
+      : 'No local branches';
   }
   if (comparison.mode === 'branch' && comparison.baseRevision === comparison.targetRevision) {
-    return `All commits of ${comparison.targetBranch} are already in ${comparison.baseBranch}.`;
+    return `No changes vs ${comparison.baseBranch}`;
   }
-  return comparison.files.length === 0 ? 'No changes in this comparison.' : '';
+  return comparison.files.length === 0 ? 'No changes' : '';
 }
 
 function getTargetIdentity(target: ReviewTarget, base: BranchBase | undefined): string {

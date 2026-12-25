@@ -188,7 +188,7 @@ export class GitComparisonEngine {
     if (!mergeBase) {
       throw new ComparisonError(
         'no-merge-base',
-        `Branches "${targetBranch}" and "${base.name}" have no merge base.`,
+        `"${targetBranch}" and "${base.name}" have no common history`,
       );
     }
 
@@ -223,7 +223,7 @@ export class GitComparisonEngine {
     } catch (error) {
       throw new ComparisonError(
         'invalid-commit',
-        `Cannot resolve "${revision}" to a commit.`,
+        `Commit "${revision}" not found`,
         error instanceof ComparisonError ? error.exitCode : undefined,
         { cause: error },
       );
@@ -336,7 +336,7 @@ export class GitComparisonEngine {
     } catch (error) {
       throw new ComparisonError(
         'invalid-branch',
-        `Cannot resolve branch "${name}".`,
+        `Branch "${name}" not found`,
         error instanceof ComparisonError ? error.exitCode : undefined,
         { cause: error },
       );
@@ -382,13 +382,13 @@ export class GitComparisonEngine {
     const counted = await mapLimited(changes, async (change): Promise<FileChange> => {
       const count = counts.get(change.path);
       if (count === null) {
-        return { ...change, problem: 'Git cannot read the content of this file.' };
+        return { ...change, problem: 'Git cannot read this file' };
       }
       const after = stagingState === 'unstaged' && change.after && !change.isRepository
         ? await describeWorkingFile(repositoryRoot, change.path)
         : change.after;
       if (change.after && !after) {
-        return { ...change, problem: 'This file cannot be read from the working tree.' };
+        return { ...change, problem: 'Cannot read this file' };
       }
       const isBinary = counts.has(change.path) && count === undefined;
       return {
@@ -510,7 +510,7 @@ export class GitComparisonEngine {
           ...change,
           path: filePath.slice(0, -1),
           isRepository: true,
-          problem: 'This folder is another Git repository, so its files are not listed.',
+          problem: 'Nested Git repository',
         };
       }
       try {
@@ -605,7 +605,7 @@ export class GitComparisonEngine {
     if (output.length > 0) {
       throw new ComparisonError(
         'unmerged-conflicts',
-        'Cannot collect local changes while the repository has unresolved merge conflicts.',
+        'Resolve merge conflicts first',
       );
     }
   }
@@ -645,13 +645,13 @@ function parseRawChanges(output: string): FileChange[] {
     if (!status) {
       throw new ComparisonError(
         'unsupported-change-status',
-        `Git returned an unsupported change status: "${statusToken}".`,
+        `Unknown Git status "${statusToken}"`,
       );
     }
     const previousPath = status === 'renamed' || status === 'copied' ? tokens[index++] : undefined;
     const filePath = tokens[index++];
     if (!filePath) {
-      throw new ComparisonError('git-command', 'Git returned an incomplete file change record.');
+      throw new ComparisonError('git-command', 'Incomplete Git output');
     }
     const toSource = (mode: string, objectId: string): FileSource =>
       ({ objectId, isSubmodule: mode === submoduleMode });

@@ -63,7 +63,7 @@ test('only shows the controls of the chosen mode', (t) => {
   page.receive({ ...controls, mode: 'branch' });
   assert.deepEqual(visible(), ['target-branch', 'branch-base']);
   assert.equal(page.find('#target-branch').value, 'feature');
-  assert.equal(page.find('#base-name').textContent, 'Compared with origin/main');
+  assert.equal(page.find('#base-name').textContent, 'vs origin/main');
   page.receive({ ...controls, mode: 'commit' });
   assert.deepEqual(visible(), ['commit']);
   assert.equal(page.find('#commit').value, '2222222222');

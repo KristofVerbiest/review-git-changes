@@ -130,7 +130,7 @@ export function findFileNodes(nodes: readonly ReviewTreeNode[], nodeId: string):
   };
   const files = nodeId === allChangesNodeId ? getFileNodes(nodes) : find(nodes);
   if (!files) {
-    throw new Error('That review item is no longer in the active review.');
+    throw new Error('Item is no longer in the review');
   }
   return files;
 }

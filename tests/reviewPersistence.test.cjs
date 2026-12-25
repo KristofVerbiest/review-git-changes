@@ -157,7 +157,7 @@ test('a branch review keeps its comments when the base changes', async (t) => {
   await view.waitFor(() => view.shown.controls.base?.name === 'main', 'the chosen base is used');
   await view.waitFor(() => view.files()[0]?.unresolvedComments === 1, 'the comment is shown');
 
-  view.pickBase('Determine automatically');
+  view.pickBase('Automatic');
   await view.waitFor(() => view.shown.controls.base?.name === 'origin/main', 'the choice is undone');
   assert.deepEqual(view.errors, []);
 });
@@ -186,7 +186,7 @@ test('deletes the comments of only this review, or of the whole workspace', asyn
   write('a.txt', lines(...original, 'one more'));
   const view = await openView(t, root);
   await view.provider.deleteComments('review');
-  assert.deepEqual(view.questions.splice(0), ['There are no comments in this review.']);
+  assert.deepEqual(view.questions.splice(0), ['No comments in this review']);
 
   const show = async (mode) => {
     view.send({ type: 'mode', mode });
@@ -214,7 +214,7 @@ test('deletes the comments of only this review, or of the whole workspace', asyn
 
   await show('local');
   await view.provider.deleteComments('workspace');
-  assert.match(view.questions.pop(), /^Delete 1 comment in all reviews in this workspace\?/);
+  assert.match(view.questions.pop(), /^Delete 1 comment in this workspace\?/);
   assert.deepEqual(view.threads, []);
   await show('branch');
   assert.equal(view.files()[0].unresolvedComments, 0);

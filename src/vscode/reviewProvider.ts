@@ -111,7 +111,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       if (message.type === 'mode' || message.type === 'target') {
         return;
       }
-      throw new Error('The review is not ready yet.');
+      throw new Error('Review is still loading');
     }
     switch (message.type) {
       case 'mode':
@@ -166,7 +166,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       return;
     }
     const items: (vscode.QuickPickItem & { readonly base?: BranchBase })[] = [
-      { label: 'Determine automatically', description: 'The closest main branch' },
+      { label: 'Automatic', description: 'Closest main branch' },
       ...(await session.listBases(targetBranch)).map((candidate) => ({
         label: candidate.name,
         description: candidate.ref === base?.ref ? 'Current' : undefined,
@@ -184,7 +184,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   private getFile(session: ReviewSession, id: string): FileNode {
     const node = session.getFile(id);
     if (!node) {
-      throw new Error('That changed file is no longer in the active review.');
+      throw new Error('File is no longer in the review');
     }
     return node;
   }
@@ -215,9 +215,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       throw error;
     }
     if (!selected) {
-      this.setOpeningMessage(
-        'Could not find a Git repository for this workspace. If it is visible in Source Control, reopen Review Git Changes after Git finishes detecting repositories.',
-      );
+      this.setOpeningMessage('No Git repository found. Refresh to try again.');
       return;
     }
 
@@ -261,7 +259,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       nodes.push({
         kind: 'comments',
         id: 'comments:other-files',
-        label: 'Open comments in other files',
+        label: 'Other files with comments',
         children: this.serializeNodes(commentedFiles, review, placements),
       });
     }
@@ -318,7 +316,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         addedLines: node.change.lineChanges?.added,
         removedLines: node.change.lineChanges?.removed,
         warning: node.change.problem ?? (node.change.unsupported
-          ? 'Binary or non-UTF-8 file; text diff is unavailable'
+          ? 'Not UTF-8 text, no diff'
           : undefined),
         canOpenFile: canOpenFile(node.change),
         unresolvedComments: threads.length - resolvedComments,
@@ -349,7 +347,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       const changes = find().map(({ change }) => change);
       const { review } = session.state;
       if (!review) {
-        throw new Error('Select a review to open a change diff.');
+        throw new Error('No review selected');
       }
       await session.loadContents(review, changes);
       // Start again if the review was refreshed in the meantime.
@@ -371,10 +369,10 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
     const contents = review.contents.get(change);
     if (!contents) {
-      throw new Error(`Cannot read "${change.path}".`);
+      throw new Error(`Cannot read "${change.path}"`);
     }
     if (!areContentsSupported(contents)) {
-      throw new Error(`"${change.path}" is not UTF-8 text, so its diff cannot be shown.`);
+      throw new Error(`"${change.path}" is not UTF-8 text`);
     }
     const { before, after } = this.documents.addDiff(review, change, this.rootPath);
     this.documents.refresh(review);
@@ -401,7 +399,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     const { review, changes: allChanges } = await this.loadFiles(session, () =>
       session.getFiles(directoryPath).filter(({ change }) => !change.unsupported));
     if (session.getFiles(directoryPath).length === 0) {
-      throw new Error(`No changed files in "${directoryLabel}".`);
+      throw new Error(`No changes in "${directoryLabel}"`);
     }
 
     const changes = allChanges.filter((change) => {
@@ -449,7 +447,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     await this.session?.settled();
     const { session, rootPath } = this;
     if (!session) {
-      throw new Error(this.openingMessage || 'No Git repository is open.');
+      throw new Error(this.openingMessage || 'No Git repository open');
     }
     if (isSameTarget(session.state.review?.target, target)) {
       return toLoadedReview(session, rootPath);
@@ -484,18 +482,20 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     const threads = reviewKey === undefined
       ? this.storage.getAllThreads()
       : this.storage.getThreads(reviewKey);
-    const place = scope === 'review' ? 'this review' : 'all reviews in this workspace';
+    const place = scope === 'review' ? 'this review' : 'this workspace';
     if (threads.length === 0) {
-      void vscode.window.showInformationMessage(`There are no comments in ${place}.`);
+      void vscode.window.showInformationMessage(`No comments in ${place}`);
       return;
     }
 
     const unresolved = threads.filter(({ resolved }) => !resolved).length;
+    const count = threads.length === 1 ? '1 comment' : `${threads.length} comments`;
+    const all = scope === 'workspace' && threads.length > 1 ? 'all ' : '';
     const confirmation = await vscode.window.showWarningMessage(
-      `Delete ${threads.length} comment${threads.length === 1 ? '' : 's'} in ${place}?`,
+      `Delete ${all}${count} in ${place}?`,
       {
         modal: true,
-        detail: `${unresolved} unresolved. Replies are deleted too. This cannot be undone.`,
+        detail: `${unresolved} unresolved. This cannot be undone.`,
       },
       'Delete',
     );
@@ -538,9 +538,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     const review = this.session?.state.review;
     if (!review) {
       const reason = this.session?.state.message || this.openingMessage;
-      throw new Error(
-        `No comparison is loaded in Review Git Changes.${reason ? ` ${reason}` : ''}`,
-      );
+      throw new Error(reason ? `No review loaded. ${reason}` : 'No review loaded');
     }
     return review;
   }
@@ -592,7 +590,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     if (this.view?.visible && message === shownMessage) {
       return;
     }
-    void vscode.window.showErrorMessage(`Review Git Changes: ${message}`);
+    void vscode.window.showErrorMessage(message);
   }
 }
 

@@ -49,7 +49,7 @@ export async function runGit(
     const details = getStderr(error) || (error instanceof Error ? error.message : String(error));
     throw new ComparisonError(
       'git-command',
-      `Git command failed: git ${args.join(' ')}${details ? `: ${details}` : ''}`,
+      `git ${args.join(' ')} failed${details ? `: ${details}` : ''}`,
       getExitCode(error),
       { cause: error },
     );

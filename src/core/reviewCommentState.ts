@@ -70,7 +70,7 @@ export function removeReviewCommentThread(
 ): StoredReviewCommentThread[] {
   const updatedThreads = threads.filter((thread) => thread.id !== threadId);
   if (updatedThreads.length === threads.length) {
-    throw new Error('This comment thread is no longer available.');
+    throw new Error('Thread not found');
   }
   return updatedThreads;
 }

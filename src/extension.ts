@@ -14,7 +14,7 @@ function registerCommentCommand<T>(
       await action(value);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      void vscode.window.showErrorMessage(`Review Git Changes: ${message}`);
+      void vscode.window.showErrorMessage(message);
       throw error;
     }
   });
@@ -75,7 +75,7 @@ export function activate(context: vscode.ExtensionContext): void {
       'reviewGitChanges.deleteThread',
       async (thread: vscode.CommentThread) => {
         const confirmation = await vscode.window.showWarningMessage(
-          'Delete this comment thread and all its replies?',
+          'Delete this thread?',
           { modal: true },
           'Delete',
         );
