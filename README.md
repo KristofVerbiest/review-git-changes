@@ -1,7 +1,8 @@
 # Review Git Changes
 
 This extension makes it easier to review Git changes in VS Code. Use it to check your own
-work or an agent's before you commit, or a whole branch before you open a pull request.
+work or an agent's before you commit, or to review a whole branch, with or without a pull
+request.
 
 It adds these features to VS Code:
 
