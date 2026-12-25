@@ -73,7 +73,7 @@ test('finds the files of a folder, a file and all changes', () => {
   ]);
   assert.deepEqual(find('file:staged:src/index.ts'), ['file:staged:src/index.ts']);
   assert.equal(find(allChangesNodeId).length, 4);
-  assert.throws(() => find('missing'), /no longer in the active review/);
+  assert.throws(() => find('missing'), /no longer in the review/);
 });
 
 test('a folder is only checked when everything in it is', () => {

@@ -13,7 +13,7 @@ export class DiffContentStore {
   get(uri: string): string {
     const content = this.contentByUri.get(uri);
     if (content === undefined) {
-      throw new Error('The requested review diff content is no longer available.');
+      throw new Error('Diff is no longer available');
     }
     return content;
   }

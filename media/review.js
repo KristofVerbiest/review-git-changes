@@ -53,7 +53,7 @@ let selectedCommit = '';
 function showCommits({ commits, hasMoreCommits, currentBranch, selectedCommit: selected }) {
   setOptions(commit, commits, selected, (value) => value.revision, (value) => value.subject + ' — ' + value.revision.slice(0, 8));
   selectedCommit = commit.value;
-  if (hasMoreCommits) commit.append(new Option('Load more commits…', moreCommits));
+  if (hasMoreCommits) commit.append(new Option('More…', moreCommits));
   commit.setAttribute('aria-label', currentBranch ? 'Commit on ' + currentBranch : 'Commit');
 }
 
@@ -204,7 +204,8 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       if (node.id === selectedKey) summary.classList.add('selected');
       const chevron = document.createElement('span');
       chevron.className = 'chevron';
-      chevron.title = 'Expand or collapse';
+      // An empty title hides the one of the row, which is about opening the diff.
+      chevron.title = '';
       const chevronIcon = document.createElement('span');
       chevronIcon.className = 'codicon codicon-chevron-down';
       chevronIcon.setAttribute('aria-hidden', 'true');
@@ -213,12 +214,12 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       label.className = 'directory-label';
       label.textContent = node.label;
       if (isGroup) {
-        summary.title = 'Files without changes in this review that still have open comments';
+        summary.title = 'Unchanged files with open comments';
       } else {
         summary.dataset.path = node.path;
         summary.title = isRoot
-          ? 'Open all changes in one diff'
-          : 'Open all changed files in this folder';
+          ? 'Open all changes'
+          : 'Open folder changes';
       }
       if (!isRoot) summary.append(chevron);
       summary.append(label);
@@ -284,16 +285,16 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
         const added = document.createElement('span');
         added.className = 'line-count added';
         added.textContent = '↑ ' + node.addedLines;
-        added.title = node.addedLines + ' lines added';
-        added.setAttribute('aria-label', added.title);
+        added.title = node.addedLines + ' added';
+        added.setAttribute('aria-label', node.addedLines + ' lines added');
         counts.append(added);
       }
       if (node.removedLines !== undefined && node.removedLines > 0) {
         const removed = document.createElement('span');
         removed.className = 'line-count removed';
         removed.textContent = '↓ ' + node.removedLines;
-        removed.title = node.removedLines + ' lines removed';
-        removed.setAttribute('aria-label', removed.title);
+        removed.title = node.removedLines + ' removed';
+        removed.setAttribute('aria-label', node.removedLines + ' lines removed');
         counts.append(removed);
       }
       appendCommentCount(detail, node.unresolvedComments, 'unresolved');
@@ -349,9 +350,8 @@ function appendCommentCount(container, count, state) {
   if (count === 0) return;
   const badge = document.createElement('span');
   badge.className = 'comment-count ' + state;
-  badge.title = count + ' ' + state + ' comment' + (count === 1 ? '' : 's')
-    + '; click to open the diff';
-  badge.setAttribute('aria-label', badge.title);
+  badge.title = count + ' ' + state;
+  badge.setAttribute('aria-label', badge.title + ' comment' + (count === 1 ? '' : 's'));
   const icon = document.createElement('span');
   icon.className = 'codicon codicon-comment-discussion';
   icon.setAttribute('aria-hidden', 'true');
@@ -481,7 +481,7 @@ window.addEventListener('message', (event) => {
     updateVisibility();
     setOptions(targetBranch, message.branches, message.targetBranch, (value) => value, (value) => value);
     targetBranch.title = targetBranch.value;
-    baseName.textContent = message.base ? 'Compared with ' + message.base.name : '';
+    baseName.textContent = message.base ? 'vs ' + message.base.name : '';
     baseName.title = baseName.textContent;
     showCommits(message);
   } else if (message.type === 'nodes') {

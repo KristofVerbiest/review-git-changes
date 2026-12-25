@@ -44,7 +44,7 @@ export async function readContents(
     }
     const content = blobs.get(source.objectId);
     if (!content) {
-      throw new ComparisonError('git-command', `Git cannot read the content of "${change.path}".`);
+      throw new ComparisonError('git-command', `Git cannot read "${change.path}"`);
     }
     return { content };
   };
@@ -79,10 +79,10 @@ export async function getWorkingFile(
   const info = await lstat(absolutePath)
     .catch((error: unknown) => { throw createReadError(filePath, error); });
   if (!info.isFile() && !info.isSymbolicLink()) {
-    throw new ComparisonError('working-tree-changed', `"${filePath}" is not a file.`);
+    throw new ComparisonError('working-tree-changed', `"${filePath}" is not a file`);
   }
   if (info.size > maximumFileSize) {
-    throw new ComparisonError('working-tree-changed', `"${filePath}" is too large to read.`);
+    throw new ComparisonError('working-tree-changed', `"${filePath}" is too large to read`);
   }
   return {
     kind: info.isFile() ? 'file' : 'link',
@@ -166,7 +166,7 @@ async function readSubmodule(
   if (!line) {
     throw new ComparisonError(
       'working-tree-changed',
-      `Git cannot read the commit of submodule "${filePath}".`,
+      `Cannot read submodule "${filePath}"`,
     );
   }
   return Buffer.from(`${line}\n`);
@@ -180,7 +180,7 @@ function getWorkingPath(repositoryRoot: string, filePath: string): string {
     || path.isAbsolute(relativePath)) {
     throw new ComparisonError(
       'working-tree-changed',
-      `Git returned a path outside the repository: "${filePath}".`,
+      `Path outside repository: "${filePath}"`,
     );
   }
   return absolutePath;
@@ -189,7 +189,7 @@ function getWorkingPath(repositoryRoot: string, filePath: string): string {
 function createReadError(filePath: string, cause: unknown): ComparisonError {
   return new ComparisonError(
     'working-tree-changed',
-    `Cannot read "${filePath}" from the working tree.`,
+    `Cannot read "${filePath}"`,
     undefined,
     { cause },
   );

@@ -10,7 +10,7 @@ test('serves content until it is released, and tells when it changes', () => {
   assert.equal(store.get('review://file.ts'), 'new');
 
   store.release('review://file.ts');
-  assert.throws(() => store.get('review://file.ts'), /no longer available/);
+  assert.throws(() => store.get('review://file.ts'), /Diff is no longer available/);
 });
 
 test('identifies whether content can be shown as a text diff', () => {

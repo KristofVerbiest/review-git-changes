@@ -29,7 +29,7 @@ test('shows no tree when there are no changes', async (t) => {
   const view = await openView(t, root);
 
   assert.deepEqual(view.shown.nodes, []);
-  assert.equal(view.shown.status, 'No changes in this comparison.');
+  assert.equal(view.shown.status, 'No changes');
 });
 
 test('clears the empty message when changes appear', async (t) => {
@@ -54,7 +54,7 @@ test('clears the tree after everything is committed', async (t) => {
   await view.waitFor(() => view.shown.status !== '', 'the refresh is done');
 
   assert.deepEqual(view.shown.nodes, []);
-  assert.equal(view.shown.status, 'No changes in this comparison.');
+  assert.equal(view.shown.status, 'No changes');
 });
 
 test('a folder diff opens each current file once after refreshes', async (t) => {
@@ -87,7 +87,7 @@ test('warns when a refresh fails and recovers afterwards', async (t) => {
   assert.throws(() => git('merge', 'other'));
   view.repositoryChanged();
   await view.waitFor(() => view.shown.status !== '', 'a warning is shown');
-  assert.match(view.shown.status, /unresolved merge conflicts.*out of date/);
+  assert.match(view.shown.status, /^Resolve merge conflicts first\. List may be outdated\.$/);
   assert.deepEqual(view.paths(), ['a.txt']);
   assert.deepEqual(view.errors, []);
 
@@ -256,12 +256,12 @@ test('shows an error in the view only, and not also in a message', async (t) => 
   // The branches have no commit in common.
   view.send({ type: 'mode', mode: 'branch' });
   view.pickBase('main');
-  await view.waitFor(() => /no merge base/.test(view.shown.status), 'the error is shown');
+  await view.waitFor(() => /no common history/.test(view.shown.status), 'the error is shown');
   assert.deepEqual(view.errors, []);
 
   view.send({ type: 'open', id: 'missing', pinned: false });
   await view.waitFor(() => view.errors.length > 0, 'an error without a place in the view');
-  assert.match(view.errors[0], /no longer in the active review/);
+  assert.match(view.errors[0], /no longer in the review/);
 });
 
 test('reviews the first commit', async (t) => {
@@ -293,7 +293,7 @@ test('one file that cannot be read does not block the others', async (t) => {
   const byPath = Object.fromEntries(view.files().map((file) => [file.path, file]));
   assert.equal(view.shown.status, '');
   assert.match(byPath['a.txt'].warning, /cannot read/);
-  assert.match(byPath.nested.warning, /another Git repository/);
+  assert.match(byPath.nested.warning, /Nested Git repository/);
   assert.equal(byPath.nested.canOpenFile, false);
   assert.equal(byPath['b.txt'].warning, undefined);
   assert.equal(byPath['b.txt'].addedLines, 1);

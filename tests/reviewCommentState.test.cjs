@@ -67,6 +67,6 @@ test('deleting a thread removes all its comments and preserves other threads', (
   assert.deepEqual(removeReviewCommentThread(threads, 'thread'), [threads[1]]);
   assert.throws(
     () => removeReviewCommentThread(threads, 'missing'),
-    /thread is no longer available/,
+    /Thread not found/,
   );
 });

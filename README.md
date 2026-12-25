@@ -1,33 +1,45 @@
 # Review Git Changes
 
-Review your Git changes in VS Code. Browse what changed,
-leave comments on the diff, tick off files as you go, and let Copilot read and
-answer your comments.
+This extension makes it easier to review Git changes in VS Code. Use it to check your own
+work or an agent's before you commit, or to review a whole branch, with or without a pull
+request.
 
-Your reviews are stored on your computer: no account or pull request is needed.
+It adds these features to VS Code:
 
-## Features
+- **Review a whole branch:** see everything that changed in a branch, just like your local
+  changes or a single commit.
+- **Track your progress:** tick off files and folders as you review them. When a file changes
+  again, its tick disappears.
+- **Comment on lines:** leave comments in the diff, and reply to, resolve or reopen them.
+- **Work with Copilot:** let it read your comments, fix the code and reply.
+- **See the size of a change:** the file tree shows the added and removed lines and the number
+  of comments for each file.
 
-- **Review what you want:** your local changes, what happened in a branch, or a
-  single commit.
-- **See the whole change at a glance:** a file tree shows the status, added and
-  removed lines, and number of comments for each file.
-- **Track your progress:** tick files or whole folders as reviewed.
-- **Open one diff or many:** click a file to see its diff, or a folder name to see
-  all its changes together.
-- **Edit while you review:** changes that are not staged can be edited in the diff
-  itself.
-- **Comment on lines:** reply to, edit, resolve, reopen, or delete comment threads.
-- **Work with Copilot:** agents can read your comments and reply to them.
+It works on the Git repository on your computer: no account or pull request is needed.
 
 ## Getting started
 
-1. Open a folder that contains a Git repository.
-2. Open the **Source Control** view and expand **Review Git Changes**.
-3. Choose **Local changes**, **Branch**, or **Commit**.
-4. Click a file to open its diff.
-5. To comment, click the **+** beside a line number. Press Enter to submit, or
+1. Open the **Source Control** view and expand **Review Git Changes**.
+
+   <img src="docs/images/open-view.png" alt="The Review Git Changes view in Source Control" width="343">
+
+2. Choose **Local changes**, **Branch**, or **Commit**.
+
+   <img src="docs/images/choose-review.png" alt="A branch review with its changed files" width="298">
+
+3. Click a file to open its diff. Changes that are not staged can be edited in the diff
+   itself.
+
+   <img src="docs/images/open-diff.png" alt="The diff of a file, next to the changed files" width="800">
+
+4. To comment, click the **+** beside a line number. Press Enter to submit, or
    Shift+Enter for a new line.
+
+   <img src="docs/images/add-comment.png" alt="Writing a comment below a line in the diff" width="514">
+
+5. Tick a file or folder when you have reviewed it.
+
+   <img src="docs/images/tick-files.png" alt="Two reviewed files with a tick, and a file with a comment" width="298">
 
 ## Use with Copilot
 
@@ -40,14 +52,15 @@ The tools work with Copilot Chat in VS Code, not with the hosted GitHub Copilot 
 
 ## Good to know
 
+- Click a folder name to see the changes of all its files together, or **All changes** to see
+  everything. Only the arrow opens or closes a folder.
+- Staged and unstaged files are shown in one tree, not in separate lists as in VS Code, so you
+  see all your local changes at once. A file with both kinds of changes is listed twice, marked
+  **staged** and **unstaged**.
 - To delete many comments at once, use the **...** menu of the view.
 - Comments are stored in your VS Code workspace. They are not posted to
   GitHub, Azure DevOps, or any other Git host.
 - If you use the Copilot tools, your comments are shared with Copilot.
-- A branch is compared with the main branch it split off from, such as `origin/develop`.
-  Click **Change** if you want to compare it with another branch.
-- Opening a branch review fetches that remote branch, so the review is up to date. Without
-  a connection, the review still works and shows a warning.
 
 ## Requirements
 

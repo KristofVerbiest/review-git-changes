@@ -112,12 +112,12 @@ export class ReviewCommentController implements vscode.Disposable {
   async addComment(reply: vscode.CommentReply): Promise<void> {
     const text = reply.text.trim();
     if (!text) {
-      throw new Error('Review comments cannot be empty.');
+      throw new Error('Comment is empty');
     }
 
     const location = this.locations.get(reply.thread.uri.toString());
     if (!location) {
-      throw new Error('This review diff is no longer available for comments.');
+      throw new Error('Diff is no longer available');
     }
 
     const threads = this.storage.getThreads(location.reviewKey);
@@ -137,7 +137,7 @@ export class ReviewCommentController implements vscode.Disposable {
       updatedThread = appendReviewComment(existing, comment);
     } else {
       if (!range) {
-        throw new Error('The comment has no line range.');
+        throw new Error('Comment has no lines');
       }
       updatedThread = {
         id,
@@ -168,7 +168,7 @@ export class ReviewCommentController implements vscode.Disposable {
   ): Promise<StoredReviewComment> {
     const body = reply.trim();
     if (!body) {
-      throw new Error('Review comment replies cannot be empty.');
+      throw new Error('Reply is empty');
     }
 
     const threads = this.storage.getThreads(reviewKey);
@@ -196,13 +196,13 @@ export class ReviewCommentController implements vscode.Disposable {
     const reference = this.getCommentReference(comment);
     const stored = this.getStoredThread(reference);
     if (getLastUserCommentIndex(stored.comments) !== reference.index) {
-      throw new Error('Only the latest comment written by you in a thread can be edited.');
+      throw new Error('You can only edit your latest comment');
     }
 
     const savedBody = stored.comments[reference.index].body;
     const liveThreads = this.getLiveThreads(reference.threadId);
     if (liveThreads.length === 0) {
-      throw new Error('This comment is no longer available.');
+      throw new Error('Comment not found');
     }
 
     this.savedBodiesByReference.set(this.getReferenceKey(reference), savedBody);
@@ -225,12 +225,12 @@ export class ReviewCommentController implements vscode.Disposable {
     const reference = this.getCommentReference(comment);
     const body = typeof comment.body === 'string' ? comment.body.trim() : comment.body.value.trim();
     if (!body) {
-      throw new Error('Review comments cannot be empty.');
+      throw new Error('Comment is empty');
     }
 
     const stored = this.getStoredThread(reference);
     if (getLastUserCommentIndex(stored.comments) !== reference.index) {
-      throw new Error('Only the latest comment written by you in a thread can be edited.');
+      throw new Error('You can only edit your latest comment');
     }
     const updatedThread: StoredReviewCommentThread = {
       ...stored,
@@ -247,7 +247,7 @@ export class ReviewCommentController implements vscode.Disposable {
   cancelEdit(comment: vscode.Comment): void {
     const reference = this.getCommentReference(comment);
     if (!this.savedBodiesByReference.has(this.getReferenceKey(reference))) {
-      throw new Error('This comment is not being edited.');
+      throw new Error('Comment is not being edited');
     }
     this.showStoredThread(reference.reviewKey, this.getStoredThread(reference));
     this.savedBodiesByReference.delete(this.getReferenceKey(reference));
@@ -257,12 +257,12 @@ export class ReviewCommentController implements vscode.Disposable {
     const location = this.locations.get(thread.uri.toString());
     const id = this.idsByThread.get(thread);
     if (!location || !id) {
-      throw new Error('This comment is no longer available.');
+      throw new Error('Comment not found');
     }
 
     const stored = this.storage.getThreads(location.reviewKey).find((entry) => entry.id === id);
     if (!stored) {
-      throw new Error('This comment is no longer available.');
+      throw new Error('Comment not found');
     }
     const updatedThread = { ...stored, resolved };
     await this.updateStoredThread(location.reviewKey, updatedThread);
@@ -274,7 +274,7 @@ export class ReviewCommentController implements vscode.Disposable {
     const location = this.locations.get(thread.uri.toString());
     const id = this.idsByThread.get(thread);
     if (!location || !id) {
-      throw new Error('This comment thread is no longer available.');
+      throw new Error('Thread not found');
     }
 
     await this.storage.saveThreads(
@@ -348,7 +348,7 @@ export class ReviewCommentController implements vscode.Disposable {
     }
 
     if (matches.length !== 1) {
-      throw new Error('This comment is no longer available or could not be identified uniquely.');
+      throw new Error('Comment not found');
     }
     this.referencesByComment.set(comment, matches[0]);
     return matches[0];
@@ -366,7 +366,7 @@ export class ReviewCommentController implements vscode.Disposable {
     const threads = this.storage.getThreads(reference.reviewKey);
     const thread = threads.find((entry) => entry.id === reference.threadId);
     if (!thread || !thread.comments[reference.index]) {
-      throw new Error('This comment is no longer available.');
+      throw new Error('Comment not found');
     }
     return thread;
   }
@@ -377,7 +377,7 @@ export class ReviewCommentController implements vscode.Disposable {
   ): Promise<void> {
     const threads = this.storage.getThreads(reviewKey);
     if (!threads.some((thread) => thread.id === updatedThread.id)) {
-      throw new Error('This comment is no longer available.');
+      throw new Error('Comment not found');
     }
     await this.storage.saveThreads(
       reviewKey,
@@ -457,7 +457,7 @@ function setLines(thread: vscode.CommentThread, startLine: number, endLine: numb
 function getOutdatedLabel(thread: StoredReviewCommentThread): string {
   const lines = (thread.anchor?.lines ?? []).map((line) => line.trim()).filter(Boolean);
   const original = lines.length > 1 ? `${lines[0]} …` : lines[0];
-  return `Outdated: this code has changed.${original ? ` Original: ${original}` : ''}`;
+  return original ? `Outdated. Was: ${original}` : 'Outdated';
 }
 
 function addToSet<T>(sets: Map<string, Set<T>>, key: string, value: T): void {

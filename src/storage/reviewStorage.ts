@@ -113,7 +113,7 @@ export class ReviewStorage {
   ): T | undefined {
     const stored = store.get<T>(key);
     if (stored && stored.version !== formatVersion) {
-      throw new Error('This review was saved by a newer version of Review Git Changes. Update the extension to open it.');
+      throw new Error('Saved by a newer version. Update the extension.');
     }
     return stored;
   }

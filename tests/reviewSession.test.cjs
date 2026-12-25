@@ -248,7 +248,7 @@ test('keeps the review and warns while fetching fails', async () => {
   await nextTurn();
   assert.deepEqual(paths(session), ['branch.txt']);
   assert.deepEqual(session.state.warning, {
-    text: 'Could not fetch origin/main, so this review may be out of date.',
+    text: 'Could not fetch origin/main',
     details: 'No connection.',
   });
 
@@ -286,12 +286,12 @@ test('explains why a branch review is empty', async () => {
     ...comparison('branch'), baseRevision: 'target', targetBranch, baseBranch: base.name,
   });
   await session.select({ mode: 'branch' });
-  assert.equal(session.state.message, 'All commits of feature are already in main.');
+  assert.equal(session.state.message, 'No changes vs main');
 
   engine.findBranchBase = async () => undefined;
   await session.refresh();
   assert.equal(session.state.review, undefined);
-  assert.match(session.state.message, /Could not find a branch to compare "feature" with/);
+  assert.match(session.state.message, /No base branch found/);
 });
 
 test('ticks are saved and survive a refresh', async () => {
@@ -330,7 +330,7 @@ test('does not tick a file that changed after it was loaded', async () => {
     .then((contents) => new Map([...contents].map(([file, value]) => [file, { ...value, version }])));
   version = '2';
 
-  await assert.rejects(session.setReviewed('directory:all-changes', true), /a\.txt.*has just changed/);
+  await assert.rejects(session.setReviewed('directory:all-changes', true), /a\.txt.*just changed/);
   assert.equal(session.state.review.reviewedFiles.size, 0);
   assert.deepEqual(storage.getReviewedFiles(session.state.review.key), []);
   await session.setReviewed('directory:all-changes', true);

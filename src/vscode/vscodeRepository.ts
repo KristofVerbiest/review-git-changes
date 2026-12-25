@@ -38,7 +38,7 @@ export async function selectGitRepository(): Promise<SelectedRepository | undefi
 
   const gitExtension = vscode.extensions.getExtension<GitApi>('vscode.git');
   if (!gitExtension) {
-    throw new Error('The built-in Git extension is not available.');
+    throw new Error('Git extension not available');
   }
   if (!gitExtension.isActive) {
     await gitExtension.activate();
@@ -75,7 +75,7 @@ export async function selectGitRepository(): Promise<SelectedRepository | undefi
           description: candidate.rootUri.fsPath,
           repository: candidate,
         })),
-        { placeHolder: 'Select a Git repository to review' },
+        { placeHolder: 'Select a repository' },
       );
       if (!selection) {
         return undefined;
@@ -89,7 +89,7 @@ export async function selectGitRepository(): Promise<SelectedRepository | undefi
       && path.relative(repositoryRoot, candidate.rootUri.fsPath) === '',
   );
   if (!matchingRepository) {
-    throw new Error(`The built-in Git extension no longer has repository "${repositoryRoot}" open.`);
+    throw new Error(`Repository "${repositoryRoot}" is no longer open`);
   }
   return { repository: matchingRepository, rootPath: repositoryRoot };
 }
@@ -108,7 +108,7 @@ export async function fetchRemoteBranch(
     .filter((name) => ref.startsWith(`refs/remotes/${name}/`))
     .sort((left, right) => right.length - left.length)[0];
   if (!remote) {
-    throw new Error(`There is no remote for "${ref}".`);
+    throw new Error(`No remote for "${ref}"`);
   }
   const branch = ref.slice(`refs/remotes/${remote}/`.length);
   try {
@@ -167,7 +167,7 @@ async function selectWorkspaceFolder(): Promise<vscode.WorkspaceFolder | undefin
       description: folder.uri.fsPath,
       folder,
     })),
-    { placeHolder: 'Select a workspace folder to inspect' },
+    { placeHolder: 'Select a folder' },
   );
   return selection?.folder;
 }

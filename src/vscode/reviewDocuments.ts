@@ -226,11 +226,11 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     const change = getChangesById(review)
       .get(getChangeId(reviewKey, { path: uri.path.slice(1), stagingState }, side));
     if (!change) {
-      throw vscode.FileSystemError.FileNotFound('This change is no longer in the review.');
+      throw vscode.FileSystemError.FileNotFound('Change is no longer in the review');
     }
     await loadContents(change);
     if (!review.contents.has(change)) {
-      throw vscode.FileSystemError.Unavailable(change.problem ?? 'This file cannot be read.');
+      throw vscode.FileSystemError.Unavailable(change.problem ?? 'Cannot read this file');
     }
     if (!this.reviews.has(reviewKey)) {
       this.reviews.set(reviewKey, review);
