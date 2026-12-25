@@ -53,7 +53,7 @@ The tools work with Copilot Chat in VS Code, not with the hosted GitHub Copilot 
 ## Good to know
 
 - Click a folder name to see the changes of all its files together, or **All changes** to see
-  everything. Only the arrow opens or closes a folder.
+  everything.
 - Staged and unstaged files are shown in one tree, not in separate lists as in VS Code, so you
   see all your local changes at once. A file with both kinds of changes is listed twice, marked
   **staged** and **unstaged**.
