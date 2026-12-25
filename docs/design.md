@@ -44,7 +44,7 @@ flowchart TD
 
 - The diff editors and comment threads are VS Code's own. The extension provides their content.
 - Everything is local. There is no server, and comments are not posted to a Git host.
-- The extension runs Git itself to find and read changes.
+- The extension runs Git commands itself to find and read changes.
 - The built-in Git extension is only used to find the repository, to hear about changes, and
   to fetch, because it can sign in to a remote.
 
@@ -80,7 +80,7 @@ layer can use `core/`.
 | Folder | Responsible for | Does not |
 | --- | --- | --- |
 | `core/` | Decoding text, finding commented code again, changing threads | Know about Git, storage or VS Code |
-| `git/` | Running Git, and turning its output into comparisons and file contents | Know about comments or reviewed files |
+| `git/` | Running Git commands, and turning their output into comparisons and file contents | Know about comments or reviewed files |
 | `storage/` | Saving comments, reviewed files and choices, and the keys to find them | Decide what they mean for a review |
 | `review/` | Combining a comparison with what is stored, and keeping it up to date | Know how a review is shown |
 | `vscode/` | The view, diffs, comment threads and Copilot tools | Contain logic that can work without VS Code |
@@ -152,7 +152,7 @@ flowchart TD
 - **`renames`**: recognizes renames that Git reports as a deleted and a new file.
 - **`lineChanges`**: reads the added and removed lines per file.
 - **`fileContents`**: reads both sides of files, from Git or from disk.
-- **`gitCommand`**: the only place that starts Git, and where its errors are translated.
+- **`gitCommand`**: the only place that runs Git commands, and where their errors are translated.
 - **`repository`**: decides which repository belongs to a workspace folder.
 
 ### `review/`, `storage/` and `core/`
