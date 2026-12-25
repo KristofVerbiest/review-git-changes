@@ -8,10 +8,10 @@ const combineRenames = (files) => combine(files, new Map(files.map((file) => [fi
 const lines = (count, prefix = 'line') =>
   Array.from({ length: count }, (_, index) => `${prefix} ${index}\n`).join('');
 const deleted = (path, text, stagingState = 'unstaged') => ({
-  path, status: 'deleted', stagingState, previous: { objectId: text }, previousContent: Buffer.from(text), currentContent: undefined,
+  path, status: 'deleted', stagingState, before: { objectId: text }, beforeContent: Buffer.from(text), afterContent: undefined,
 });
 const added = (path, text) => ({
-  path, status: 'added', stagingState: 'untracked', previousContent: undefined, currentContent: Buffer.from(text),
+  path, status: 'added', stagingState: 'untracked', beforeContent: undefined, afterContent: Buffer.from(text),
 });
 const summarize = (files) => files.map(({ status, previousPath, path }) =>
   [status, ...previousPath ? [previousPath] : [], path]);
@@ -21,7 +21,7 @@ test('combines a renamed file, also when it was edited', () => {
   assert.equal(exact.status, 'renamed');
   assert.equal(exact.stagingState, 'unstaged');
   assert.equal(exact.previousPath, 'old.txt');
-  assert.deepEqual(exact.previous, { objectId: lines(9) });
+  assert.deepEqual(exact.before, { objectId: lines(9) });
   assert.deepEqual(exact.lineChanges, { added: 0, removed: 0 });
 
   assert.deepEqual(
@@ -57,8 +57,8 @@ test('uses each file once, with the best match first', () => {
 
 const change = (status, stagingState, previousPath, path, before, after) => ({
   path, ...previousPath && { previousPath }, status, stagingState,
-  previous: { objectId: before },
-  current: after === undefined ? undefined : { objectId: after },
+  before: { objectId: before },
+  after: after === undefined ? undefined : { objectId: after },
 });
 
 test('combines a staged rename with unstaged changes', () => {

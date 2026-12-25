@@ -84,8 +84,8 @@ test('a folder is only checked when everything in it is', () => {
 
 test('the reviewed key follows the content, not the staging state or the line endings', () => {
   const key = (stagingState, before, after) => getReviewedFileKey(change('a.txt', stagingState), {
-    previousContent: before === undefined ? undefined : Buffer.from(before),
-    currentContent: Buffer.from(after),
+    beforeContent: before === undefined ? undefined : Buffer.from(before),
+    afterContent: Buffer.from(after),
   });
 
   assert.equal(key('unstaged', 'a\n', 'b\r\n'), key('staged', 'a\n', 'b\n'));

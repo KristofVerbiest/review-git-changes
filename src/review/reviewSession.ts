@@ -9,7 +9,7 @@ import type {
 } from '../git/comparison';
 import type { FileContents } from '../git/fileContents';
 import { ComparisonError, splitIntoChunks } from '../git/gitCommand';
-import { getReviewKey, type ReviewTarget } from '../storage/reviewState';
+import { getReviewKey, type ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import {
   buildReviewTree,
@@ -29,7 +29,7 @@ export type ReviewEngine = Pick<
   | 'findBranchBase'
   | 'findCommitOnBranch'
   | 'getCurrentBranch'
-  | 'getUncommittedChanges'
+  | 'getLocalChanges'
   | 'listBranchBases'
   | 'listCommitsOnBranch'
   | 'listLocalBranches'
@@ -413,7 +413,7 @@ export class ReviewSession {
     const { mode, targetBranch, base, selectedCommit } = selection;
     switch (mode) {
       case 'local':
-        return this.engine.getUncommittedChanges();
+        return this.engine.getLocalChanges();
       case 'branch':
         return targetBranch && base
           ? this.engine.compareBranches(targetBranch, base)
@@ -501,7 +501,7 @@ export class ReviewSession {
         const contents = loaded.get(change) ?? read?.get(change);
         const isReadable = contents !== undefined && !(contents instanceof ComparisonError);
         const version = isReadable ? contents.version : undefined;
-        if (change.problem || loaded.has(change) || version === change.current?.version) {
+        if (change.problem || loaded.has(change) || version === change.after?.version) {
           keys.set(id, getReviewedFileKey(change, isReadable ? contents : undefined));
         }
       }
@@ -579,7 +579,7 @@ function getShortTitle(comparison: GitComparison): string {
       return comparison.targetBranch ?? '';
     case 'commit':
       return comparison.commit?.slice(0, 8) ?? '';
-    case 'uncommitted':
+    case 'local':
       return 'local changes';
   }
 }
@@ -591,7 +591,7 @@ function getComparisonTitle(comparison: GitComparison): string {
     case 'commit':
       return `Commit ${comparison.commit?.slice(0, 8)} ${
         comparison.baseRevision ? 'vs first parent' : '(first commit)'}`;
-    case 'uncommitted':
+    case 'local':
       return 'Local changes';
   }
 }

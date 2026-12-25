@@ -61,12 +61,12 @@ test('uses the comment body when an object has no timestamp', () => {
   assert.equal(findStoredCommentIndex(comments, 'Coding Agent', undefined, 'Agent reply'), 1);
 });
 
-test('deleting a discussion removes the entire thread and preserves other threads', () => {
+test('deleting a thread removes all its comments and preserves other threads', () => {
   const threads = [thread(), thread({ id: 'other', path: 'src/other.ts' })];
 
   assert.deepEqual(removeReviewCommentThread(threads, 'thread'), [threads[1]]);
   assert.throws(
     () => removeReviewCommentThread(threads, 'missing'),
-    /discussion is no longer available/,
+    /thread is no longer available/,
   );
 });

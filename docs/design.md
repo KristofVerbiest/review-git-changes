@@ -165,7 +165,7 @@ flowchart TD
   end
   subgraph storage
     reviewStorage
-    reviewState
+    reviewIdentity
   end
   subgraph core
     commentAnchor
@@ -173,7 +173,7 @@ flowchart TD
     diffContent
   end
   reviewSession --> reviewStorage
-  reviewSession --> reviewState
+  reviewSession --> reviewIdentity
   commentPlacement --> commentAnchor
   commentPlacement --> diffContent
   reviewTree --> diffContent
@@ -185,7 +185,7 @@ flowchart TD
 - **`reviewTree`**: orders files in folders, and identifies the content that was ticked.
 - **`commentPlacement`**: decides in which files a thread is shown, and where.
 - **`reviewStorage`**: reads and writes everything that is remembered, and checks its version.
-- **`reviewState`**: describes how to find a review again: its target and its key.
+- **`reviewIdentity`**: describes how to find a review again: its target and its key.
 - **`commentAnchor`**: finds commented lines again, and moves lines along with edits.
 - **`reviewCommentState`**: the stored form of a thread, and the changes that can be made to it.
 - **`diffContent`**: decides what counts as text, and holds the text of open diffs.

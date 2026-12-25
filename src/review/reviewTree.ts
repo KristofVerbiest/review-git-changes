@@ -96,7 +96,7 @@ export function getReviewedFileKey(
     return JSON.stringify([path, 'unreadable']);
   }
   const hash = createHash('sha256');
-  for (const content of [contents.previousContent, contents.currentContent]) {
+  for (const content of [contents.beforeContent, contents.afterContent]) {
     const normalized = content && normalizeLineEndings(content);
     hash.update(normalized ? `${normalized.length}:` : 'none:');
     if (normalized) {

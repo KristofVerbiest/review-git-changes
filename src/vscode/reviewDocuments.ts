@@ -7,7 +7,7 @@ import { decodeText, DiffContentStore } from '../core/diffContent';
 import type { FileContents } from '../git/fileContents';
 import type { ReviewCommentController } from './reviewComments';
 import type { Review } from '../review/reviewSession';
-import type { ReviewTarget } from '../storage/reviewState';
+import type { ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import { getFileNodes } from '../review/reviewTree';
 
@@ -121,7 +121,7 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     rootPath: string,
   ): { readonly before: vscode.Uri; readonly after: vscode.Uri } {
     const filePath = path.join(rootPath, change.path);
-    const isWorkingFile = review.mode === 'uncommitted'
+    const isWorkingFile = review.mode === 'local'
       && change.stagingState !== 'staged'
       // A symbolic link would open the file that it points to.
       && review.contents.get(change)?.isRegularFile === true;
@@ -164,8 +164,8 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     const changes = getChanges(review);
     const current = changes.map((change) => ({
       ...change,
-      previousContent: getContent(change, 'before'),
-      currentContent: getContent(change, 'after'),
+      beforeContent: getContent(change, 'before'),
+      afterContent: getContent(change, 'after'),
     }));
     const placed = placeThreads(this.storage.getThreads(review.key), current);
     return new Map(changes.flatMap((change, index) => {
@@ -328,7 +328,7 @@ function createDiffUri(review: Review, change: FileChange, side: Side): vscode.U
 }
 
 function getSide(contents: FileContents | undefined, side: Side): Buffer | undefined {
-  return side === 'before' ? contents?.previousContent : contents?.currentContent;
+  return side === 'before' ? contents?.beforeContent : contents?.afterContent;
 }
 
 function getChanges(review: Review): FileChange[] {

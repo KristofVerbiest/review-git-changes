@@ -16,9 +16,9 @@ export function combineRenames(
   files: readonly FileChange[],
   contents: ReadonlyMap<FileChange, FileContents>,
 ): FileChange[] {
-  const normalized = new Map([...contents].map(([file, { previousContent, currentContent }]) => [file, {
-    before: previousContent && normalizeLineEndings(previousContent),
-    after: currentContent && normalizeLineEndings(currentContent),
+  const normalized = new Map([...contents].map(([file, { beforeContent, afterContent }]) => [file, {
+    before: beforeContent && normalizeLineEndings(beforeContent),
+    after: afterContent && normalizeLineEndings(afterContent),
   }]));
   const getBefore = (file: FileChange): Buffer | undefined => normalized.get(file)?.before;
   const getAfter = (file: FileChange): Buffer | undefined => normalized.get(file)?.after;
@@ -34,18 +34,18 @@ export function combineRenames(
     linesByContent.set(content, lines);
     return lines;
   };
-  const pairs = deleted.flatMap((before) => added.map((after) => {
-    const [first, second] = [getBefore(before)!, getAfter(after)!];
+  const pairs = deleted.flatMap((deletedFile) => added.map((addedFile) => {
+    const [first, second] = [getBefore(deletedFile)!, getAfter(addedFile)!];
     return {
-      before,
-      after,
+      deletedFile,
+      addedFile,
       similarity: first.equals(second)
         ? 1
         : compareLines && canBeSimilar(first.length, second.length)
           // Identical files come first, also when only the order of the lines differs.
           ? Math.min(0.99, getSimilarity(getLines(first), getLines(second), first, second))
           : 0,
-      hasSameName: path.posix.basename(before.path) === path.posix.basename(after.path),
+      hasSameName: path.posix.basename(deletedFile.path) === path.posix.basename(addedFile.path),
     };
   })).filter(({ similarity }) => similarity >= minimumSimilarity)
     .sort((left, right) => right.similarity - left.similarity
@@ -53,18 +53,18 @@ export function combineRenames(
 
   const matched = new Set<FileChange>();
   const renames = new Map<FileChange, FileChange>();
-  for (const { before, after, similarity } of pairs) {
-    if (!matched.has(before) && !matched.has(after)) {
-      matched.add(before).add(after);
-      renames.set(after, {
-        path: after.path,
-        previousPath: before.path,
+  for (const { deletedFile, addedFile, similarity } of pairs) {
+    if (!matched.has(deletedFile) && !matched.has(addedFile)) {
+      matched.add(deletedFile).add(addedFile);
+      renames.set(addedFile, {
+        path: addedFile.path,
+        previousPath: deletedFile.path,
         status: 'renamed',
         stagingState: 'unstaged',
-        previous: before.previous,
-        current: after.current,
+        before: deletedFile.before,
+        after: addedFile.after,
         lineChanges: similarity === 1 ? { added: 0, removed: 0 } : undefined,
-        unsupported: before.unsupported || after.unsupported,
+        unsupported: deletedFile.unsupported || addedFile.unsupported,
       });
     }
   }
@@ -78,7 +78,7 @@ export function combineRenames(
 export function combineStagedRenames(files: readonly FileChange[]): FileChange[] {
   const stagedRenames = new Map(files
     .filter((file) => file.stagingState === 'staged' && file.status === 'renamed'
-      && file.previous?.objectId && file.current?.objectId === file.previous.objectId)
+      && file.before?.objectId && file.after?.objectId === file.before.objectId)
     .map((file) => [file.path, file]));
 
   const combined = new Set<FileChange>();
@@ -126,10 +126,10 @@ export function getOldName(before: string, after: string): string {
 }
 
 /** Says whether a renamed file has other changes too. */
-export function hasEdits({ lineChanges, previous, current }: FileChange): boolean {
+export function hasEdits({ lineChanges, before, after }: FileChange): boolean {
   return lineChanges
     ? lineChanges.added + lineChanges.removed > 0
-    : previous?.objectId !== current?.objectId;
+    : before?.objectId !== after?.objectId;
 }
 
 /** A path, split into the part that a rename changed and what is around it. */

@@ -14,7 +14,7 @@ import { canBeSimilarOnDisk, combineRenames, combineStagedRenames } from './rena
 
 export { ComparisonError };
 
-export type ComparisonMode = 'branch' | 'commit' | 'uncommitted';
+export type ComparisonMode = 'branch' | 'commit' | 'local';
 export type FileChangeStatus =
   | 'added'
   | 'copied'
@@ -33,8 +33,8 @@ export interface FileChange {
   readonly status: FileChangeStatus;
   readonly stagingState?: StagingState;
   /** Where to read each side. Undefined when the file does not exist there. */
-  readonly previous?: FileSource;
-  readonly current?: FileSource;
+  readonly before?: FileSource;
+  readonly after?: FileSource;
   /** Undefined when the lines cannot be counted, such as for binary files. */
   readonly lineChanges?: LineChangeCounts;
   /** True for binary files. Other files can still turn out not to be UTF-8 when read. */
@@ -248,7 +248,7 @@ export class GitComparisonEngine {
     };
   }
 
-  async getUncommittedChanges(): Promise<GitComparison> {
+  async getLocalChanges(): Promise<GitComparison> {
     const repositoryRoot = await this.getRepositoryRoot();
     const [head] = await Promise.all([
       this.resolveHead(repositoryRoot),
@@ -261,7 +261,7 @@ export class GitComparisonEngine {
     ]);
     const files = await this.combineUnstagedRenames(repositoryRoot, changes.flat());
     return {
-      mode: 'uncommitted',
+      mode: 'local',
       baseRevision: head,
       files: combineStagedRenames(files),
     };
@@ -285,8 +285,8 @@ export class GitComparisonEngine {
       return {
         path: filePath,
         status: 'unchanged',
-        previous: source,
-        current: source,
+        before: source,
+        after: source,
         isRepository: source?.isSubmodule,
       };
     });
@@ -384,16 +384,16 @@ export class GitComparisonEngine {
       if (count === null) {
         return { ...change, problem: 'Git cannot read the content of this file.' };
       }
-      const current = stagingState === 'unstaged' && change.current && !change.isRepository
+      const after = stagingState === 'unstaged' && change.after && !change.isRepository
         ? await describeWorkingFile(repositoryRoot, change.path)
-        : change.current;
-      if (change.current && !current) {
+        : change.after;
+      if (change.after && !after) {
         return { ...change, problem: 'This file cannot be read from the working tree.' };
       }
       const isBinary = counts.has(change.path) && count === undefined;
       return {
         ...change,
-        current,
+        after,
         // Git leaves out files where only the line endings changed.
         lineChanges: isBinary ? undefined : count ?? { added: 0, removed: 0 },
         unsupported: isBinary,
@@ -447,9 +447,9 @@ export class GitComparisonEngine {
       ...change,
       stagingState,
       // For a submodule, Git reports a commit here even if it has more changes than that.
-      current: change.current && stagingState === 'unstaged'
-        ? { isSubmodule: change.current.isSubmodule }
-        : change.current,
+      after: change.after && stagingState === 'unstaged'
+        ? { isSubmodule: change.after.isSubmodule }
+        : change.after,
     }));
   }
 
@@ -514,11 +514,11 @@ export class GitComparisonEngine {
         };
       }
       try {
-        const current = await describeWorkingFile(repositoryRoot, filePath);
+        const after = await describeWorkingFile(repositoryRoot, filePath);
         const added = await countLines(repositoryRoot, filePath);
         return {
           ...change,
-          current,
+          after,
           lineChanges: added === undefined ? undefined : { added, removed: 0 },
           unsupported: added === undefined,
         };
@@ -553,18 +553,18 @@ export class GitComparisonEngine {
       }
     };
     await read(deleted);
-    const sizes = [...contents.values()].map(({ previousContent }) => previousContent!.length);
-    await read(untracked.filter(({ current }) =>
-      sizes.some((size) => canBeSimilarOnDisk(size, current?.size ?? 0))));
+    const sizes = [...contents.values()].map(({ beforeContent }) => beforeContent!.length);
+    await read(untracked.filter(({ after }) =>
+      sizes.some((size) => canBeSimilarOnDisk(size, after?.size ?? 0))));
 
     return mapLimited(combineRenames(files, contents), async (file) => {
       if (file.stagingState !== 'unstaged' || file.status !== 'renamed'
-        || file.lineChanges || file.unsupported || !file.previous?.objectId) {
+        || file.lineChanges || file.unsupported || !file.before?.objectId) {
         return file;
       }
       const counts = await this.readLineCounts(
         repositoryRoot,
-        [file.previous.objectId],
+        [file.before.objectId],
         [file.path],
       ).catch(ignoreGitError);
       return counts
@@ -605,7 +605,7 @@ export class GitComparisonEngine {
     if (output.length > 0) {
       throw new ComparisonError(
         'unmerged-conflicts',
-        'Cannot collect uncommitted changes while the repository has unresolved merge conflicts.',
+        'Cannot collect local changes while the repository has unresolved merge conflicts.',
       );
     }
   }
@@ -639,7 +639,7 @@ function parseRawChanges(output: string): FileChange[] {
   const tokens = output.split('\0');
   const changes: FileChange[] = [];
   for (let index = 0; index < tokens.length - 1;) {
-    const [previousMode, currentMode, previousId, currentId, statusToken = ''] =
+    const [beforeMode, afterMode, beforeId, afterId, statusToken = ''] =
       tokens[index++].slice(1).split(' ');
     const status = parseStatus(statusToken);
     if (!status) {
@@ -659,9 +659,9 @@ function parseRawChanges(output: string): FileChange[] {
       path: filePath,
       previousPath,
       status,
-      previous: status === 'added' ? undefined : toSource(previousMode, previousId),
-      current: status === 'deleted' ? undefined : toSource(currentMode, currentId),
-      isRepository: [previousMode, currentMode].includes(submoduleMode),
+      before: status === 'added' ? undefined : toSource(beforeMode, beforeId),
+      after: status === 'deleted' ? undefined : toSource(afterMode, afterId),
+      isRepository: [beforeMode, afterMode].includes(submoduleMode),
     });
   }
   return changes;

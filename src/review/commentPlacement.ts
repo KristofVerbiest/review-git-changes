@@ -66,7 +66,7 @@ function placeThread(
     // The file cannot be read, so nothing is known about its code.
     return { thread, startLine: thread.startLine, endLine: thread.endLine, outdated: false };
   }
-  const lines = getLines(thread.side === 'before' ? file.previousContent : file.currentContent);
+  const lines = getLines(thread.side === 'before' ? file.beforeContent : file.afterContent);
   if (!thread.anchor) {
     // Comments from before version 0.3.0 may only have line numbers.
     const lastLine = lines.length - 1;

@@ -1,7 +1,6 @@
-import type { StagingState, FileChangeStatus } from '../git/comparison';
+import type { ComparisonMode, FileChangeStatus, StagingState } from '../git/comparison';
 import type { getRenameAction, splitRename } from '../git/renames';
 import type { ReviewSelection, ReviewSessionState } from '../review/reviewSession';
-import type { ReviewMode } from '../storage/reviewState';
 
 // The messages between the extension and media/review.js, which is checked against these
 // types too. Do not import vscode here, because the script does not have it.
@@ -28,7 +27,7 @@ export type ViewMessage = ViewControls | ViewNodes | ViewStatus;
 /** What the view sends to the extension. */
 export type WebviewMessage =
   | { readonly type: 'ready' }
-  | { readonly type: 'mode'; readonly mode: ReviewMode }
+  | { readonly type: 'mode'; readonly mode: ComparisonMode }
   | {
     readonly type: 'selection';
     readonly targetBranch?: string;

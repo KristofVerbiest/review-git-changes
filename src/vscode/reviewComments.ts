@@ -270,11 +270,11 @@ export class ReviewCommentController implements vscode.Disposable {
     this.onDidChange();
   }
 
-  async deleteDiscussion(thread: vscode.CommentThread): Promise<void> {
+  async deleteThread(thread: vscode.CommentThread): Promise<void> {
     const location = this.locations.get(thread.uri.toString());
     const id = this.idsByThread.get(thread);
     if (!location || !id) {
-      throw new Error('This comment discussion is no longer available.');
+      throw new Error('This comment thread is no longer available.');
     }
 
     await this.storage.saveThreads(

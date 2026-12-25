@@ -1,7 +1,6 @@
 /**
- * @import { ReviewMode } from '../src/storage/reviewState'
  * @import { RenamedPath } from '../src/git/renames'
- * @import { StagingState, FileChangeStatus } from '../src/git/comparison'
+ * @import { ComparisonMode, FileChangeStatus, StagingState } from '../src/git/comparison'
  * @import {
  *   SerializedChangeNode, SerializedTreeNode, ViewControls, ViewMessage,
  * } from '../src/vscode/webviewMessages'
@@ -386,7 +385,7 @@ function createReviewCheckbox(node, depth) {
 
 mode.addEventListener('change', () => {
   updateVisibility();
-  vscode.postMessage({ type: 'mode', mode: /** @type {ReviewMode} */ (mode.value) });
+  vscode.postMessage({ type: 'mode', mode: /** @type {ComparisonMode} */ (mode.value) });
 });
 targetBranch.addEventListener('change', sendSelection);
 changeBase.addEventListener('click', () => vscode.postMessage({ type: 'changeBase' }));

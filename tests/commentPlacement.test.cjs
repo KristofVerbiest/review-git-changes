@@ -36,7 +36,7 @@ test('handles empty content', () => {
 });
 
 function file(stagingState, text, overrides = {}) {
-  return { path: 'a.txt', stagingState, status: 'modified', previousContent: Buffer.from('old'), currentContent: Buffer.from(text), ...overrides };
+  return { path: 'a.txt', stagingState, status: 'modified', beforeContent: Buffer.from('old'), afterContent: Buffer.from(text), ...overrides };
 }
 
 function thread(overrides = {}) {
@@ -76,7 +76,7 @@ test('follows a renamed file, but not a copied one', () => {
 });
 
 test('keeps the lines of a comment on a file that cannot be read', () => {
-  const damaged = file('unstaged', '', { currentContent: undefined, problem: 'Damaged' });
+  const damaged = file('unstaged', '', { afterContent: undefined, problem: 'Damaged' });
   const [placed] = placeThreads([thread({ startLine: 4, endLine: 5 })], [damaged]).get(damaged);
   assert.deepEqual([placed.startLine, placed.endLine, placed.outdated], [4, 5, false]);
 });

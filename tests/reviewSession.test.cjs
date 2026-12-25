@@ -5,7 +5,7 @@ const { ReviewStorage } = require('../out/storage/reviewStorage.js');
 const { createMemento } = require('./helpers/memento.cjs');
 
 function change(path) {
-  return { path, status: 'modified', previous: { objectId: 'a' }, current: { objectId: 'b' } };
+  return { path, status: 'modified', before: { objectId: 'a' }, after: { objectId: 'b' } };
 }
 
 function comparison(mode, ...paths) {
@@ -31,11 +31,11 @@ function createSession(overrides = {}, fetchBranch = async () => {}) {
     listCommitsOnBranch: async () => ({ commits: [{ revision: 'c2', subject: 'Two' }, { revision: 'c1', subject: 'One' }], hasMore: false }),
     findCommitOnBranch: async () => undefined,
     readContents: async (files) => new Map(files.map((file) => [file, {
-      previousContent: Buffer.from(file.previous.objectId),
-      currentContent: Buffer.from(file.current.objectId ?? 'disk'),
-      version: file.current.version,
+      beforeContent: Buffer.from(file.before.objectId),
+      afterContent: Buffer.from(file.after.objectId ?? 'disk'),
+      version: file.after.version,
     }])),
-    getUncommittedChanges: async () => { calls.local++; return comparison('uncommitted', 'local.txt'); },
+    getLocalChanges: async () => { calls.local++; return comparison('local', 'local.txt'); },
     findBranchBase: async (branch, chosenRef) => bases.find(({ ref }) => ref === (chosenRef ?? 'refs/heads/main')),
     listBranchBases: async () => bases,
     compareBranches: async (targetBranch, base) => ({ ...comparison('branch', 'branch.txt'), targetBranch, baseBranch: base.name }),
@@ -73,7 +73,7 @@ test('switching mode during a refresh discards the result of the refresh', async
   const { session, engine } = createSession();
   await session.select({});
   const gate = createGate();
-  engine.getUncommittedChanges = async () => { await gate.wait(); return comparison('uncommitted', 'late.txt'); };
+  engine.getLocalChanges = async () => { await gate.wait(); return comparison('local', 'late.txt'); };
 
   const refresh = session.refresh();
   await gate.started;
@@ -90,7 +90,7 @@ test('switching mode during a refresh still picks up new branches', async () => 
   await session.select({});
   const gate = createGate();
   engine.listLocalBranches = async () => ['feature', 'main', 'new'];
-  engine.getUncommittedChanges = async () => { await gate.wait(); return comparison('uncommitted'); };
+  engine.getLocalChanges = async () => { await gate.wait(); return comparison('local'); };
 
   const refresh = session.refresh();
   await gate.started;
@@ -106,9 +106,9 @@ test('changes during a load cause one more load instead of restarting it', async
   await session.select({});
   const gate = createGate();
   let loads = 0;
-  engine.getUncommittedChanges = async () => {
+  engine.getLocalChanges = async () => {
     if (++loads === 1) await gate.wait();
-    return comparison('uncommitted', `load-${loads}.txt`);
+    return comparison('local', `load-${loads}.txt`);
   };
 
   void session.refresh();
@@ -139,7 +139,7 @@ test('a refresh keeps the review visible, and a new selection clears it', async 
 
 test('a failed selection rejects, shows the reason, and keeps the choices', async () => {
   const { session } = createSession({
-    getUncommittedChanges: async () => { throw new Error('Cannot read.'); },
+    getLocalChanges: async () => { throw new Error('Cannot read.'); },
   });
 
   await assert.rejects(session.select({}), /Cannot read/);
@@ -305,7 +305,7 @@ test('ticks are saved and survive a refresh', async () => {
 });
 
 test('does not read files until their content is needed', async () => {
-  const { session, engine } = createSession({ getUncommittedChanges: async () => comparison('uncommitted', 'a.txt', 'b.txt') });
+  const { session, engine } = createSession({ getLocalChanges: async () => comparison('local', 'a.txt', 'b.txt') });
   const read = [];
   const { readContents } = engine;
   engine.readContents = async (files) => { read.push(files.map(({ path }) => path)); return readContents(files); };
@@ -320,9 +320,9 @@ test('does not read files until their content is needed', async () => {
 
 test('does not tick a file that changed after it was loaded', async () => {
   let version = '1';
-  const onDisk = (path) => ({ ...change(path), stagingState: 'unstaged', current: { version } });
+  const onDisk = (path) => ({ ...change(path), stagingState: 'unstaged', after: { version } });
   const { session, engine, storage } = createSession({
-    getUncommittedChanges: async () => ({ ...comparison('uncommitted'), files: [onDisk('a.txt')] }),
+    getLocalChanges: async () => ({ ...comparison('local'), files: [onDisk('a.txt')] }),
   });
   await session.select({});
   const { readContents } = engine;
@@ -353,8 +353,8 @@ test('a tick that is set while the review is loaded again is kept', async () => 
 
 test('files with a problem can be listed and ticked', async () => {
   const { session } = createSession({
-    getUncommittedChanges: async () => ({
-      ...comparison('uncommitted', 'a.txt'),
+    getLocalChanges: async () => ({
+      ...comparison('local', 'a.txt'),
       files: [change('a.txt'), { path: 'nested', status: 'added', stagingState: 'untracked', problem: 'Nested' }],
     }),
   });
@@ -387,7 +387,7 @@ test('a disposed session ignores late results and does not block waiting', async
   const { session, engine, states } = createSession();
   await session.select({});
   const gate = createGate();
-  engine.getUncommittedChanges = async () => { await gate.wait(); return comparison('uncommitted'); };
+  engine.getLocalChanges = async () => { await gate.wait(); return comparison('local'); };
   const refresh = session.refresh();
   await gate.started;
 
@@ -399,7 +399,7 @@ test('a disposed session ignores late results and does not block waiting', async
   assert.equal(states.length, 0);
 });
 
-test('lists a commented file as soon as its discussion is opened again', async () => {
+test('lists a commented file as soon as its thread is opened again', async () => {
   const { session, storage } = createSession();
   const thread = {
     id: '1', path: 'other.txt', side: 'after', startLine: 0, endLine: 0, resolved: true,

@@ -6,9 +6,9 @@ import { ComparisonError, mapLimited, maximumFileSize, readBlobs, runGit } from 
 
 /** Both sides of a change. A side is undefined when the file does not exist there. */
 export interface FileContents {
-  readonly previousContent: Buffer | undefined;
-  readonly currentContent: Buffer | undefined;
-  /** True when the current content is that of a normal file on disk. */
+  readonly beforeContent: Buffer | undefined;
+  readonly afterContent: Buffer | undefined;
+  /** True when the content after the change is that of a normal file on disk. */
   readonly isRegularFile?: boolean;
   /** The version of the file on disk that was read. See {@link FileSource.version}. */
   readonly version?: string;
@@ -26,7 +26,7 @@ export async function readContents(
   changes: readonly FileChange[],
 ): Promise<ReadContents> {
   const blobs = await readBlobs(repositoryRoot, changes
-    .flatMap(({ previous, current }) => [previous, current])
+    .flatMap(({ before, after }) => [before, after])
     .flatMap((source) => (source?.objectId && !source.isSubmodule ? [source.objectId] : [])));
 
   const readSide = async (
@@ -53,11 +53,11 @@ export async function readContents(
     change,
   ): Promise<readonly [FileChange, FileContents | ComparisonError]> => {
     try {
-      const previous = await readSide(change, change.previous);
-      const { content, version, isRegularFile } = await readSide(change, change.current);
+      const before = await readSide(change, change.before);
+      const { content, version, isRegularFile } = await readSide(change, change.after);
       return [change, {
-        previousContent: previous.content,
-        currentContent: content,
+        beforeContent: before.content,
+        afterContent: content,
         isRegularFile,
         version,
       }];

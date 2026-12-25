@@ -8,7 +8,7 @@ import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renam
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
 import type { ReviewCommentReport } from './reviewCommentTools';
-import type { ReviewTarget } from '../storage/reviewState';
+import type { ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import {
   fetchRemoteBranch,
@@ -293,7 +293,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         .filter(({ thread }) => thread.comments.length > 0);
       const resolvedComments = threads.filter(({ thread }) => thread.resolved).length;
       const isMissing = node.change.status === 'unchanged'
-        && node.change.current === undefined;
+        && node.change.after === undefined;
       return {
         kind: 'file',
         id: node.id,
