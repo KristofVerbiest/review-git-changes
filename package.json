@@ -1,7 +1,7 @@
 {
   "name": "review-git-changes",
   "displayName": "Review Git Changes",
-  "description": "Review local Git changes with VS Code navigation.",
+  "description": "Review local changes, branches and commits in VS Code: track your progress, comment on lines, and let Copilot read and answer your comments.",
   "license": "MIT",
   "publisher": "kristofverbiest",
   "version": "0.3.3",
@@ -9,11 +9,20 @@
     "type": "git",
     "url": "https://github.com/KristofVerbiest/review-git-changes.git"
   },
+  "icon": "media/icon.png",
   "engines": {
     "vscode": "^1.100.0"
   },
   "categories": [
     "Other"
+  ],
+  "keywords": [
+    "git",
+    "code review",
+    "diff",
+    "branch",
+    "comments",
+    "copilot"
   ],
   "activationEvents": [
     "onView:reviewGitChanges.changes",
