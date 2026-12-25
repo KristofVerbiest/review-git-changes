@@ -116,13 +116,13 @@ What the two sides are in each mode:
 
 The extension has two parts that run separately and only exchange messages:
 
-- **The sidebar view** (`media/`) is a web page inside VS Code. It has no access to Git or to
-  files, and only draws what it receives.
+- **The view** (`media/`) is a webview: a web page inside VS Code. It has no access to Git or
+  to files, and only draws what it receives.
 - **The extension code** (`src/`) does everything else, and is divided into layers.
 
 ```mermaid
 flowchart TD
-  media["media/<br/>webview script and styles"]
+  media["media/<br/>script and styles of the view"]
   ui["vscode/ and extension.ts<br/>everything that uses VS Code"]
   review["review/<br/>the current review"]
   storage["storage/<br/>what is remembered"]
@@ -145,7 +145,7 @@ layer can use `core/`.
 | --- | --- | --- |
 | `core/` | Decoding text, finding commented code again, changing threads | Know about Git, storage or VS Code |
 | `git/` | Running Git commands, and turning their output into comparisons and file contents | Know about comments or reviewed files |
-| `storage/` | Saving comments, reviewed files and choices, and the keys to find them | Decide what they mean for a review |
+| `storage/` | Saving comment threads, reviewed files and choices, and the keys to find them | Decide what they mean for a review |
 | `review/` | Combining a comparison with what is stored, and keeping it up to date | Know how a review is shown |
 | `vscode/` | The view, diffs, comment threads and Copilot tools | Contain logic that can work without VS Code |
 | `media/` | Drawing the view and reporting what the user does in it | Keep review state, or decide what to show |
@@ -183,12 +183,12 @@ In `review/`:
 
 - **`reviewSession`**: owns the current review of one repository. The only module that decides
   when to load, refresh or fetch, and which result is still wanted.
-- **`reviewTree`**: orders files in folders, and identifies the content that was ticked.
+- **`reviewTree`**: orders files in folders, and identifies the content that was reviewed.
 - **`threadPlacement`**: decides in which files a thread is shown, and where.
 
 In `vscode/`:
 
-- **`reviewProvider`**: connects the session to the view. Sends its state to the webview, and
+- **`reviewProvider`**: connects the session to the view. Sends the state to it, and
   carries out what the user does there.
 - **`reviewDocuments`**: owns the documents in diffs. Keeps their content and threads up to date.
 - **`reviewComments`**: owns the comment threads on the screen, and saves what users and agents
@@ -203,7 +203,7 @@ In `vscode/`:
 
 ```mermaid
 sequenceDiagram
-  participant V as Webview or Git extension
+  participant V as View or Git extension
   participant P as reviewProvider
   participant S as reviewSession
   participant G as git/
@@ -215,7 +215,7 @@ sequenceDiagram
   S->>G: branches, commits and comparison
   G-->>S: changed files, without content
   S->>St: threads and reviewed files
-  S->>G: contents of ticked, commented and open files
+  S->>G: contents of reviewed, commented and open files
   S-->>P: state changed
   P->>D: update open diffs and place threads
   P->>V: controls, tree and status
@@ -233,7 +233,7 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-  participant V as Webview
+  participant V as View
   participant P as reviewProvider
   participant D as reviewDocuments
   participant E as VS Code editor
@@ -251,7 +251,7 @@ sequenceDiagram
   D-->>E: contents and comment threads
 ```
 
-- For local changes that are not staged, the right side is the file itself, so that it can be
+- For local changes that are not staged, the after side is the file itself, so that it can be
   edited. All other sides are read-only documents.
 - A restored diff can belong to another review than the one in the view. That review is then
   loaded separately, without changing the view.
@@ -305,38 +305,51 @@ sequenceDiagram
 
 | What | Where | Kept until |
 | --- | --- | --- |
-| Threads | VS Code workspace storage | The user deletes them |
+| Comment threads | VS Code workspace storage | The user deletes them |
 | Chosen base of a branch, last opened review | VS Code workspace storage | Another choice |
-| Reviewed files | VS Code global storage | The tick is removed, or the file changes and ticks are saved again |
+| Reviewed files | VS Code global storage | The user removes the tick, or the file changes and reviewed files are saved again |
 | Current review and its contents | `reviewSession`, in memory | The next load |
 | Text of open diffs | `reviewDocuments`, in memory | The document is closed |
 | Which review a diff belongs to | The address of its read-only document | The tab is closed |
-| Selected row and closed folders | The webview's own state | VS Code discards it |
+| Selected row and closed folders | The view's own state | VS Code discards it |
 
 - Nothing is stored in the repository.
 - Stored data has a version. Data from a newer version is refused, not overwritten.
 
 ## Design decisions
 
-- **Read contents only when needed.** A comparison only describes files, so that large reviews
-  open quickly and use little memory.
-- **Replace the state of a session as a whole.** Its parts then always belong together, and a
-  late result cannot mix with a newer one.
-- **A review key does not depend on commits or the base.** Comments and ticks therefore survive
-  new commits on a branch, and choosing another base.
-- **Find comments by their code, not their line number.** Line numbers are wrong after the
-  first edit, for example by an agent that fixes the comment.
-- **Rather outdated than wrong.** Code that occurs more than once, or says little, only counts
-  as found when the lines around it match too.
-- **Remember reviewed files by content.** A tick disappears when the file changes, but not when
-  it is staged or when Git converts its line endings.
+In the same blocks as the [concepts](#concepts), and one for loading.
+
+### Choosing what to review
+
+- **A review key does not depend on commits or the base.** Comment threads and reviewed
+  files therefore survive new commits on a branch, and choosing another base.
+- **Use a webview instead of a native tree.** The view needs its own layout, such as selection
+  lists above the tree. The cost is a separate script and messages, which are type-checked on
+  both sides.
+
+### Reviewing the changes
+
+- **Remember reviewed files by content.** A file is no longer reviewed when it changes, but
+  still is when it is staged or when Git converts its line endings.
 - **Show read-only documents through a file system.** VS Code does not reopen other virtual
   documents after a restart.
 - **Give a document the same address after a refresh.** Its tab is then reused and updated,
   instead of opened again.
+
+### Commenting
+
+- **Find threads by their code, not their line number.** Line numbers are wrong after the
+  first edit, for example by an agent that fixes the comment.
+- **Rather outdated than wrong.** Code that occurs more than once, or says little, only counts
+  as found when the lines around it match too.
+
+### Loading and Git
+
+- **Read contents only when needed.** A comparison only describes files, so that large reviews
+  open quickly and use little memory.
+- **Replace the state of a session as a whole.** Its parts then always belong together, and a
+  late result cannot mix with a newer one.
 - **One unreadable file does not block a review.** The problem is shown at that file.
 - **Do not take Git's optional locks.** Reviewing in the background then does not get in the way
   of other Git commands.
-- **Use a webview instead of a native tree.** The view needs its own layout, such as selection
-  lists above the tree. The cost is a separate script and messages, which are type-checked on
-  both sides.
