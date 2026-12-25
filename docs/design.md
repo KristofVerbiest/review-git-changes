@@ -94,40 +94,63 @@ layer can use `core/`.
 ## Concepts
 
 ```mermaid
-flowchart LR
-  target[Review target] -->|git/ compares| comparison[Comparison]
-  comparison --> review[Review]
-  stored[(Stored comment threads<br/>and reviewed files)] --> review
-  review --> tree[File tree]
-  review -->|when needed| contents[File contents]
-  stored --> placements[Thread placements]
+flowchart TD
+  subgraph choosing [Choosing what to review]
+    target[Review target]
+  end
+  subgraph reviewing [Reviewing the changes]
+    comparison[Comparison] --> review[Review]
+    reviewed[(Reviewed files)] --> review
+    review -->|when needed| contents[File contents]
+  end
+  subgraph commenting [Commenting]
+    threads[(Comment threads)] --> placements[Thread placements]
+  end
+  target -->|git/ compares| comparison
+  threads --> review
   contents --> placements
+  review --> tree([File tree])
   placements --> tree
-  placements --> diffs[Diffs]
-  contents --> diffs
+  contents --> diffs([Diffs])
+  placements --> diffs
 ```
+
+The rounded boxes are what the user sees.
+
+### Choosing what to review
 
 | Term | Meaning |
 | --- | --- |
 | Mode | The kind of review: local changes, a branch or a commit |
 | Review target | What the user chose to review: the mode, with the branch or commit. Enough to open the same review again |
 | Base | The branch that a branch is compared with |
+
+### Reviewing the changes
+
+| Term | Meaning |
+| --- | --- |
 | Comparison | The list of changed files. Says where each side can be read, but does not contain it |
+| Side | The file before or after the change |
 | Staging state | Whether a local change is staged, unstaged or untracked. A file with both staged and unstaged changes is listed twice |
 | Review | A comparison combined with its reviewed files and the contents read until now |
-| Review key | Identifies a review in storage |
+| Review key | Identifies a review in storage. Its comment threads and reviewed files are stored under it |
 | Reviewed file | A file that the user ticked, remembered by its path and a hash of its content |
-| Comment thread | A comment with its replies, on one side of a file. Called "thread" for short |
-| Thread anchor | The commented lines and a few lines around them. Stored with the thread, to find the code again after it changes |
-| Thread placement | Where a thread is shown now: at the current lines of its code, or marked as outdated when that code is gone. Never stored |
 
-What the three kinds of review compare:
+What the two sides are in each mode:
 
-| Review | Before | After |
+| Mode | Before | After |
 | --- | --- | --- |
 | Local changes | The last commit for staged changes, and the index for the rest | The index for staged changes, and the files on disk for the rest |
 | Branch | Where the branch split off from its base | The last commit of the branch |
 | Commit | Its first parent, or nothing for the first commit | The commit |
+
+### Commenting
+
+| Term | Meaning |
+| --- | --- |
+| Comment thread | A comment with its replies, on one side of a file. Called "thread" for short |
+| Thread anchor | The commented lines and a few lines around them. Stored with the thread, to find the code again after it changes |
+| Thread placement | Where a thread is shown now: at the current lines of its code, or marked as outdated when that code is gone. Never stored |
 
 ## Modules
 
