@@ -104,15 +104,14 @@ flowchart TD
     review -->|when needed| contents[File contents]
   end
   subgraph commenting [Commenting]
-    threads[(Comment threads)] --> placements[Thread placements]
+    threads[(Comment threads)]
   end
   target -->|git/ compares| comparison
   threads --> review
-  contents --> placements
   review --> tree([File tree])
-  placements --> tree
+  threads --> tree
   contents --> diffs([Diffs])
-  placements --> diffs
+  threads -->|at their current lines| diffs
 ```
 
 The rounded boxes are what the user sees.
@@ -149,8 +148,8 @@ What the two sides are in each mode:
 | Term | Meaning |
 | --- | --- |
 | Comment thread | A comment with its replies, on one side of a file. Called "thread" for short |
-| Thread anchor | The commented lines and a few lines around them. Stored with the thread, to find the code again after it changes |
-| Thread placement | Where a thread is shown now: at the current lines of its code, or marked as outdated when that code is gone. Never stored |
+| Thread anchor | The commented lines and a few lines around them. Stored with the thread, to show it at the right lines after the code changes |
+| Outdated thread | A thread whose commented code is gone. It is shown near the lines that were around it |
 
 ## Modules
 
