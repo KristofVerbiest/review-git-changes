@@ -4,9 +4,8 @@ How the extension is built, and why. For how it is tested, see [testing.md](test
 For setup and publishing, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 - [Context](#context)
-- [Layers](#layers)
 - [Concepts](#concepts)
-- [Modules](#modules)
+- [Layers](#layers)
 - [Flows](#flows)
 - [State](#state)
 - [Design decisions](#design-decisions)
@@ -47,49 +46,6 @@ flowchart TD
 - The extension runs Git commands itself to find and read changes.
 - The built-in Git extension is only used to find the repository, to hear about changes, and
   to fetch, because it can sign in to a remote.
-
-## Layers
-
-The extension has two parts that run separately and only exchange messages:
-
-- **The sidebar view** (`media/`) is a web page inside VS Code. It has no access to Git or to
-  files, and only draws what it receives.
-- **The extension code** (`src/`) does everything else, and is divided into layers.
-
-```mermaid
-flowchart TD
-  media["media/<br/>webview script and styles"]
-  ui["vscode/ and extension.ts<br/>everything that uses VS Code"]
-  review["review/<br/>the current review"]
-  storage["storage/<br/>what is remembered"]
-  git["git/<br/>what changed"]
-  core["core/<br/>text and comment logic"]
-
-  media <-.->|messages| ui
-  ui --> review
-  ui --> storage
-  review --> storage
-  review --> git
-  storage -.->|types only| git
-  git --> core
-```
-
-To keep the diagram readable, it leaves out that `vscode/` also uses `git/`, and that every
-layer can use `core/`.
-
-| Folder | Responsible for | Does not |
-| --- | --- | --- |
-| `core/` | Decoding text, finding commented code again, changing threads | Know about Git, storage or VS Code |
-| `git/` | Running Git commands, and turning their output into comparisons and file contents | Know about comments or reviewed files |
-| `storage/` | Saving comments, reviewed files and choices, and the keys to find them | Decide what they mean for a review |
-| `review/` | Combining a comparison with what is stored, and keeping it up to date | Know how a review is shown |
-| `vscode/` | The view, diffs, comment threads and Copilot tools | Contain logic that can work without VS Code |
-| `media/` | Drawing the view and reporting what the user does in it | Keep review state, or decide what to show |
-
-- Only `vscode/` and `extension.ts` import `vscode`. The other layers can therefore be tested
-  without VS Code.
-- A layer only uses the layers below it, also for types. `tests/layers.test.cjs` checks both
-  rules.
 
 ## Concepts
 
@@ -135,7 +91,7 @@ flowchart TD
 
 | Term | Meaning |
 | --- | --- |
-| Comparison | The list of changed files. Says where each side can be read, but does not contain it |
+| Comparison | The list of changed files, without their contents |
 | Side | The file before or after the change |
 | Staging state | Whether a local change is staged, unstaged or untracked. A file with both staged and unstaged changes is listed twice |
 | Reviewed file | A file that the user ticked, remembered by its path and a hash of its content |
@@ -156,22 +112,58 @@ What the two sides are in each mode:
 | Thread anchor | The commented lines and a few lines around them. Stored with the thread, to show it at the right lines after the code changes |
 | Outdated thread | A thread whose commented code is gone. It is shown near the lines that were around it |
 
-## Modules
+## Layers
 
-Arrows mean "uses".
+The extension has two parts that run separately and only exchange messages:
 
-### `git/`
+- **The sidebar view** (`media/`) is a web page inside VS Code. It has no access to Git or to
+  files, and only draws what it receives.
+- **The extension code** (`src/`) does everything else, and is divided into layers.
 
 ```mermaid
 flowchart TD
-  comparison --> branchBase
-  comparison --> renames
-  comparison --> lineChanges
-  comparison --> fileContents
-  comparison --> gitCommand
-  fileContents --> gitCommand
-  repository
+  media["media/<br/>webview script and styles"]
+  ui["vscode/ and extension.ts<br/>everything that uses VS Code"]
+  review["review/<br/>the current review"]
+  storage["storage/<br/>what is remembered"]
+  git["git/<br/>what changed"]
+  core["core/<br/>text and comment logic"]
+
+  media <-.->|messages| ui
+  ui --> review
+  ui --> storage
+  review --> storage
+  review --> git
+  storage -.->|types only| git
+  git --> core
 ```
+
+To keep the diagram readable, it leaves out that `vscode/` also uses `git/`, and that every
+layer can use `core/`.
+
+| Folder | Responsible for | Does not |
+| --- | --- | --- |
+| `core/` | Decoding text, finding commented code again, changing threads | Know about Git, storage or VS Code |
+| `git/` | Running Git commands, and turning their output into comparisons and file contents | Know about comments or reviewed files |
+| `storage/` | Saving comments, reviewed files and choices, and the keys to find them | Decide what they mean for a review |
+| `review/` | Combining a comparison with what is stored, and keeping it up to date | Know how a review is shown |
+| `vscode/` | The view, diffs, comment threads and Copilot tools | Contain logic that can work without VS Code |
+| `media/` | Drawing the view and reporting what the user does in it | Keep review state, or decide what to show |
+
+- Only `vscode/` and `extension.ts` import `vscode`. The other layers can therefore be tested
+  without VS Code.
+- A layer only uses the layers below it, also for types. `tests/layers.test.cjs` checks both
+  rules.
+
+### Modules
+
+In `core/`:
+
+- **`threadAnchor`**: finds commented lines again, and moves lines along with edits.
+- **`reviewCommentState`**: the stored form of a thread, and the changes that can be made to it.
+- **`diffContent`**: decides what counts as text, and holds the text of open diffs.
+
+In `git/`:
 
 - **`comparison`**: the entry point for the other layers. Builds the three kinds of comparison.
 - **`branchBase`**: determines the base of a branch. Git does not record it, so this uses the
@@ -182,57 +174,19 @@ flowchart TD
 - **`gitCommand`**: the only place that runs Git commands, and where their errors are translated.
 - **`repository`**: decides which repository belongs to a workspace folder.
 
-### `review/`, `storage/` and `core/`
+In `storage/`:
 
-```mermaid
-flowchart TD
-  subgraph review
-    reviewSession --> reviewTree
-    reviewSession --> threadPlacement
-  end
-  subgraph storage
-    reviewStorage
-    reviewIdentity
-  end
-  subgraph core
-    threadAnchor
-    reviewCommentState
-    diffContent
-  end
-  reviewSession --> reviewStorage
-  reviewSession --> reviewIdentity
-  threadPlacement --> threadAnchor
-  threadPlacement --> diffContent
-  reviewTree --> diffContent
-  reviewStorage -.->|types only| reviewCommentState
-```
+- **`reviewStorage`**: reads and writes everything that is remembered, and checks its version.
+- **`reviewIdentity`**: describes how to find a review again: its target and its key.
+
+In `review/`:
 
 - **`reviewSession`**: owns the current review of one repository. The only module that decides
   when to load, refresh or fetch, and which result is still wanted.
 - **`reviewTree`**: orders files in folders, and identifies the content that was ticked.
 - **`threadPlacement`**: decides in which files a thread is shown, and where.
-- **`reviewStorage`**: reads and writes everything that is remembered, and checks its version.
-- **`reviewIdentity`**: describes how to find a review again: its target and its key.
-- **`threadAnchor`**: finds commented lines again, and moves lines along with edits.
-- **`reviewCommentState`**: the stored form of a thread, and the changes that can be made to it.
-- **`diffContent`**: decides what counts as text, and holds the text of open diffs.
 
-### `vscode/`
-
-```mermaid
-flowchart TD
-  extension[extension.ts<br/>creates and connects everything]
-  extension --> reviewProvider
-  extension --> reviewCommentTools
-  reviewCommentTools -->|asks| reviewProvider
-  reviewProvider --> vscodeRepository
-  reviewProvider --> webview
-  reviewProvider --> reviewDocuments
-  reviewProvider --> reviewComments
-  reviewDocuments --> reviewComments
-  reviewProvider <-->|webviewMessages| script[media/review.js]
-  reviewProvider --> session[review/reviewSession]
-```
+In `vscode/`:
 
 - **`reviewProvider`**: connects the session to the view. Sends its state to the webview, and
   carries out what the user does there.
@@ -242,10 +196,6 @@ flowchart TD
 - **`reviewCommentTools`**: translates between Copilot and the provider.
 - **`vscodeRepository`**: the connection to the built-in Git extension.
 - **`webview`** and **`webviewMessages`**: the HTML of the view, and the messages it exchanges.
-
-`reviewDocuments` and `reviewComments` also need the provider, to load another review and to
-update the comment counts. They get functions for that from `extension.ts`, so that they do not
-depend on it.
 
 ## Flows
 
@@ -285,23 +235,20 @@ sequenceDiagram
 sequenceDiagram
   participant V as Webview
   participant P as reviewProvider
-  participant S as reviewSession
   participant D as reviewDocuments
   participant E as VS Code editor
 
   V->>P: open file
-  P->>S: load contents
-  P->>D: add both sides
-  D-->>P: two addresses
+  P->>D: contents of both sides
   P->>E: open diff
-  E->>D: read content
-  D->>E: content and comment threads
+  E->>D: read
+  D-->>E: contents and comment threads
 
-  Note over E,D: After a restart
-  E->>D: read content of a restored tab
-  D->>P: load the review named in its address
+  Note over P,E: After a restart
+  E->>D: read a restored diff
+  D->>P: load its review
   P-->>D: review
-  D->>E: content and comment threads
+  D-->>E: contents and comment threads
 ```
 
 - For local changes that are not staged, the right side is the file itself, so that it can be
