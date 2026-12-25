@@ -35,11 +35,11 @@ export function normalizeLineEndings(content: Buffer): Buffer {
 }
 
 /** Says whether both sides can be shown in a diff. */
-export function areContentsSupported({ previousContent, currentContent }: {
-  readonly previousContent: Buffer | undefined;
-  readonly currentContent: Buffer | undefined;
+export function areContentsSupported({ beforeContent, afterContent }: {
+  readonly beforeContent: Buffer | undefined;
+  readonly afterContent: Buffer | undefined;
 }): boolean {
-  return isDiffContentSupported(previousContent) && isDiffContentSupported(currentContent);
+  return isDiffContentSupported(beforeContent) && isDiffContentSupported(afterContent);
 }
 
 /** Returns undefined for binary or non-UTF-8 content. */

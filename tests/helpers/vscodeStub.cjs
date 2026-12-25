@@ -150,7 +150,7 @@ async function openView(t, root, context = createContext()) {
     },
     () => provider.refreshComments(),
   );
-  const documents = new ReviewDocuments(comments, storage, (source) => provider.loadReview(source));
+  const documents = new ReviewDocuments(comments, storage, (target) => provider.loadReview(target));
   provider = new ChangeReviewViewProvider(context, comments, storage, documents);
   t.after(() => provider.dispose());
 

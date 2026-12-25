@@ -74,7 +74,7 @@ export function buildReviewTree(changes: readonly FileChange[]): ReviewTreeNode[
 export function createFileNode(change: FileChange, label: string): FileNode {
   return {
     kind: 'file',
-    id: `file:${change.layer ?? change.status}:${change.path}`,
+    id: `file:${change.stagingState ?? change.status}:${change.path}`,
     label,
     path: change.path,
     change,
@@ -96,7 +96,7 @@ export function getReviewedFileKey(
     return JSON.stringify([path, 'unreadable']);
   }
   const hash = createHash('sha256');
-  for (const content of [contents.previousContent, contents.currentContent]) {
+  for (const content of [contents.beforeContent, contents.afterContent]) {
     const normalized = content && normalizeLineEndings(content);
     hash.update(normalized ? `${normalized.length}:` : 'none:');
     if (normalized) {

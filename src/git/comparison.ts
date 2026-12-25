@@ -14,7 +14,7 @@ import { canBeSimilarOnDisk, combineRenames, combineStagedRenames } from './rena
 
 export { ComparisonError };
 
-export type ComparisonMode = 'branch' | 'commit' | 'uncommitted';
+export type ComparisonMode = 'branch' | 'commit' | 'local';
 export type FileChangeStatus =
   | 'added'
   | 'copied'
@@ -23,7 +23,7 @@ export type FileChangeStatus =
   | 'renamed'
   | 'type-changed'
   | 'unchanged';
-export type ChangeLayer = 'staged' | 'unstaged' | 'untracked';
+export type StagingState = 'staged' | 'unstaged' | 'untracked';
 
 export interface FileChange {
   readonly path: string;
@@ -31,10 +31,10 @@ export interface FileChange {
   /** The path in the index, when a staged rename is combined with unstaged changes. */
   readonly stagedPath?: string;
   readonly status: FileChangeStatus;
-  readonly layer?: ChangeLayer;
+  readonly stagingState?: StagingState;
   /** Where to read each side. Undefined when the file does not exist there. */
-  readonly previous?: FileSource;
-  readonly current?: FileSource;
+  readonly before?: FileSource;
+  readonly after?: FileSource;
   /** Undefined when the lines cannot be counted, such as for binary files. */
   readonly lineChanges?: LineChangeCounts;
   /** True for binary files. Other files can still turn out not to be UTF-8 when read. */
@@ -248,20 +248,20 @@ export class GitComparisonEngine {
     };
   }
 
-  async getUncommittedChanges(): Promise<GitComparison> {
+  async getLocalChanges(): Promise<GitComparison> {
     const repositoryRoot = await this.getRepositoryRoot();
     const [head] = await Promise.all([
       this.resolveHead(repositoryRoot),
       this.ensureNoUnmergedConflicts(repositoryRoot),
     ]);
-    const layers = await Promise.all([
+    const changes = await Promise.all([
       this.readChanges(repositoryRoot, ['--cached'], 'staged'),
       this.readChanges(repositoryRoot, [], 'unstaged'),
       this.readUntrackedFiles(repositoryRoot),
     ]);
-    const files = await this.combineUnstagedRenames(repositoryRoot, layers.flat());
+    const files = await this.combineUnstagedRenames(repositoryRoot, changes.flat());
     return {
-      mode: 'uncommitted',
+      mode: 'local',
       baseRevision: head,
       files: combineStagedRenames(files),
     };
@@ -285,8 +285,8 @@ export class GitComparisonEngine {
       return {
         path: filePath,
         status: 'unchanged',
-        previous: source,
-        current: source,
+        before: source,
+        after: source,
         isRepository: source?.isSubmodule,
       };
     });
@@ -371,10 +371,10 @@ export class GitComparisonEngine {
   private async readChanges(
     repositoryRoot: string,
     compared: readonly string[],
-    layer?: 'staged' | 'unstaged',
+    stagingState?: 'staged' | 'unstaged',
   ): Promise<FileChange[]> {
     const [changes, allCounts] = await Promise.all([
-      this.readRawChanges(repositoryRoot, compared, layer),
+      this.readRawChanges(repositoryRoot, compared, stagingState),
       this.readLineCounts(repositoryRoot, compared).catch(ignoreGitError),
     ]);
     const counts: ReadonlyMap<string, LineChangeCounts | undefined | null> = allCounts
@@ -384,16 +384,16 @@ export class GitComparisonEngine {
       if (count === null) {
         return { ...change, problem: 'Git cannot read the content of this file.' };
       }
-      const current = layer === 'unstaged' && change.current && !change.isRepository
+      const after = stagingState === 'unstaged' && change.after && !change.isRepository
         ? await describeWorkingFile(repositoryRoot, change.path)
-        : change.current;
-      if (change.current && !current) {
+        : change.after;
+      if (change.after && !after) {
         return { ...change, problem: 'This file cannot be read from the working tree.' };
       }
       const isBinary = counts.has(change.path) && count === undefined;
       return {
         ...change,
-        current,
+        after,
         // Git leaves out files where only the line endings changed.
         lineChanges: isBinary ? undefined : count ?? { added: 0, removed: 0 },
         unsupported: isBinary,
@@ -422,7 +422,7 @@ export class GitComparisonEngine {
   private async readRawChanges(
     repositoryRoot: string,
     compared: readonly string[],
-    layer: 'staged' | 'unstaged' | undefined,
+    stagingState: 'staged' | 'unstaged' | undefined,
   ): Promise<FileChange[]> {
     const read = (
       config: readonly string[],
@@ -445,11 +445,11 @@ export class GitComparisonEngine {
       read(['-c', 'diff.autoRefreshIndex=false'], '--no-renames').catch(() => { throw error; }));
     return parseRawChanges(output.toString('utf8')).map((change) => ({
       ...change,
-      layer,
+      stagingState,
       // For a submodule, Git reports a commit here even if it has more changes than that.
-      current: change.current && layer === 'unstaged'
-        ? { isSubmodule: change.current.isSubmodule }
-        : change.current,
+      after: change.after && stagingState === 'unstaged'
+        ? { isSubmodule: change.after.isSubmodule }
+        : change.after,
     }));
   }
 
@@ -504,7 +504,7 @@ export class GitComparisonEngine {
     ]);
     const filePaths = output.toString('utf8').split('\0').filter(Boolean);
     return mapLimited(filePaths, async (filePath): Promise<FileChange> => {
-      const change = { path: filePath, status: 'added', layer: 'untracked' } as const;
+      const change = { path: filePath, status: 'added', stagingState: 'untracked' } as const;
       if (filePath.endsWith('/')) {
         return {
           ...change,
@@ -514,11 +514,11 @@ export class GitComparisonEngine {
         };
       }
       try {
-        const current = await describeWorkingFile(repositoryRoot, filePath);
+        const after = await describeWorkingFile(repositoryRoot, filePath);
         const added = await countLines(repositoryRoot, filePath);
         return {
           ...change,
-          current,
+          after,
           lineChanges: added === undefined ? undefined : { added, removed: 0 },
           unsupported: added === undefined,
         };
@@ -539,8 +539,8 @@ export class GitComparisonEngine {
     const canCompare = ({ problem, isRepository }: FileChange): boolean =>
       !problem && !isRepository;
     const deleted = files.filter((file) =>
-      file.layer === 'unstaged' && file.status === 'deleted' && canCompare(file));
-    const untracked = files.filter((file) => file.layer === 'untracked' && canCompare(file));
+      file.stagingState === 'unstaged' && file.status === 'deleted' && canCompare(file));
+    const untracked = files.filter((file) => file.stagingState === 'untracked' && canCompare(file));
     if (deleted.length === 0 || untracked.length === 0) {
       return [...files];
     }
@@ -553,18 +553,18 @@ export class GitComparisonEngine {
       }
     };
     await read(deleted);
-    const sizes = [...contents.values()].map(({ previousContent }) => previousContent!.length);
-    await read(untracked.filter(({ current }) =>
-      sizes.some((size) => canBeSimilarOnDisk(size, current?.size ?? 0))));
+    const sizes = [...contents.values()].map(({ beforeContent }) => beforeContent!.length);
+    await read(untracked.filter(({ after }) =>
+      sizes.some((size) => canBeSimilarOnDisk(size, after?.size ?? 0))));
 
     return mapLimited(combineRenames(files, contents), async (file) => {
-      if (file.layer !== 'unstaged' || file.status !== 'renamed'
-        || file.lineChanges || file.unsupported || !file.previous?.objectId) {
+      if (file.stagingState !== 'unstaged' || file.status !== 'renamed'
+        || file.lineChanges || file.unsupported || !file.before?.objectId) {
         return file;
       }
       const counts = await this.readLineCounts(
         repositoryRoot,
-        [file.previous.objectId],
+        [file.before.objectId],
         [file.path],
       ).catch(ignoreGitError);
       return counts
@@ -605,7 +605,7 @@ export class GitComparisonEngine {
     if (output.length > 0) {
       throw new ComparisonError(
         'unmerged-conflicts',
-        'Cannot collect uncommitted changes while the repository has unresolved merge conflicts.',
+        'Cannot collect local changes while the repository has unresolved merge conflicts.',
       );
     }
   }
@@ -639,7 +639,7 @@ function parseRawChanges(output: string): FileChange[] {
   const tokens = output.split('\0');
   const changes: FileChange[] = [];
   for (let index = 0; index < tokens.length - 1;) {
-    const [previousMode, currentMode, previousId, currentId, statusToken = ''] =
+    const [beforeMode, afterMode, beforeId, afterId, statusToken = ''] =
       tokens[index++].slice(1).split(' ');
     const status = parseStatus(statusToken);
     if (!status) {
@@ -659,9 +659,9 @@ function parseRawChanges(output: string): FileChange[] {
       path: filePath,
       previousPath,
       status,
-      previous: status === 'added' ? undefined : toSource(previousMode, previousId),
-      current: status === 'deleted' ? undefined : toSource(currentMode, currentId),
-      isRepository: [previousMode, currentMode].includes(submoduleMode),
+      before: status === 'added' ? undefined : toSource(beforeMode, beforeId),
+      after: status === 'deleted' ? undefined : toSource(afterMode, afterId),
+      isRepository: [beforeMode, afterMode].includes(submoduleMode),
     });
   }
   return changes;

@@ -17,7 +17,7 @@ Your reviews are stored on your computer: no account or pull request is needed.
   all its changes together.
 - **Edit while you review:** changes that are not staged can be edited in the diff
   itself.
-- **Comment on lines:** reply to, edit, resolve, reopen, or delete discussions.
+- **Comment on lines:** reply to, edit, resolve, reopen, or delete comment threads.
 - **Work with Copilot:** agents can read your comments and reply to them.
 
 ## Getting started

@@ -28,7 +28,7 @@ test('recognizes a renamed file when Git converts its line endings', async (t) =
   renameSync(`${root}/edited.txt`, `${root}/edited-new.txt`);
   write('edited-new.txt', `${text.replaceAll('line', 'edited')}more\r\n`);
 
-  const { files } = await new GitComparisonEngine(root).getUncommittedChanges();
+  const { files } = await new GitComparisonEngine(root).getLocalChanges();
   assert.deepEqual(
     files.map(({ status, previousPath, path, lineChanges }) => [status, previousPath, path, lineChanges]),
     [
@@ -57,7 +57,7 @@ test('counts lines of every kind of local change', async (t) => {
   write('latin1.txt', Buffer.from([0x61, 0xe9, 0x0a]));
   write('zero.bin', Buffer.from([0x61, 0]));
 
-  const { files } = await new GitComparisonEngine(root).getUncommittedChanges();
+  const { files } = await new GitComparisonEngine(root).getLocalChanges();
   assert.deepEqual(
     Object.fromEntries(files.map(({ path, lineChanges, unsupported }) => [
       path,

@@ -5,8 +5,15 @@ const test = require('node:test');
 
 const sourceRoot = path.join(__dirname, '..', 'src');
 
-// Everything outside these places must work without VS Code, also through what it imports.
-const isVscodeLayer = (file) => file === 'extension' || file === 'extension.ts' || file.startsWith('vscode/');
+// Which other layers each layer may use. The rest, vscode/ and extension.ts, may use all of them.
+const allowedLayers = {
+  core: [],
+  git: ['core'],
+  storage: ['core', 'git'],
+  review: ['core', 'git', 'storage'],
+};
+const getLayer = (file) => file.split('/')[0];
+const isVscodeLayer = (file) => ['extension.ts', 'vscode'].includes(getLayer(file));
 
 // Reads the source instead of the compiled code, because that leaves out type imports.
 function getImports(source) {
@@ -15,15 +22,17 @@ function getImports(source) {
 }
 
 function findForbiddenImports(file, source) {
+  const layer = getLayer(file);
   return getImports(source).filter((specifier) => {
     if (!specifier.startsWith('.')) {
       return specifier === 'vscode';
     }
-    return isVscodeLayer(path.posix.join(path.posix.dirname(file), specifier));
+    const imported = getLayer(path.posix.join(path.posix.dirname(file), specifier));
+    return imported !== layer && !allowedLayers[layer]?.includes(imported);
   });
 }
 
-test('only the VS Code layer depends on VS Code', () => {
+test('layers only use the layers below them, and only the top one uses VS Code', () => {
   const files = readdirSync(sourceRoot, { recursive: true })
     .map((file) => file.replaceAll('\\', '/'))
     .filter((file) => file.endsWith('.ts') && !isVscodeLayer(file));
@@ -34,6 +43,12 @@ test('only the VS Code layer depends on VS Code', () => {
       .map((specifier) => `src/${file} imports ${specifier}`));
 
   assert.deepEqual(violations, []);
+});
+
+test('recognizes an import of a higher layer, also of only a type', () => {
+  const source = "import type { Review } from '../review/reviewSession';";
+  assert.equal(findForbiddenImports('storage/example.ts', source).length, 1);
+  assert.deepEqual(findForbiddenImports('review/example.ts', source), []);
 });
 
 test('recognizes every way to import VS Code', () => {

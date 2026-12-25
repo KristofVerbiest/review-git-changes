@@ -41,9 +41,9 @@ async function writeRepositoryFile(repositoryPath, filePath, contents) {
   await writeFile(absolutePath, contents);
 }
 
-function findChange(comparison, filePath, layer) {
+function findChange(comparison, filePath, stagingState) {
   return comparison.files.find(
-    (file) => file.path === filePath && (layer === undefined || file.layer === layer),
+    (file) => file.path === filePath && (stagingState === undefined || file.stagingState === stagingState),
   );
 }
 
@@ -53,9 +53,9 @@ async function withContents(engine, comparison) {
   return { ...comparison, files: comparison.files.map((file) => ({ ...file, ...contents.get(file) })) };
 }
 
-async function getUncommittedChanges(repositoryPath) {
+async function getLocalChanges(repositoryPath) {
   const engine = new GitComparisonEngine(repositoryPath);
-  return withContents(engine, await engine.getUncommittedChanges());
+  return withContents(engine, await engine.getLocalChanges());
 }
 
 test('compares a branch from its merge base and reads both revisions', async (t) => {
@@ -85,11 +85,11 @@ test('compares a branch from its merge base and reads both revisions', async (t)
   assert.equal(comparison.mode, 'branch');
   assert.equal(comparison.baseRevision, mergeBase);
   assert.equal(comparison.targetRevision, featureRevision);
-  assert.equal(findChange(comparison, 'shared.txt').previousContent.toString(), 'base\n');
-  assert.equal(findChange(comparison, 'shared.txt').currentContent.toString(), 'feature\n');
-  assert.equal(findChange(comparison, 'added.txt').previousContent, undefined);
-  assert.equal(findChange(comparison, 'added.txt').currentContent.toString(), 'added\n');
-  assert.equal(findChange(comparison, 'delete-me.txt').currentContent, undefined);
+  assert.equal(findChange(comparison, 'shared.txt').beforeContent.toString(), 'base\n');
+  assert.equal(findChange(comparison, 'shared.txt').afterContent.toString(), 'feature\n');
+  assert.equal(findChange(comparison, 'added.txt').beforeContent, undefined);
+  assert.equal(findChange(comparison, 'added.txt').afterContent.toString(), 'added\n');
+  assert.equal(findChange(comparison, 'delete-me.txt').afterContent, undefined);
   assert.equal(findChange(comparison, 'rename-new.txt').previousPath, 'rename-old.txt');
   assert.equal(findChange(comparison, 'base-only.txt'), undefined);
 });
@@ -126,8 +126,8 @@ test('compares a commit to its parent even when it is not checked out', async (t
   assert.equal(comparison.mode, 'commit');
   assert.equal(comparison.baseRevision, parent);
   assert.equal(comparison.targetRevision, selectedCommit);
-  assert.equal(findChange(comparison, 'file.txt').previousContent.toString(), 'parent\n');
-  assert.equal(findChange(comparison, 'file.txt').currentContent.toString(), 'commit content\n');
+  assert.equal(findChange(comparison, 'file.txt').beforeContent.toString(), 'parent\n');
+  assert.equal(findChange(comparison, 'file.txt').afterContent.toString(), 'commit content\n');
 });
 
 test('compares the first commit with an empty tree', async (t) => {
@@ -152,17 +152,17 @@ test('returns staged, unstaged, and untracked content without altering the index
   await writeRepositoryFile(repositoryPath, 'new file.txt', 'untracked\n');
 
   const indexBefore = await readFile(path.join(repositoryPath, '.git', 'index'));
-  const comparison = await getUncommittedChanges(repositoryPath);
+  const comparison = await getLocalChanges(repositoryPath);
   const indexAfter = await readFile(path.join(repositoryPath, '.git', 'index'));
 
-  assert.equal(comparison.mode, 'uncommitted');
+  assert.equal(comparison.mode, 'local');
   assert.equal(comparison.baseRevision, base);
-  assert.equal(findChange(comparison, 'tracked.txt', 'staged').previousContent.toString(), 'committed\n');
-  assert.equal(findChange(comparison, 'tracked.txt', 'staged').currentContent.toString(), 'staged\n');
-  assert.equal(findChange(comparison, 'tracked.txt', 'unstaged').previousContent.toString(), 'staged\n');
-  assert.equal(findChange(comparison, 'tracked.txt', 'unstaged').currentContent.toString(), 'working tree\n');
-  assert.equal(findChange(comparison, 'new file.txt', 'untracked').previousContent, undefined);
-  assert.equal(findChange(comparison, 'new file.txt', 'untracked').currentContent.toString(), 'untracked\n');
+  assert.equal(findChange(comparison, 'tracked.txt', 'staged').beforeContent.toString(), 'committed\n');
+  assert.equal(findChange(comparison, 'tracked.txt', 'staged').afterContent.toString(), 'staged\n');
+  assert.equal(findChange(comparison, 'tracked.txt', 'unstaged').beforeContent.toString(), 'staged\n');
+  assert.equal(findChange(comparison, 'tracked.txt', 'unstaged').afterContent.toString(), 'working tree\n');
+  assert.equal(findChange(comparison, 'new file.txt', 'untracked').beforeContent, undefined);
+  assert.equal(findChange(comparison, 'new file.txt', 'untracked').afterContent.toString(), 'untracked\n');
   assert.equal(
     createHash('sha256').update(indexAfter).digest('hex'),
     createHash('sha256').update(indexBefore).digest('hex'),
@@ -178,14 +178,14 @@ test('returns staged additions and deletions accurately', async (t) => {
   await writeRepositoryFile(repositoryPath, 'add.txt', 'add\n');
   git(repositoryPath, ['add', '--all']);
 
-  const comparison = await getUncommittedChanges(repositoryPath);
+  const comparison = await getLocalChanges(repositoryPath);
 
   assert.equal(findChange(comparison, 'add.txt', 'staged').status, 'added');
-  assert.equal(findChange(comparison, 'add.txt', 'staged').previousContent, undefined);
-  assert.equal(findChange(comparison, 'add.txt', 'staged').currentContent.toString(), 'add\n');
+  assert.equal(findChange(comparison, 'add.txt', 'staged').beforeContent, undefined);
+  assert.equal(findChange(comparison, 'add.txt', 'staged').afterContent.toString(), 'add\n');
   assert.equal(findChange(comparison, 'remove.txt', 'staged').status, 'deleted');
-  assert.equal(findChange(comparison, 'remove.txt', 'staged').previousContent.toString(), 'remove\n');
-  assert.equal(findChange(comparison, 'remove.txt', 'staged').currentContent, undefined);
+  assert.equal(findChange(comparison, 'remove.txt', 'staged').beforeContent.toString(), 'remove\n');
+  assert.equal(findChange(comparison, 'remove.txt', 'staged').afterContent, undefined);
 });
 
 test('supports staged changes in a repository with no commits', async (t) => {
@@ -193,11 +193,11 @@ test('supports staged changes in a repository with no commits', async (t) => {
   await writeRepositoryFile(repositoryPath, 'first.txt', 'first commit content\n');
   git(repositoryPath, ['add', '--', 'first.txt']);
 
-  const comparison = await getUncommittedChanges(repositoryPath);
+  const comparison = await getLocalChanges(repositoryPath);
 
   assert.equal(comparison.baseRevision, undefined);
   assert.equal(findChange(comparison, 'first.txt', 'staged').status, 'added');
-  assert.equal(findChange(comparison, 'first.txt', 'staged').currentContent.toString(), 'first commit content\n');
+  assert.equal(findChange(comparison, 'first.txt', 'staged').afterContent.toString(), 'first commit content\n');
 });
 
 test('reports invalid branch, commit, and repository inputs', async (t) => {

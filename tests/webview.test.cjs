@@ -1,0 +1,261 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { openPage } = require('./helpers/webviewPage.cjs');
+
+const controls = {
+  type: 'controls',
+  mode: 'local',
+  branches: ['feature', 'main'],
+  targetBranch: 'feature',
+  base: { ref: 'refs/remotes/origin/main', name: 'origin/main' },
+  commits: [{ revision: '2222222222', subject: 'Two' }, { revision: '1111111111', subject: 'One' }],
+  hasMoreCommits: true,
+  selectedCommit: '2222222222',
+};
+
+function file(path, properties = {}) {
+  return {
+    kind: 'file',
+    id: `file:${path}`,
+    label: path.split('/').at(-1),
+    path,
+    checked: false,
+    status: 'modified',
+    showStagingState: false,
+    canOpenFile: true,
+    unresolvedComments: 0,
+    resolvedComments: 0,
+    ...properties,
+  };
+}
+
+function directory(path, ...children) {
+  return { kind: 'directory', id: `directory:${path}`, label: path || 'All changes', path, checked: false, children };
+}
+
+function row(path) {
+  return `.file-row[data-id="file:${path}"]`;
+}
+
+function summary(path) {
+  return `summary[data-tree-key="directory:${path}"]`;
+}
+
+/** Opens a page that shows these nodes, and forgets the first message. */
+function openTree(t, nodes, savedState) {
+  const page = openPage(t, savedState);
+  page.receive({ type: 'nodes', nodes });
+  page.takeSent();
+  return page;
+}
+
+test('asks for the review when it starts', (t) => {
+  assert.deepEqual(openPage(t).takeSent(), [{ type: 'ready' }]);
+});
+
+test('only shows the controls of the chosen mode', (t) => {
+  const page = openPage(t);
+  const visible = () => ['target-branch', 'branch-base', 'commit']
+    .filter((id) => !page.find(`#${id}`).hidden);
+
+  page.receive(controls);
+  assert.deepEqual(visible(), []);
+  page.receive({ ...controls, mode: 'branch' });
+  assert.deepEqual(visible(), ['target-branch', 'branch-base']);
+  assert.equal(page.find('#target-branch').value, 'feature');
+  assert.equal(page.find('#base-name').textContent, 'Compared with origin/main');
+  page.receive({ ...controls, mode: 'commit' });
+  assert.deepEqual(visible(), ['commit']);
+  assert.equal(page.find('#commit').value, '2222222222');
+});
+
+test('reports what is chosen', (t) => {
+  const page = openPage(t);
+  page.receive(controls);
+  page.takeSent();
+
+  page.choose('#mode', 'branch');
+  assert.equal(page.find('#target-branch').hidden, false);
+  page.choose('#target-branch', 'main');
+  page.click('#change-base');
+  page.choose('#commit', '1111111111');
+  assert.deepEqual(page.takeSent(), [
+    { type: 'mode', mode: 'branch' },
+    { type: 'target', targetBranch: 'main', commit: '2222222222' },
+    { type: 'changeBase' },
+    { type: 'target', targetBranch: 'main', commit: '1111111111' },
+  ]);
+});
+
+test('loading more commits keeps the selected one', (t) => {
+  const page = openPage(t);
+  page.receive({ ...controls, mode: 'commit' });
+  page.takeSent();
+
+  page.choose('#commit', 'more');
+  assert.deepEqual(page.takeSent(), [{ type: 'moreCommits' }]);
+  assert.equal(page.find('#commit').value, '2222222222');
+
+  page.receive({ ...controls, mode: 'commit', hasMoreCommits: false });
+  assert.equal(page.document.querySelector('#commit option[value="more"]'), null);
+});
+
+test('shows progress, messages and warnings', (t) => {
+  const page = openPage(t);
+  page.receive({ type: 'status', message: 'Loading changes', loading: true });
+  assert.equal(page.find('#status .codicon-loading').getAttribute('aria-label'), 'Loading changes');
+
+  page.receive({ type: 'status', message: 'No changes', loading: false, warning: { text: 'Old', details: 'Offline' } });
+  assert.equal(page.find('#status').textContent, 'No changes');
+  assert.equal(page.find('#warning').hidden, false);
+  assert.match(page.find('#warning').textContent, /Old/);
+  assert.equal(page.find('#warning').title, 'Offline');
+
+  page.receive({ type: 'status', message: '', loading: false });
+  assert.equal(page.find('#warning').hidden, true);
+});
+
+test('a click opens a diff, and a double click pins it', (t) => {
+  const page = openTree(t, [directory('', file('a.txt'))]);
+  page.click(`${row('a.txt')} .file-name`);
+  page.click(`${row('a.txt')} .file-name`, 2);
+  assert.deepEqual(page.takeSent(), [
+    { type: 'open', id: 'file:a.txt', pinned: false },
+    { type: 'open', id: 'file:a.txt', pinned: true },
+  ]);
+  assert.ok(page.find(row('a.txt')).classList.contains('selected'));
+});
+
+test('the button of a file opens the file and not its diff', (t) => {
+  const page = openTree(t, [directory('', file('a.txt'), file('b.txt', { canOpenFile: false }))]);
+  page.click(`${row('a.txt')} .open-file .codicon`);
+  assert.deepEqual(page.takeSent(), [{ type: 'openFile', id: 'file:a.txt' }]);
+  assert.equal(page.document.querySelector(`${row('b.txt')} .open-file`), null);
+});
+
+test('a file without a diff shows why, and does not open', (t) => {
+  const page = openTree(t, [directory('', file('a.bin', { warning: 'Binary file' }))]);
+  assert.equal(page.find(`${row('a.bin')} .unsupported-warning`).title, 'Binary file');
+  page.click(`${row('a.bin')} .file`);
+  assert.deepEqual(page.takeSent(), []);
+});
+
+test('a checkbox reports its new state, and opens nothing', (t) => {
+  const page = openTree(t, [directory('', file('a.txt'), file('b.txt', { checked: true }))]);
+  page.click('[data-check-id="file:a.txt"]');
+  page.click('[data-check-id="file:b.txt"]');
+  page.click('[data-check-id="directory:"]');
+  assert.deepEqual(page.takeSent(), [
+    { type: 'check', id: 'file:a.txt', checked: true },
+    { type: 'check', id: 'file:b.txt', checked: false },
+    { type: 'check', id: 'directory:', checked: true },
+  ]);
+});
+
+test('the name of a folder opens its changes, and the chevron or keyboard folds it', (t) => {
+  const page = openTree(t, [directory('', directory('src', file('src/a.txt')))]);
+  const details = page.find(summary('src')).parentElement;
+  page.click(`${summary('src')} .directory-label`);
+  assert.deepEqual(page.takeSent(), [{ type: 'openDirectory', path: 'src' }]);
+  assert.equal(details.open, true);
+
+  page.click(`${summary('src')} .chevron`);
+  assert.equal(details.open, false);
+  page.click(summary('src'), 0);
+  assert.equal(details.open, true);
+  assert.deepEqual(page.takeSent(), []);
+
+  page.click(summary(''));
+  assert.deepEqual(page.takeSent(), [{ type: 'openDirectory', path: '' }]);
+});
+
+test('remembers the selected row and closed folders', async (t) => {
+  const nodes = [directory('', directory('src', file('src/a.txt')), file('b.txt'))];
+  const first = openTree(t, nodes);
+  first.click(`${row('b.txt')} .file`);
+  const details = first.find(summary('src')).parentElement;
+  const toggled = new Promise((resolve) => { details.addEventListener('toggle', resolve, { once: true }); });
+  first.click(`${summary('src')} .chevron`);
+  await toggled;
+  assert.deepEqual(first.state, { selectedKey: 'file:b.txt', collapsedKeys: ['directory:src'] });
+
+  const second = openTree(t, nodes, first.state);
+  assert.ok(second.find(row('b.txt')).classList.contains('selected'));
+  assert.equal(second.find(summary('src')).parentElement.open, false);
+  assert.equal(second.find(summary('')).parentElement.open, true);
+});
+
+test('keeps the focus when the tree is drawn again', (t) => {
+  const nodes = [directory('', file('a.txt'), file('b.txt'))];
+  const page = openTree(t, nodes);
+  for (const selector of [`${row('b.txt')} .file`, '[data-check-id="file:b.txt"]', summary('')]) {
+    const before = page.find(selector);
+    before.focus();
+    page.receive({ type: 'nodes', nodes });
+    assert.notEqual(page.find(selector), before);
+    assert.equal(page.document.activeElement, page.find(selector), selector);
+  }
+});
+
+test('shows the status, staging state, lines and comments of a file', (t) => {
+  const page = openTree(t, [directory(
+    '',
+    file('a.txt', { status: 'added', stagingState: 'untracked', addedLines: 3, removedLines: 0 }),
+    file('b.txt', { stagingState: 'staged', showStagingState: true, removedLines: 2, unresolvedComments: 1, resolvedComments: 2 }),
+  )]);
+  const text = (selector) => [...page.document.querySelectorAll(selector)].map((element) => element.textContent);
+
+  assert.deepEqual(text(`${row('a.txt')} .status`), ['U']);
+  assert.deepEqual(text(`${row('a.txt')} .line-count`), ['↑ 3']);
+  assert.deepEqual(text(`${row('a.txt')} .staging-badge, ${row('a.txt')} .comment-count`), []);
+  assert.deepEqual(text(`${row('b.txt')} .status`), ['M']);
+  assert.deepEqual(text(`${row('b.txt')} .line-count`), ['↓ 2']);
+  assert.deepEqual(text(`${row('b.txt')} .staging-badge`), ['staged']);
+  assert.deepEqual(text(`${row('b.txt')} .comment-count.unresolved`), ['1']);
+  assert.deepEqual(text(`${row('b.txt')} .comment-count.resolved`), ['2']);
+});
+
+test('shows names as text, not as HTML', (t) => {
+  const label = '<img src=x>.txt';
+  const page = openTree(t, [directory('', file('a.txt', { label }))]);
+  assert.equal(page.find(`${row('a.txt')} .file-name`).textContent, label);
+  assert.equal(page.document.querySelector('#tree img'), null);
+});
+
+test('files with only comments cannot be ticked', (t) => {
+  const page = openTree(t, [{ kind: 'comments', id: 'comments', label: 'Open comments', children: [file('a.txt', { status: 'unchanged' })] }]);
+  assert.equal(page.document.querySelector('.review-checkbox'), null);
+  page.click('summary[data-tree-key="comments"] .directory-label');
+  assert.deepEqual(page.takeSent(), []);
+  page.click(`${row('a.txt')} .file`);
+  assert.deepEqual(page.takeSent(), [{ type: 'open', id: 'file:a.txt', pinned: false }]);
+});
+
+test('shows both paths of a renamed file in a tooltip', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const rename = {
+    before: { start: 'src/', changed: 'old', end: '.txt' },
+    after: { start: 'src/', changed: 'new', end: '.txt' },
+    action: 'renamed',
+    oldName: 'old.txt',
+    edited: true,
+    onlyEditsUnstaged: false,
+  };
+  const page = openTree(t, [directory('', file('src/new.txt', { status: 'renamed', rename }))]);
+  // The script uses the timers of the page, which are replaced by the ones of the test.
+  page.window.setTimeout = setTimeout;
+  page.window.clearTimeout = clearTimeout;
+  const tooltip = page.find('#tooltip');
+
+  assert.equal(page.find('.old-name').textContent, 'old: old.txt');
+  assert.deepEqual([...page.document.querySelectorAll('.status')].map(({ textContent }) => textContent), ['R', 'M']);
+  page.find('.file-name').dispatchEvent(new page.window.MouseEvent('mouseover', { bubbles: true }));
+  assert.equal(tooltip.hidden, true);
+  t.mock.timers.tick(500);
+  assert.equal(tooltip.hidden, false);
+  assert.deepEqual([...tooltip.children].map(({ textContent }) => textContent), ['Oldsrc/old.txt', 'Newsrc/new.txt']);
+  assert.deepEqual([...tooltip.querySelectorAll('strong')].map(({ textContent }) => textContent), ['old', 'new']);
+
+  page.window.dispatchEvent(new page.window.KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.equal(tooltip.hidden, true);
+});

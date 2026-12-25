@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createAnchor, locateAnchor } = require('../out/core/commentAnchor.js');
-const { placeThreads } = require('../out/review/commentPlacement.js');
+const { createAnchor, locateAnchor } = require('../out/core/threadAnchor.js');
+const { placeThreads } = require('../out/review/threadPlacement.js');
 
 const source = ['function first() {', '  return null;', '}', '', 'function second() {', '  return null;', '}'];
 
@@ -35,13 +35,13 @@ test('handles empty content', () => {
   assert.deepEqual(locate(4, 6, ['']), { startLine: 0, endLine: 0, found: false });
 });
 
-function file(layer, text, overrides = {}) {
-  return { path: 'a.txt', layer, status: 'modified', previousContent: Buffer.from('old'), currentContent: Buffer.from(text), ...overrides };
+function file(stagingState, text, overrides = {}) {
+  return { path: 'a.txt', stagingState, status: 'modified', beforeContent: Buffer.from('old'), afterContent: Buffer.from(text), ...overrides };
 }
 
 function thread(overrides = {}) {
   return {
-    id: '1', path: 'a.txt', layer: 'unstaged', side: 'after', startLine: 0, endLine: 0, resolved: false,
+    id: '1', path: 'a.txt', stagingState: 'unstaged', side: 'after', startLine: 0, endLine: 0, resolved: false,
     anchor: createAnchor(['commented line'], 0, 0), comments: [], ...overrides,
   };
 }
@@ -49,9 +49,9 @@ function thread(overrides = {}) {
 test('places a thread in the staged and unstaged files that have the code', () => {
   const staged = file('staged', 'commented line');
   const unstaged = file('unstaged', 'first\r\ncommented line');
-  const placed = placeThreads([thread()], [staged, unstaged]);
-  assert.equal(placed.get(staged)[0].startLine, 0);
-  assert.equal(placed.get(unstaged)[0].startLine, 1);
+  const placements = placeThreads([thread()], [staged, unstaged]);
+  assert.equal(placements.get(staged)[0].startLine, 0);
+  assert.equal(placements.get(unstaged)[0].startLine, 1);
 
   const removed = file('unstaged', 'something else');
   const next = placeThreads([thread()], [staged, removed]);
@@ -62,9 +62,9 @@ test('places a thread in the staged and unstaged files that have the code', () =
 test('shows an outdated thread once, where it was added', () => {
   const staged = file('staged', 'one');
   const unstaged = file('unstaged', 'two');
-  const placed = placeThreads([thread()], [staged, unstaged]);
-  assert.equal(placed.has(staged), false);
-  assert.equal(placed.get(unstaged)[0].outdated, true);
+  const placements = placeThreads([thread()], [staged, unstaged]);
+  assert.equal(placements.has(staged), false);
+  assert.equal(placements.get(unstaged)[0].outdated, true);
 });
 
 test('follows a renamed file, but not a copied one', () => {
@@ -76,15 +76,15 @@ test('follows a renamed file, but not a copied one', () => {
 });
 
 test('keeps the lines of a comment on a file that cannot be read', () => {
-  const damaged = file('unstaged', '', { currentContent: undefined, problem: 'Damaged' });
-  const [placed] = placeThreads([thread({ startLine: 4, endLine: 5 })], [damaged]).get(damaged);
-  assert.deepEqual([placed.startLine, placed.endLine, placed.outdated], [4, 5, false]);
+  const damaged = file('unstaged', '', { afterContent: undefined, problem: 'Damaged' });
+  const [placement] = placeThreads([thread({ startLine: 4, endLine: 5 })], [damaged]).get(damaged);
+  assert.deepEqual([placement.startLine, placement.endLine, placement.outdated], [4, 5, false]);
 });
 
 test('keeps comments of a staged rename when the file is renamed again', () => {
   const renamed = file('unstaged', 'commented line', {
     path: 'c.txt', previousPath: 'a.txt', stagedPath: 'b.txt', status: 'renamed',
   });
-  const staged = thread({ path: 'b.txt', layer: 'staged' });
+  const staged = thread({ path: 'b.txt', stagingState: 'staged' });
   assert.equal(placeThreads([staged], [renamed]).get(renamed).length, 1);
 });

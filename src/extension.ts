@@ -35,7 +35,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const documents = new ReviewDocuments(
     comments,
     storage,
-    (source) => provider.loadReview(source),
+    (target) => provider.loadReview(target),
   );
   provider = new ChangeReviewViewProvider(context, comments, storage, documents);
   registerReviewCommentTools(context, provider);
@@ -72,15 +72,15 @@ export function activate(context: vscode.ExtensionContext): void {
       (thread: vscode.CommentThread) => comments.setResolved(thread, false),
     ),
     registerCommentCommand(
-      'reviewGitChanges.deleteDiscussion',
+      'reviewGitChanges.deleteThread',
       async (thread: vscode.CommentThread) => {
         const confirmation = await vscode.window.showWarningMessage(
-          'Delete this discussion and all its replies?',
+          'Delete this comment thread and all its replies?',
           { modal: true },
           'Delete',
         );
         if (confirmation === 'Delete') {
-          await comments.deleteDiscussion(thread);
+          await comments.deleteThread(thread);
         }
       },
     ),

@@ -1,4 +1,4 @@
-import type { CommentAnchor } from './commentAnchor';
+import type { ThreadAnchor } from './threadAnchor';
 
 export interface StoredReviewComment {
   readonly body: string;
@@ -9,11 +9,11 @@ export interface StoredReviewComment {
 export interface StoredReviewCommentThread {
   readonly id: string;
   readonly path: string;
-  readonly layer?: string;
+  readonly stagingState?: string;
   readonly side: 'before' | 'after';
   readonly startLine: number;
   readonly endLine: number;
-  readonly anchor?: CommentAnchor;
+  readonly anchor?: ThreadAnchor;
   readonly resolved: boolean;
   readonly comments: readonly StoredReviewComment[];
 }
@@ -70,7 +70,7 @@ export function removeReviewCommentThread(
 ): StoredReviewCommentThread[] {
   const updatedThreads = threads.filter((thread) => thread.id !== threadId);
   if (updatedThreads.length === threads.length) {
-    throw new Error('This comment discussion is no longer available.');
+    throw new Error('This comment thread is no longer available.');
   }
   return updatedThreads;
 }

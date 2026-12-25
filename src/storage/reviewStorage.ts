@@ -1,5 +1,5 @@
 import type { StoredReviewCommentThread } from '../core/reviewCommentState';
-import type { ReviewSource } from '../review/reviewSession';
+import type { ReviewTarget } from './reviewIdentity';
 
 /** The part of VS Code's Memento that is needed to store reviews. */
 export interface KeyValueStore {
@@ -23,9 +23,9 @@ interface StoredBase {
   readonly ref: string;
 }
 
-interface StoredSource {
+interface StoredTarget {
   readonly version: number;
-  readonly source: ReviewSource;
+  readonly target: ReviewTarget;
 }
 
 const formatVersion = 2;
@@ -83,12 +83,12 @@ export class ReviewStorage {
   }
 
   /** Returns which review was open last in a repository. */
-  getLastReview(repositoryPath: string): ReviewSource | undefined {
-    return this.read<StoredSource>(this.comments, getLastReviewKey(repositoryPath))?.source;
+  getLastReview(repositoryPath: string): ReviewTarget | undefined {
+    return this.read<StoredTarget>(this.comments, getLastReviewKey(repositoryPath))?.target;
   }
 
-  async saveLastReview(repositoryPath: string, source: ReviewSource): Promise<void> {
-    const stored: StoredSource = { version: formatVersion, source };
+  async saveLastReview(repositoryPath: string, target: ReviewTarget): Promise<void> {
+    const stored: StoredTarget = { version: formatVersion, target };
     await this.comments.update(getLastReviewKey(repositoryPath), stored);
   }
 

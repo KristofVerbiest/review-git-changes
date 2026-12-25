@@ -9,11 +9,11 @@ const {
   getReviewedFilePath,
 } = require('../out/review/reviewTree.js');
 
-function change(filePath, layer = undefined) {
+function change(filePath, stagingState = undefined) {
   return {
     path: filePath,
     status: 'modified',
-    layer,
+    stagingState,
   };
 }
 
@@ -42,7 +42,7 @@ test('retains staged and unstaged entries for the same path as separate tree ite
   const files = tree[0].children;
   assert.equal(files.length, 2);
   assert.notEqual(files[0].id, files[1].id);
-  assert.deepEqual(files.map((file) => file.change.layer), ['staged', 'unstaged']);
+  assert.deepEqual(files.map((file) => file.change.stagingState), ['staged', 'unstaged']);
 });
 
 test('sorts folders before files within each directory', () => {
@@ -82,10 +82,10 @@ test('a folder is only checked when everything in it is', () => {
   assert.deepEqual(getDirectoryCheckState([]), { checked: false });
 });
 
-test('the reviewed key follows the content, not the layer or the line endings', () => {
-  const key = (layer, before, after) => getReviewedFileKey(change('a.txt', layer), {
-    previousContent: before === undefined ? undefined : Buffer.from(before),
-    currentContent: Buffer.from(after),
+test('the reviewed key follows the content, not the staging state or the line endings', () => {
+  const key = (stagingState, before, after) => getReviewedFileKey(change('a.txt', stagingState), {
+    beforeContent: before === undefined ? undefined : Buffer.from(before),
+    afterContent: Buffer.from(after),
   });
 
   assert.equal(key('unstaged', 'a\n', 'b\r\n'), key('staged', 'a\n', 'b\n'));

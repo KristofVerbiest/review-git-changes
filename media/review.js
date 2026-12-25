@@ -1,7 +1,6 @@
 /**
- * @import { ReviewMode } from '../src/review/reviewSession'
  * @import { RenamedPath } from '../src/git/renames'
- * @import { ChangeLayer, FileChangeStatus } from '../src/git/comparison'
+ * @import { ComparisonMode, FileChangeStatus, StagingState } from '../src/git/comparison'
  * @import {
  *   SerializedChangeNode, SerializedTreeNode, ViewControls, ViewMessage,
  * } from '../src/vscode/webviewMessages'
@@ -267,18 +266,18 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       }
       const detail = document.createElement('span');
       detail.className = 'detail';
-      if (node.showLayer) {
-        const layer = document.createElement('span');
-        layer.className = 'layer-badge';
-        layer.textContent = node.layer === 'staged' ? 'staged' : 'unstaged';
-        detail.append(layer);
+      if (node.showStagingState) {
+        const stagingState = document.createElement('span');
+        stagingState.className = 'staging-badge';
+        stagingState.textContent = node.stagingState === 'staged' ? 'staged' : 'unstaged';
+        detail.append(stagingState);
       }
       const statuses = [createStatusBadge(
         node.status,
         node.rename?.action ?? node.status,
-        node.rename?.onlyEditsUnstaged ? 'staged' : node.layer,
+        node.rename?.onlyEditsUnstaged ? 'staged' : node.stagingState,
       )];
-      if (node.rename?.edited) statuses.push(createStatusBadge('modified', 'modified', node.layer));
+      if (node.rename?.edited) statuses.push(createStatusBadge('modified', 'modified', node.stagingState));
       const counts = document.createElement('span');
       counts.className = 'line-counts';
       if (node.addedLines !== undefined && node.addedLines > 0) {
@@ -325,18 +324,18 @@ const statusLetters = { deleted: 'D', modified: 'M', renamed: 'R', copied: 'C', 
 /**
  * @param {FileChangeStatus} status
  * @param {string} description
- * @param {ChangeLayer | undefined} layer
+ * @param {StagingState | undefined} stagingState
  */
-function createStatusBadge(status, description, layer) {
+function createStatusBadge(status, description, stagingState) {
   const badge = document.createElement('span');
   badge.className = 'status';
   badge.dataset.status = status;
-  if (layer) badge.dataset.layer = layer;
+  if (stagingState) badge.dataset.stagingState = stagingState;
   badge.textContent = status === 'unchanged' ? '' : status === 'added'
-    ? (layer === 'untracked' ? 'U' : 'A')
+    ? (stagingState === 'untracked' ? 'U' : 'A')
     : (statusLetters[status] ?? status.slice(0, 1).toUpperCase());
   badge.title = description.charAt(0).toUpperCase() + description.slice(1)
-    + (layer ? ' · ' + layer : '');
+    + (stagingState ? ' · ' + stagingState : '');
   badge.setAttribute('aria-label', badge.title);
   return badge;
 }
@@ -386,9 +385,9 @@ function createReviewCheckbox(node, depth) {
 
 mode.addEventListener('change', () => {
   updateVisibility();
-  vscode.postMessage({ type: 'mode', mode: /** @type {ReviewMode} */ (mode.value) });
+  vscode.postMessage({ type: 'mode', mode: /** @type {ComparisonMode} */ (mode.value) });
 });
-targetBranch.addEventListener('change', sendSelection);
+targetBranch.addEventListener('change', sendTarget);
 changeBase.addEventListener('click', () => vscode.postMessage({ type: 'changeBase' }));
 commit.addEventListener('change', () => {
   if (commit.value === moreCommits) {
@@ -397,7 +396,7 @@ commit.addEventListener('change', () => {
     return;
   }
   selectedCommit = commit.value;
-  sendSelection();
+  sendTarget();
 });
 tree.addEventListener('click', (event) => {
   const checkbox = /** @type {HTMLInputElement | null} */ (
@@ -466,9 +465,9 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') hideTooltip();
 });
 
-function sendSelection() {
+function sendTarget() {
   vscode.postMessage({
-    type: 'selection',
+    type: 'target',
     targetBranch: targetBranch.value,
     commit: commit.value
   });

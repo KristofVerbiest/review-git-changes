@@ -1,12 +1,13 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { splitLines } from '../core/commentAnchor';
-import { placeThreads, type PlacedThread } from '../review/commentPlacement';
+import { splitLines } from '../core/threadAnchor';
+import { placeThreads, type ThreadPlacement } from '../review/threadPlacement';
 import type { FileChange } from '../git/comparison';
 import { decodeText, DiffContentStore } from '../core/diffContent';
 import type { FileContents } from '../git/fileContents';
 import type { ReviewCommentController } from './reviewComments';
-import type { Review, ReviewSource } from '../review/reviewSession';
+import type { Review } from '../review/reviewSession';
+import type { ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import { getFileNodes } from '../review/reviewTree';
 
@@ -19,7 +20,7 @@ interface ReviewDocument {
   readonly uri: vscode.Uri;
   readonly reviewKey: string;
   readonly path: string;
-  readonly layer?: string;
+  readonly stagingState?: string;
   readonly side: Side;
   /** True for the file itself, which can be edited. Other documents are read-only. */
   readonly isWorkingFile: boolean;
@@ -28,8 +29,8 @@ interface ReviewDocument {
 /** What the URI of a read-only document says, to load it again after a restart. */
 interface DiffQuery {
   readonly review: string;
-  readonly source: ReviewSource;
-  readonly layer?: string;
+  readonly target: ReviewTarget;
+  readonly stagingState?: string;
   readonly side: Side;
 }
 
@@ -52,7 +53,7 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     private readonly comments: ReviewCommentController,
     private readonly storage: ReviewStorage,
     /** Loads a review again, for a diff that VS Code restored. */
-    private readonly loadReview: (source: ReviewSource) => Promise<LoadedReview>,
+    private readonly loadReview: (target: ReviewTarget) => Promise<LoadedReview>,
   ) {}
 
   private readonly filesChanged = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
@@ -120,8 +121,8 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     rootPath: string,
   ): { readonly before: vscode.Uri; readonly after: vscode.Uri } {
     const filePath = path.join(rootPath, change.path);
-    const isWorkingFile = review.mode === 'uncommitted'
-      && change.layer !== 'staged'
+    const isWorkingFile = review.mode === 'local'
+      && change.stagingState !== 'staged'
       // A symbolic link would open the file that it points to.
       && review.contents.get(change)?.isRegularFile === true;
     return {
@@ -146,7 +147,7 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
   }
 
   /** Places the threads of a review, using the text of documents that are being edited. */
-  placeThreads(review: Review): Map<FileChange, PlacedThread[]> {
+  placeThreads(review: Review): Map<FileChange, ThreadPlacement[]> {
     const openTexts = new Map(vscode.workspace.textDocuments
       .filter(({ uri }) => this.documents.has(uri.toString()))
       .map((document) => [document.uri.toString(), document]));
@@ -163,12 +164,12 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     const changes = getChanges(review);
     const current = changes.map((change) => ({
       ...change,
-      previousContent: getContent(change, 'before'),
-      currentContent: getContent(change, 'after'),
+      beforeContent: getContent(change, 'before'),
+      afterContent: getContent(change, 'after'),
     }));
-    const placed = placeThreads(this.storage.getThreads(review.key), current);
+    const placements = placeThreads(this.storage.getThreads(review.key), current);
     return new Map(changes.flatMap((change, index) => {
-      const threads = placed.get(current[index]);
+      const threads = placements.get(current[index]);
       return threads ? [[change, threads] as const] : [];
     }));
   }
@@ -214,16 +215,16 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
    * the document was closed just before it was opened again.
    */
   private async restore(uri: vscode.Uri): Promise<void> {
-    const { review: reviewKey, source, layer, side } = JSON.parse(uri.query) as DiffQuery;
+    const { review: reviewKey, target, stagingState, side } = JSON.parse(uri.query) as DiffQuery;
     // VS Code asks for both sides at once, but the review only has to be loaded once.
     let loading = this.restoring.get(reviewKey);
     if (!loading) {
-      loading = this.loadReview(source).finally(() => this.restoring.delete(reviewKey));
+      loading = this.loadReview(target).finally(() => this.restoring.delete(reviewKey));
       this.restoring.set(reviewKey, loading);
     }
     const { review, rootPath, loadContents } = await loading;
     const change = getChangesById(review)
-      .get(getChangeId(reviewKey, { path: uri.path.slice(1), layer }, side));
+      .get(getChangeId(reviewKey, { path: uri.path.slice(1), stagingState }, side));
     if (!change) {
       throw vscode.FileSystemError.FileNotFound('This change is no longer in the review.');
     }
@@ -263,7 +264,7 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
       uri,
       reviewKey: review.key,
       path: change.path,
-      layer: change.layer,
+      stagingState: change.stagingState,
       side,
       isWorkingFile: workingFilePath !== undefined,
     };
@@ -290,14 +291,14 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     if (!review) {
       return;
     }
-    const placed = this.placeThreads(review);
+    const placements = this.placeThreads(review);
     const changes = getChangesById(review);
     for (const document of this.documents.values()) {
       const change = changes.get(getDocumentId(document));
       if (change) {
         this.comments.showThreads(
           document.uri,
-          (placed.get(change) ?? []).filter(({ thread }) => thread.side === document.side),
+          (placements.get(change) ?? []).filter(({ thread }) => thread.side === document.side),
           splitLines(this.getText(document.uri)),
         );
       }
@@ -315,8 +316,8 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
 function createDiffUri(review: Review, change: FileChange, side: Side): vscode.Uri {
   const query: DiffQuery = {
     review: review.key,
-    source: review.source,
-    layer: change.layer,
+    target: review.target,
+    stagingState: change.stagingState,
     side,
   };
   return vscode.Uri.from({
@@ -327,7 +328,7 @@ function createDiffUri(review: Review, change: FileChange, side: Side): vscode.U
 }
 
 function getSide(contents: FileContents | undefined, side: Side): Buffer | undefined {
-  return side === 'before' ? contents?.previousContent : contents?.currentContent;
+  return side === 'before' ? contents?.beforeContent : contents?.afterContent;
 }
 
 function getChanges(review: Review): FileChange[] {
@@ -344,11 +345,11 @@ function getDocumentId({ reviewKey, side, ...document }: ReviewDocument): string
   return getChangeId(reviewKey, document, side);
 }
 
-/** Staged changes are separate. A file has only one of the other layers at a time. */
+/** Staged changes are separate. A file has only one of the other staging states at a time. */
 function getChangeId(
   reviewKey: string,
-  { path: filePath, layer }: { readonly path: string; readonly layer?: string },
+  { path: filePath, stagingState }: { readonly path: string; readonly stagingState?: string },
   side: Side,
 ): string {
-  return JSON.stringify([reviewKey, filePath, layer === 'staged', side]);
+  return JSON.stringify([reviewKey, filePath, stagingState === 'staged', side]);
 }

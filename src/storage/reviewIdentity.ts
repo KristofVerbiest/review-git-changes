@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import type { GitComparison } from '../git/comparison';
+import type { ComparisonMode, GitComparison } from '../git/comparison';
+
+/** What the user chose to review. This is enough to open the same review again. */
+export interface ReviewTarget {
+  readonly mode: ComparisonMode;
+  readonly targetBranch?: string;
+  readonly selectedCommit?: string;
+}
 
 type ComparisonIdentity = Pick<
   GitComparison,
@@ -13,7 +20,7 @@ type ComparisonIdentity = Pick<
  */
 export function getReviewKey(repositoryPath: string, comparison: ComparisonIdentity): string {
   switch (comparison.mode) {
-    case 'uncommitted':
+    case 'local':
       return hashIdentity(repositoryPath, ['local']);
     case 'branch':
       return hashIdentity(repositoryPath, ['branch', comparison.targetBranch ?? null]);

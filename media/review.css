@@ -70,11 +70,11 @@ details:has(> summary > .chevron) > ul::before { content: ""; position: absolute
 .file-row[data-status="deleted"] .file-name { text-decoration: line-through; }
 .unsupported-warning { flex: 0 0 auto; color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground)); cursor: help; }
 .detail { display: flex; align-items: center; gap: 8px; padding-left: 4px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
-.layer-badge { padding: 0 5px; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); border-radius: 8px; font-size: 0.85em; }
+.staging-badge { padding: 0 5px; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); border-radius: 8px; font-size: 0.85em; }
 .status { min-width: 12px; margin-right: 12px; text-align: center; font-size: 0.9em; font-weight: 600; opacity: 0.75; }
 /* A renamed file that was also edited has two badges. */
 .status:has(+ .status) { margin-right: -4px; }
-.status[data-status="added"], .status[data-layer="untracked"] { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
+.status[data-status="added"], .status[data-staging-state="untracked"] { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
 .status[data-status="deleted"] { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-foreground)); }
 .status[data-status="modified"] { color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-foreground)); }
 .status[data-status="renamed"] { color: var(--vscode-gitDecoration-renamedResourceForeground, var(--vscode-foreground)); }

@@ -1,4 +1,4 @@
-import { locateAnchor, splitLines } from '../core/commentAnchor';
+import { locateAnchor, splitLines } from '../core/threadAnchor';
 import type { FileChange } from '../git/comparison';
 import { decodeText } from '../core/diffContent';
 import type { FileContents } from '../git/fileContents';
@@ -6,8 +6,8 @@ import type { StoredReviewCommentThread } from '../core/reviewCommentState';
 
 type LoadedFile = FileChange & FileContents;
 
-/** A comment thread at its current place in a file. */
-export interface PlacedThread {
+/** Where a comment thread is shown now. This is never stored. */
+export interface ThreadPlacement {
   readonly thread: StoredReviewCommentThread;
   readonly startLine: number;
   readonly endLine: number;
@@ -32,7 +32,7 @@ export function isThreadOnFile(
 export function placeThreads(
   threads: readonly StoredReviewCommentThread[],
   files: readonly LoadedFile[],
-): Map<FileChange, PlacedThread[]> {
+): Map<FileChange, ThreadPlacement[]> {
   const linesByContent = new Map<Buffer | undefined, readonly string[]>();
   const getLines = (content: Buffer | undefined): readonly string[] => {
     let lines = linesByContent.get(content);
@@ -43,30 +43,30 @@ export function placeThreads(
     return lines;
   };
 
-  const placed = new Map<FileChange, PlacedThread[]>();
+  const placements = new Map<FileChange, ThreadPlacement[]>();
   for (const thread of threads) {
-    const places = files
+    const candidates = files
       .filter((file) => isThreadOnFile(thread, file))
-      .map((file) => ({ file, place: placeThread(thread, file, getLines) }));
-    const current = places.filter(({ place }) => !place.outdated);
-    const fallback = places.find(({ file }) => file.layer === thread.layer) ?? places[0];
-    for (const { file, place } of current.length > 0 || !fallback ? current : [fallback]) {
-      placed.set(file, [...(placed.get(file) ?? []), place]);
+      .map((file) => ({ file, placement: placeThread(thread, file, getLines) }));
+    const current = candidates.filter(({ placement }) => !placement.outdated);
+    const fallback = candidates.find(({ file }) => file.stagingState === thread.stagingState) ?? candidates[0];
+    for (const { file, placement } of current.length > 0 || !fallback ? current : [fallback]) {
+      placements.set(file, [...(placements.get(file) ?? []), placement]);
     }
   }
-  return placed;
+  return placements;
 }
 
 function placeThread(
   thread: StoredReviewCommentThread,
   file: LoadedFile,
   getLines: (content: Buffer | undefined) => readonly string[],
-): PlacedThread {
+): ThreadPlacement {
   if (file.problem) {
     // The file cannot be read, so nothing is known about its code.
     return { thread, startLine: thread.startLine, endLine: thread.endLine, outdated: false };
   }
-  const lines = getLines(thread.side === 'before' ? file.previousContent : file.currentContent);
+  const lines = getLines(thread.side === 'before' ? file.beforeContent : file.afterContent);
   if (!thread.anchor) {
     // Comments from before version 0.3.0 may only have line numbers.
     const lastLine = lines.length - 1;

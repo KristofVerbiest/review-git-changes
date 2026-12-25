@@ -75,7 +75,7 @@ test('staging a file keeps its comments and its tick', async (t) => {
   await view.waitFor(() => view.files()[0].checked, 'the tick is shown');
 
   git('add', 'a.txt');
-  await refresh(view, () => view.files()[0].layer === 'staged', 'the file is staged');
+  await refresh(view, () => view.files()[0].stagingState === 'staged', 'the file is staged');
   assert.equal(view.files()[0].unresolvedComments, 1);
   assert.equal(view.files()[0].checked, true);
 });
@@ -122,7 +122,7 @@ test('comments in a branch review survive a new commit on the branch', async (t)
   const context = createContext();
   const openBranchReview = async () => {
     const view = await openView(t, root, context);
-    view.send({ type: 'selection', targetBranch: 'feature' });
+    view.send({ type: 'target', targetBranch: 'feature' });
     view.send({ type: 'mode', mode: 'branch' });
     await view.waitFor(() => view.files().length === 1, 'the branch review is loaded');
     return view;

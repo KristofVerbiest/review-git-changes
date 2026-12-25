@@ -1,13 +1,14 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
 import type { BranchBase } from '../git/branchBase';
-import type { PlacedThread } from '../review/commentPlacement';
+import type { ThreadPlacement } from '../review/threadPlacement';
 import { GitComparisonEngine, type FileChange } from '../git/comparison';
 import { areContentsSupported } from '../core/diffContent';
 import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renames';
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
 import type { ReviewCommentReport } from './reviewCommentTools';
+import type { ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import {
   fetchRemoteBranch,
@@ -18,7 +19,6 @@ import {
   ReviewSession,
   type Review,
   type ReviewSessionState,
-  type ReviewSource,
 } from '../review/reviewSession';
 import { getWebviewHtml } from './webview';
 import type {
@@ -105,7 +105,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
 
     const session = this.session;
     if (!session) {
-      if (message.type === 'mode' || message.type === 'selection') {
+      if (message.type === 'mode' || message.type === 'target') {
         return;
       }
       throw new Error('The review is not ready yet.');
@@ -114,11 +114,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       case 'mode':
         await session.select({ mode: message.mode });
         return;
-      case 'selection': {
-        const { selection } = session.state;
+      case 'target': {
+        const { target } = session.state;
         await session.select({
-          targetBranch: message.targetBranch || selection.targetBranch,
-          selectedCommit: message.commit || selection.selectedCommit,
+          targetBranch: message.targetBranch || target.targetBranch,
+          selectedCommit: message.commit || target.selectedCommit,
         });
         return;
       }
@@ -158,7 +158,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
 
   /** Lets the user pick what the selected branch is compared with. */
   private async changeBase(session: ReviewSession): Promise<void> {
-    const { targetBranch, base } = session.state.selection;
+    const { target: { targetBranch }, options: { base } } = session.state;
     if (!targetBranch) {
       return;
     }
@@ -239,9 +239,9 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   }
 
   private serializeReview(review: Review): SerializedTreeNode[] {
-    const placedThreads = this.documents.placeThreads(review);
+    const placements = this.documents.placeThreads(review);
     const nodes: SerializedTreeNode[] = [];
-    const children = this.serializeNodes(review.tree, review, placedThreads);
+    const children = this.serializeNodes(review.tree, review, placements);
     if (children.length > 0) {
       nodes.push({
         kind: 'directory',
@@ -253,13 +253,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       });
     }
     const commentedFiles = review.commentedFiles.filter(({ change }) =>
-      placedThreads.get(change)?.some(({ thread }) => !thread.resolved));
+      placements.get(change)?.some(({ thread }) => !thread.resolved));
     if (commentedFiles.length > 0) {
       nodes.push({
         kind: 'comments',
         id: 'comments:other-files',
         label: 'Open comments in other files',
-        children: this.serializeNodes(commentedFiles, review, placedThreads),
+        children: this.serializeNodes(commentedFiles, review, placements),
       });
     }
     return nodes;
@@ -268,7 +268,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   private serializeNodes(
     nodes: readonly ReviewTreeNode[],
     review: Review,
-    placedThreads: ReadonlyMap<FileChange, readonly PlacedThread[]>,
+    placements: ReadonlyMap<FileChange, readonly ThreadPlacement[]>,
   ): SerializedChangeNode[] {
     const fileCounts = new Map<string, number>();
     for (const node of nodes) {
@@ -278,7 +278,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
     return nodes.map((node): SerializedChangeNode => {
       if (node.kind === 'directory') {
-        const children = this.serializeNodes(node.children, review, placedThreads);
+        const children = this.serializeNodes(node.children, review, placements);
         return {
           kind: 'directory',
           id: node.id,
@@ -289,11 +289,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         };
       }
 
-      const threads = (placedThreads.get(node.change) ?? [])
+      const threads = (placements.get(node.change) ?? [])
         .filter(({ thread }) => thread.comments.length > 0);
       const resolvedComments = threads.filter(({ thread }) => thread.resolved).length;
       const isMissing = node.change.status === 'unchanged'
-        && node.change.current === undefined;
+        && node.change.after === undefined;
       return {
         kind: 'file',
         id: node.id,
@@ -310,8 +310,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
           : undefined,
         checked: review.reviewedFiles.has(node.id),
         status: isMissing ? 'deleted' : node.change.status,
-        layer: node.change.layer,
-        showLayer: fileCounts.get(node.path)! > 1,
+        stagingState: node.change.stagingState,
+        showStagingState: fileCounts.get(node.path)! > 1,
         addedLines: node.change.lineChanges?.added,
         removedLines: node.change.lineChanges?.removed,
         warning: node.change.problem ?? (node.change.unsupported
@@ -384,7 +384,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         'vscode.diff',
         before,
         after,
-        `${name} (${change.layer ?? review.shortTitle})`,
+        `${name} (${change.stagingState ?? review.shortTitle})`,
         options,
       );
     }
@@ -419,8 +419,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       `${directoryLabel}: ${review.shortTitle}`,
       entries,
     );
-    const placedThreads = this.documents.placeThreads(review);
-    if (changes.some((change) => placedThreads.has(change))) {
+    const placements = this.documents.placeThreads(review);
+    if (changes.some((change) => placements.has(change))) {
       await vscode.commands.executeCommand('editor.action.nextCommentThreadAction');
     }
   }
@@ -441,14 +441,14 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   }
 
   /** Loads the review of a diff that VS Code restored. It can be another one than in the view. */
-  async loadReview(source: ReviewSource): Promise<LoadedReview> {
+  async loadReview(target: ReviewTarget): Promise<LoadedReview> {
     await this.openSession();
     await this.session?.settled();
     const { session, rootPath } = this;
     if (!session) {
       throw new Error(this.openingMessage || 'No Git repository is open.');
     }
-    if (isSameSource(session.state.review?.source, source)) {
+    if (isSameTarget(session.state.review?.target, target)) {
       return toLoadedReview(session, rootPath);
     }
 
@@ -460,7 +460,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       () => undefined,
     );
     try {
-      await other.select(source);
+      await other.select(target);
       if (!other.state.review) {
         throw new Error(other.state.message);
       }
@@ -505,20 +505,20 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     includeResolved = false,
   ): Promise<{ readonly comparison: string; readonly threads: readonly ReviewCommentReport[] }> {
     const review = await this.getLoadedReview();
-    const placedThreads = this.documents.placeThreads(review);
+    const placements = this.documents.placeThreads(review);
     return {
       comparison: review.title,
       threads: this.storage.getThreads(review.key)
         .filter((thread) => includeResolved || !thread.resolved)
         .map(({ anchor, ...thread }) => {
-          const placed = [...placedThreads.values()].flat()
+          const placement = [...placements.values()].flat()
             .find((candidate) => candidate.thread.id === thread.id);
           return {
             ...thread,
-            startLine: placed?.startLine ?? thread.startLine,
-            endLine: placed?.endLine ?? thread.endLine,
+            startLine: placement?.startLine ?? thread.startLine,
+            endLine: placement?.endLine ?? thread.endLine,
             code: anchor?.lines.join('\n'),
-            outdated: placed?.outdated ?? false,
+            outdated: placement?.outdated ?? false,
           };
         }),
     };
@@ -545,13 +545,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   private postState(): void {
     const state: ReviewSessionState | undefined = this.session?.state;
     if (state) {
-      this.post({ type: 'controls', ...state.selection });
+      this.post({ type: 'controls', ...state.target, ...state.options });
     }
     if (state?.review) {
       this.documents.refresh(state.review);
-      const { source } = state.review;
-      if (!isSameSource(this.storage.getLastReview(this.rootPath), source)) {
-        void this.storage.saveLastReview(this.rootPath, source);
+      const { target } = state.review;
+      if (!isSameTarget(this.storage.getLastReview(this.rootPath), target)) {
+        void this.storage.saveLastReview(this.rootPath, target);
       }
     }
     this.post({ type: 'nodes', nodes: state?.review ? this.serializeReview(state.review) : [] });
@@ -591,7 +591,7 @@ function canOpenFile({ status, isRepository }: FileChange): boolean {
   return status !== 'deleted' && !isRepository;
 }
 
-function isSameSource(first: ReviewSource | undefined, second: ReviewSource): boolean {
+function isSameTarget(first: ReviewTarget | undefined, second: ReviewTarget): boolean {
   return first?.mode === second.mode
     && first.targetBranch === second.targetBranch
     && first.selectedCommit === second.selectedCommit;

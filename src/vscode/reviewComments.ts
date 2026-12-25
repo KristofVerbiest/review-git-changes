@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
-import { createAnchor, isAnchorAt, moveLine, splitLines, type TextEdit } from '../core/commentAnchor';
-import type { PlacedThread } from '../review/commentPlacement';
+import { createAnchor, isAnchorAt, moveLine, splitLines, type TextEdit } from '../core/threadAnchor';
+import type { ThreadPlacement } from '../review/threadPlacement';
 import {
   appendReviewComment,
   findStoredCommentIndex,
@@ -21,7 +21,7 @@ interface ReviewCommentReference {
 export interface ReviewCommentLocation {
   readonly reviewKey: string;
   readonly path: string;
-  readonly layer?: string;
+  readonly stagingState?: string;
   readonly side: 'before' | 'after';
   /** Returns the current text, including edits that are not saved yet. */
   getText(): string;
@@ -58,7 +58,7 @@ export class ReviewCommentController implements vscode.Disposable {
   /** Shows exactly these threads in a document. Threads that are already shown are moved. */
   showThreads(
     uri: vscode.Uri,
-    placedThreads: readonly PlacedThread[],
+    placements: readonly ThreadPlacement[],
     lines: readonly string[],
   ): void {
     const location = this.locations.get(uri.toString());
@@ -67,7 +67,7 @@ export class ReviewCommentController implements vscode.Disposable {
     }
     const shown = new Map([...this.threadsByUri.get(uri.toString()) ?? []]
       .map((thread) => [this.idsByThread.get(thread), thread]));
-    for (const { thread: stored, startLine, endLine, outdated } of placedThreads) {
+    for (const { thread: stored, startLine, endLine, outdated } of placements) {
       const existing = shown.get(stored.id);
       shown.delete(stored.id);
       const label = outdated ? getOutdatedLabel(stored) : undefined;
@@ -142,7 +142,7 @@ export class ReviewCommentController implements vscode.Disposable {
       updatedThread = {
         id,
         path: location.path,
-        layer: location.layer,
+        stagingState: location.stagingState,
         side: location.side,
         startLine: range.start.line,
         endLine: range.end.line,
@@ -270,11 +270,11 @@ export class ReviewCommentController implements vscode.Disposable {
     this.onDidChange();
   }
 
-  async deleteDiscussion(thread: vscode.CommentThread): Promise<void> {
+  async deleteThread(thread: vscode.CommentThread): Promise<void> {
     const location = this.locations.get(thread.uri.toString());
     const id = this.idsByThread.get(thread);
     if (!location || !id) {
-      throw new Error('This comment discussion is no longer available.');
+      throw new Error('This comment thread is no longer available.');
     }
 
     await this.storage.saveThreads(

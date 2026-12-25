@@ -103,8 +103,8 @@
         "title": "Reopen"
       },
       {
-        "command": "reviewGitChanges.deleteDiscussion",
-        "title": "Delete Discussion",
+        "command": "reviewGitChanges.deleteThread",
+        "title": "Delete Thread",
         "icon": "$(trash)"
       },
       {
@@ -155,7 +155,7 @@
           "when": "false"
         },
         {
-          "command": "reviewGitChanges.deleteDiscussion",
+          "command": "reviewGitChanges.deleteThread",
           "when": "false"
         },
         {
@@ -221,7 +221,7 @@
       ],
       "comments/commentThread/title": [
         {
-          "command": "reviewGitChanges.deleteDiscussion",
+          "command": "reviewGitChanges.deleteThread",
           "group": "navigation@3",
           "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
         },
@@ -276,6 +276,7 @@
     "@types/vscode": "~1.100.0",
     "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
+    "jsdom": "^31.3.0",
     "typescript": "^7.1.2"
   }
 }

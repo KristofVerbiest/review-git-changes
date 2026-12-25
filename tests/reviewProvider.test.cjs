@@ -180,7 +180,7 @@ test('lists a file once that was moved with git mv and then edited', async (t) =
   assert.deepEqual(others, []);
   assert.equal(file.path, 'lib/a.txt');
   assert.equal(file.status, 'renamed');
-  assert.equal(file.layer, 'unstaged');
+  assert.equal(file.stagingState, 'unstaged');
   assert.equal(file.addedLines, 1);
   assert.equal(file.rename.action, 'moved');
   assert.equal(file.rename.edited, true);
@@ -192,7 +192,7 @@ test('lists a file once that was moved with git mv and then edited', async (t) =
   await view.waitFor(() => view.files().length === 2, 'staged and unstaged edits are separate');
 });
 
-test('names the layer only when a file is listed twice', async (t) => {
+test('names the staging state only when a file is listed twice', async (t) => {
   const { root, git, write } = createCommittedRepository(t);
   write('a.txt', 'staged\n');
   write('b.txt', 'staged\n');
@@ -201,7 +201,7 @@ test('names the layer only when a file is listed twice', async (t) => {
   const view = await openView(t, root);
 
   assert.deepEqual(
-    view.files().map(({ path: file, layer, showLayer }) => [file, layer, showLayer]).sort(),
+    view.files().map(({ path: file, stagingState, showStagingState }) => [file, stagingState, showStagingState]).sort(),
     [['a.txt', 'staged', false], ['b.txt', 'staged', true], ['b.txt', 'unstaged', true]],
   );
 });
@@ -303,7 +303,7 @@ test('shows which commit of a submodule changed', async (t) => {
   await view.waitFor(() => view.files()[0].checked, 'the submodule is ticked');
   git('add', 'sub');
   view.repositoryChanged();
-  await view.waitFor(() => view.files()[0].layer === 'staged', 'the submodule is staged');
+  await view.waitFor(() => view.files()[0].stagingState === 'staged', 'the submodule is staged');
   assert.equal(view.files()[0].checked, true);
 });
 

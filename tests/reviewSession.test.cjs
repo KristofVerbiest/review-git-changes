@@ -5,7 +5,7 @@ const { ReviewStorage } = require('../out/storage/reviewStorage.js');
 const { createMemento } = require('./helpers/memento.cjs');
 
 function change(path) {
-  return { path, status: 'modified', previous: { objectId: 'a' }, current: { objectId: 'b' } };
+  return { path, status: 'modified', before: { objectId: 'a' }, after: { objectId: 'b' } };
 }
 
 function comparison(mode, ...paths) {
@@ -31,11 +31,11 @@ function createSession(overrides = {}, fetchBranch = async () => {}) {
     listCommitsOnBranch: async () => ({ commits: [{ revision: 'c2', subject: 'Two' }, { revision: 'c1', subject: 'One' }], hasMore: false }),
     findCommitOnBranch: async () => undefined,
     readContents: async (files) => new Map(files.map((file) => [file, {
-      previousContent: Buffer.from(file.previous.objectId),
-      currentContent: Buffer.from(file.current.objectId ?? 'disk'),
-      version: file.current.version,
+      beforeContent: Buffer.from(file.before.objectId),
+      afterContent: Buffer.from(file.after.objectId ?? 'disk'),
+      version: file.after.version,
     }])),
-    getUncommittedChanges: async () => { calls.local++; return comparison('uncommitted', 'local.txt'); },
+    getLocalChanges: async () => { calls.local++; return comparison('local', 'local.txt'); },
     findBranchBase: async (branch, chosenRef) => bases.find(({ ref }) => ref === (chosenRef ?? 'refs/heads/main')),
     listBranchBases: async () => bases,
     compareBranches: async (targetBranch, base) => ({ ...comparison('branch', 'branch.txt'), targetBranch, baseBranch: base.name }),
@@ -61,7 +61,7 @@ test('selects sensible defaults on the first load', async () => {
   const { session } = createSession();
   await session.select({});
 
-  const { mode, currentBranch, targetBranch, selectedCommit } = session.state.selection;
+  const { target: { mode, targetBranch, selectedCommit }, options: { currentBranch } } = session.state;
   assert.deepEqual(
     { mode, currentBranch, targetBranch, selectedCommit },
     { mode: 'local', currentBranch: 'feature', targetBranch: 'feature', selectedCommit: 'c2' },
@@ -73,7 +73,7 @@ test('switching mode during a refresh discards the result of the refresh', async
   const { session, engine } = createSession();
   await session.select({});
   const gate = createGate();
-  engine.getUncommittedChanges = async () => { await gate.wait(); return comparison('uncommitted', 'late.txt'); };
+  engine.getLocalChanges = async () => { await gate.wait(); return comparison('local', 'late.txt'); };
 
   const refresh = session.refresh();
   await gate.started;
@@ -90,7 +90,7 @@ test('switching mode during a refresh still picks up new branches', async () => 
   await session.select({});
   const gate = createGate();
   engine.listLocalBranches = async () => ['feature', 'main', 'new'];
-  engine.getUncommittedChanges = async () => { await gate.wait(); return comparison('uncommitted'); };
+  engine.getLocalChanges = async () => { await gate.wait(); return comparison('local'); };
 
   const refresh = session.refresh();
   await gate.started;
@@ -98,7 +98,7 @@ test('switching mode during a refresh still picks up new branches', async () => 
   gate.release();
   await refresh;
 
-  assert.deepEqual(session.state.selection.branches, ['feature', 'main', 'new']);
+  assert.deepEqual(session.state.options.branches, ['feature', 'main', 'new']);
 });
 
 test('changes during a load cause one more load instead of restarting it', async () => {
@@ -106,9 +106,9 @@ test('changes during a load cause one more load instead of restarting it', async
   await session.select({});
   const gate = createGate();
   let loads = 0;
-  engine.getUncommittedChanges = async () => {
+  engine.getLocalChanges = async () => {
     if (++loads === 1) await gate.wait();
-    return comparison('uncommitted', `load-${loads}.txt`);
+    return comparison('local', `load-${loads}.txt`);
   };
 
   void session.refresh();
@@ -122,7 +122,7 @@ test('changes during a load cause one more load instead of restarting it', async
   assert.deepEqual(paths(session), ['load-2.txt']);
 });
 
-test('a refresh keeps the review visible, and a new selection clears it', async () => {
+test('a refresh keeps the review visible, and another target clears it', async () => {
   const { session, states } = createSession();
   await session.select({});
 
@@ -137,15 +137,15 @@ test('a refresh keeps the review visible, and a new selection clears it', async 
   assert.equal(states.at(-1).review.title, 'feature vs main');
 });
 
-test('a failed selection rejects, shows the reason, and keeps the choices', async () => {
+test('a target that cannot be loaded rejects, shows the reason, and keeps the options', async () => {
   const { session } = createSession({
-    getUncommittedChanges: async () => { throw new Error('Cannot read.'); },
+    getLocalChanges: async () => { throw new Error('Cannot read.'); },
   });
 
   await assert.rejects(session.select({}), /Cannot read/);
   assert.equal(session.state.review, undefined);
   assert.equal(session.state.message, 'Cannot read.');
-  assert.deepEqual(session.state.selection.branches, ['feature', 'main']);
+  assert.deepEqual(session.state.options.branches, ['feature', 'main']);
   await session.select({ mode: 'commit' });
   assert.deepEqual(paths(session), ['commit.txt']);
 });
@@ -165,7 +165,7 @@ test('a failed refresh does not keep the review of a deleted branch', async () =
 test('remembers a chosen base per branch, and keeps the ticks', async () => {
   const { session } = createSession();
   await session.select({ mode: 'branch' });
-  assert.equal(session.state.selection.base.name, 'main');
+  assert.equal(session.state.options.base.name, 'main');
   await session.setReviewed(session.getFiles()[0].id, true);
   assert.deepEqual(
     (await session.listBases('feature')).map(({ name }) => name),
@@ -177,12 +177,12 @@ test('remembers a chosen base per branch, and keeps the ticks', async () => {
   assert.equal(session.state.review.reviewedFiles.size, 1);
 
   await session.select({ targetBranch: 'main' });
-  assert.notEqual(session.state.selection.base?.name, 'release/1');
+  assert.notEqual(session.state.options.base?.name, 'release/1');
   await session.select({ targetBranch: 'feature' });
-  assert.equal(session.state.selection.base.name, 'release/1');
+  assert.equal(session.state.options.base.name, 'release/1');
 
   await session.chooseBase('feature', undefined);
-  assert.equal(session.state.selection.base.name, 'main');
+  assert.equal(session.state.options.base.name, 'main');
 });
 
 test('never shows the base of another branch', async () => {
@@ -190,7 +190,7 @@ test('never shows the base of another branch', async () => {
   await session.select({ mode: 'branch' });
   states.length = 0;
   await session.select({ targetBranch: 'main' });
-  assert.equal(states[0].selection.base, undefined);
+  assert.equal(states[0].options.base, undefined);
 });
 
 /** Creates a session where branches are compared with `origin/main`. */
@@ -305,7 +305,7 @@ test('ticks are saved and survive a refresh', async () => {
 });
 
 test('does not read files until their content is needed', async () => {
-  const { session, engine } = createSession({ getUncommittedChanges: async () => comparison('uncommitted', 'a.txt', 'b.txt') });
+  const { session, engine } = createSession({ getLocalChanges: async () => comparison('local', 'a.txt', 'b.txt') });
   const read = [];
   const { readContents } = engine;
   engine.readContents = async (files) => { read.push(files.map(({ path }) => path)); return readContents(files); };
@@ -320,9 +320,9 @@ test('does not read files until their content is needed', async () => {
 
 test('does not tick a file that changed after it was loaded', async () => {
   let version = '1';
-  const onDisk = (path) => ({ ...change(path), layer: 'unstaged', current: { version } });
+  const onDisk = (path) => ({ ...change(path), stagingState: 'unstaged', after: { version } });
   const { session, engine, storage } = createSession({
-    getUncommittedChanges: async () => ({ ...comparison('uncommitted'), files: [onDisk('a.txt')] }),
+    getLocalChanges: async () => ({ ...comparison('local'), files: [onDisk('a.txt')] }),
   });
   await session.select({});
   const { readContents } = engine;
@@ -353,9 +353,9 @@ test('a tick that is set while the review is loaded again is kept', async () => 
 
 test('files with a problem can be listed and ticked', async () => {
   const { session } = createSession({
-    getUncommittedChanges: async () => ({
-      ...comparison('uncommitted', 'a.txt'),
-      files: [change('a.txt'), { path: 'nested', status: 'added', layer: 'untracked', problem: 'Nested' }],
+    getLocalChanges: async () => ({
+      ...comparison('local', 'a.txt'),
+      files: [change('a.txt'), { path: 'nested', status: 'added', stagingState: 'untracked', problem: 'Nested' }],
     }),
   });
   await session.select({});
@@ -371,23 +371,23 @@ test('lists more commits on request, and keeps an older one that is selected', a
     findCommitOnBranch: async (revision) => all.find((commit) => commit.revision === revision),
   });
   await session.select({ mode: 'commit', selectedCommit: 'c220' });
-  const { selection } = session.state;
-  assert.equal(selection.selectedCommit, 'c220');
-  assert.equal(selection.commits.length, 101);
-  assert.equal(selection.hasMoreCommits, true);
+  const { target, options } = session.state;
+  assert.equal(target.selectedCommit, 'c220');
+  assert.equal(options.commits.length, 101);
+  assert.equal(options.hasMoreCommits, true);
 
   await session.loadMoreCommits();
   await session.loadMoreCommits();
-  assert.equal(session.state.selection.commits.length, 250);
-  assert.equal(session.state.selection.hasMoreCommits, false);
-  assert.equal(session.state.selection.selectedCommit, 'c220');
+  assert.equal(session.state.options.commits.length, 250);
+  assert.equal(session.state.options.hasMoreCommits, false);
+  assert.equal(session.state.target.selectedCommit, 'c220');
 });
 
 test('a disposed session ignores late results and does not block waiting', async () => {
   const { session, engine, states } = createSession();
   await session.select({});
   const gate = createGate();
-  engine.getUncommittedChanges = async () => { await gate.wait(); return comparison('uncommitted'); };
+  engine.getLocalChanges = async () => { await gate.wait(); return comparison('local'); };
   const refresh = session.refresh();
   await gate.started;
 
@@ -399,7 +399,7 @@ test('a disposed session ignores late results and does not block waiting', async
   assert.equal(states.length, 0);
 });
 
-test('lists a commented file as soon as its discussion is opened again', async () => {
+test('lists a commented file as soon as its thread is opened again', async () => {
   const { session, storage } = createSession();
   const thread = {
     id: '1', path: 'other.txt', side: 'after', startLine: 0, endLine: 0, resolved: true,
