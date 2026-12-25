@@ -108,7 +108,31 @@ test('a refresh never shows an empty tree in between', async (t) => {
   await view.waitFor(() => view.paths().length === 2, 'the new change is shown');
 
   assert.equal(view.posted.filter(({ type }) => type === 'nodes').length, 1);
-  assert.equal(view.posted.some(({ type, message }) => type === 'status' && message.startsWith('Loading')), false);
+  assert.equal(view.isProgressShown(), false);
+});
+
+test('shows a progress bar until another review is loaded', async (t) => {
+  const { root } = createCommittedRepository(t);
+  const view = await openView(t, root);
+  await view.waitFor(() => !view.isProgressShown(), 'the progress bar of the first review is gone');
+
+  view.send({ type: 'mode', mode: 'commit' });
+  assert.equal(view.isProgressShown(), true);
+  assert.deepEqual(view.shown.nodes, []);
+  assert.equal(view.shown.status, '');
+
+  await view.waitFor(() => view.paths().length === 2, 'the commit is shown');
+  await view.waitFor(() => !view.isProgressShown(), 'the progress bar is gone');
+});
+
+test('ends the progress bar when the view closes while loading', async (t) => {
+  const { root } = createCommittedRepository(t);
+  const view = await openView(t, root);
+  view.send({ type: 'mode', mode: 'commit' });
+  assert.equal(view.isProgressShown(), true);
+
+  view.provider.dispose();
+  await view.waitFor(() => !view.isProgressShown(), 'the progress bar is gone');
 });
 
 test('offers a new commit for review after a refresh', async (t) => {
@@ -228,7 +252,6 @@ test('shows an error in the view only, and not also in a message', async (t) => 
   write('c.txt', 'other\n');
   commitAll('Other');
   const view = await openView(t, root);
-  assert.equal(view.shown.loading, false);
 
   // The branches have no commit in common.
   view.send({ type: 'mode', mode: 'branch' });

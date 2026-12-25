@@ -100,18 +100,15 @@ test('loading more commits keeps the selected one', (t) => {
   assert.equal(page.document.querySelector('#commit option[value="more"]'), null);
 });
 
-test('shows progress, messages and warnings', (t) => {
+test('shows messages and warnings', (t) => {
   const page = openPage(t);
-  page.receive({ type: 'status', message: 'Loading changes', loading: true });
-  assert.equal(page.find('#status .codicon-loading').getAttribute('aria-label'), 'Loading changes');
-
-  page.receive({ type: 'status', message: 'No changes', loading: false, warning: { text: 'Old', details: 'Offline' } });
+  page.receive({ type: 'status', message: 'No changes', warning: { text: 'Old', details: 'Offline' } });
   assert.equal(page.find('#status').textContent, 'No changes');
   assert.equal(page.find('#warning').hidden, false);
   assert.match(page.find('#warning').textContent, /Old/);
   assert.equal(page.find('#warning').title, 'Offline');
 
-  page.receive({ type: 'status', message: '', loading: false });
+  page.receive({ type: 'status', message: '' });
   assert.equal(page.find('#warning').hidden, true);
 });
 

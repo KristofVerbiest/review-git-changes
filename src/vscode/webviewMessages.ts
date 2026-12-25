@@ -18,7 +18,6 @@ export interface ViewNodes {
 export interface ViewStatus {
   readonly type: 'status';
   readonly message: string;
-  readonly loading: boolean;
   readonly warning?: ReviewSessionState['warning'];
 }
 

@@ -35,7 +35,7 @@ class EventEmitter {
 }
 
 // Shared by the compiled extension modules, so each test resets it with openView().
-const host = { root: '', repository: undefined, commands: [], errors: [], pick: undefined, answer: undefined, questions: [], textDocuments: [] };
+const host = { root: '', repository: undefined, commands: [], errors: [], pick: undefined, answer: undefined, questions: [], textDocuments: [], progressBars: 0 };
 const vscode = {
   Disposable: class { dispose() {} },
   EventEmitter,
@@ -68,7 +68,14 @@ const vscode = {
       host.questions.push(`${message} ${options?.detail}`);
       return host.answer;
     },
-    withProgress: (_options, task) => task(),
+    withProgress: async (_options, task) => {
+      host.progressBars++;
+      try {
+        return await task();
+      } finally {
+        host.progressBars--;
+      }
+    },
     showQuickPick: async (items) => items.find(({ label }) => label === host.pick),
   },
   workspace: {
@@ -116,6 +123,7 @@ async function openView(t, root, context = createContext()) {
   host.answer = undefined;
   host.questions = [];
   host.textDocuments = [];
+  host.progressBars = 0;
   host.repository = {
     rootUri: Uri.file(root),
     state: {
@@ -172,7 +180,6 @@ async function openView(t, root, context = createContext()) {
         if (message.type === 'nodes') shown.nodes = message.nodes;
         if (message.type === 'status') {
           shown.status = message.message;
-          shown.loading = message.loading;
           shown.warning = message.warning;
         }
       },
@@ -194,6 +201,7 @@ async function openView(t, root, context = createContext()) {
     provider,
     storage,
     shown,
+    isProgressShown: () => host.progressBars > 0,
     /** The comment threads that are shown in open documents. */
     threads,
     send: (message) => receive(message),
@@ -244,7 +252,7 @@ async function openView(t, root, context = createContext()) {
   };
   view.send({ type: 'ready' });
   await waitFor(
-    () => shown.controls && !shown.status.startsWith('Loading'),
+    () => shown.nodes.length > 0 || shown.status !== '',
     'the first review is loaded',
   );
   return view;

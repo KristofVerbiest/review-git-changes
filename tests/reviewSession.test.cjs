@@ -133,7 +133,7 @@ test('a refresh keeps the review visible, and another target clears it', async (
   states.length = 0;
   await session.select({ mode: 'branch' });
   assert.equal(states[0].review, undefined);
-  assert.equal(states[0].message, 'Loading changes');
+  assert.equal(states[0].loading, true);
   assert.equal(states.at(-1).review.title, 'feature vs main');
 });
 

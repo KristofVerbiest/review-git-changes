@@ -487,17 +487,7 @@ window.addEventListener('message', (event) => {
   } else if (message.type === 'nodes') {
     showNodes(message.nodes);
   } else if (message.type === 'status') {
-    status.classList.toggle('loading', message.loading);
-    if (message.loading) {
-      const spinner = document.createElement('span');
-      spinner.className = 'codicon codicon-loading codicon-modifier-spin';
-      spinner.setAttribute('role', 'img');
-      spinner.setAttribute('aria-label', message.message);
-      spinner.title = message.message;
-      status.replaceChildren(spinner);
-    } else {
-      status.textContent = message.message;
-    }
+    status.textContent = message.message;
     warning.hidden = !message.warning;
     warning.textContent = message.warning ? '⚠ ' + message.warning.text : '';
     warning.title = message.warning ? message.warning.details : '';

@@ -148,7 +148,7 @@ export class ReviewSession {
       options: target.targetBranch === previous.targetBranch
         ? options
         : { ...options, base: undefined },
-      message: 'Loading changes',
+      message: '',
       loading: true,
     });
     await this.load();

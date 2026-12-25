@@ -58,6 +58,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
   /** The last message of each type, to avoid redrawing the view without a change. */
   private readonly postedMessages = new Map<string, string>();
+  /** Ends the progress bar for loading. Only set while it is shown. */
+  private endLoading: (() => void) | undefined;
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
@@ -92,6 +94,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     this.repositorySubscription = undefined;
     this.session?.dispose();
     this.session = undefined;
+    this.showLoading(false);
   }
 
   private async handleMessage(message: WebviewMessage): Promise<void> {
@@ -203,7 +206,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       return;
     }
 
-    this.setOpeningMessage('Loading repository', true);
+    this.setOpeningMessage('', true);
     let selected: SelectedRepository | undefined;
     try {
       selected = await selectRepository();
@@ -558,9 +561,20 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     this.post({
       type: 'status',
       message: state ? state.message : this.openingMessage,
-      loading: state ? state.loading ?? false : this.isOpening,
       warning: state?.warning,
     });
+    this.showLoading(state ? state.loading ?? false : this.isOpening);
+  }
+
+  /** Shows the progress bar for as long as there is no review to show yet. */
+  private showLoading(loading: boolean): void {
+    if (!loading) {
+      this.endLoading?.();
+      this.endLoading = undefined;
+    } else if (!this.endLoading) {
+      const loaded = new Promise<void>((resolve) => { this.endLoading = resolve; });
+      void showProgress(() => loaded);
+    }
   }
 
   private post(message: ViewMessage): void {
