@@ -93,30 +93,37 @@ layer can use `core/`.
 
 ## Concepts
 
+Everything belongs to a **review**: what is reviewed, what changed, which files are reviewed, and
+the comment threads.
+
 ```mermaid
 flowchart TD
-  subgraph choosing [Choosing what to review]
+  %% Some versions of Mermaid draw groups from right to left, so the last one comes first here.
+  review[Review]
+  subgraph commenting [3 Commenting]
+    threads[(Comment threads)] --> anchor[Thread anchor]
+  end
+  subgraph reviewing [2 Reviewing the changes]
+    comparison[Comparison] --> files[Changed files]
+    reviewed[(Reviewed files)]
+  end
+  subgraph choosing [1 Choosing what to review]
     target[Review target]
+    base[Base]
   end
-  subgraph reviewing [Reviewing the changes]
-    comparison[Comparison] --> review[Review]
-    reviewed[(Reviewed files)] --> review
-    review -->|when needed| contents[File contents]
-  end
-  subgraph commenting [Commenting]
-    threads[(Comment threads)]
-  end
-  target -->|git/ compares| comparison
-  threads --> review
-  review --> tree([File tree])
-  threads --> tree
-  contents --> diffs([Diffs])
-  threads -->|at their current lines| diffs
+  review --> target
+  target -->|for a branch| base
+  review --> comparison
+  review --> reviewed
+  review --> threads
 ```
 
-The rounded boxes are what the user sees.
+- Arrows mean "has". Reviewed files and comment threads are stored, and the changes are read from
+  Git.
+- A review is loaded again when something changes in the repository. What is stored is found again
+  by its **review key**, which identifies the review by its target.
 
-### Choosing what to review
+### 1 Choosing what to review
 
 | Term | Meaning |
 | --- | --- |
@@ -124,15 +131,13 @@ The rounded boxes are what the user sees.
 | Review target | What the user chose to review: the mode, with the branch or commit. Enough to open the same review again |
 | Base | The branch that a branch is compared with |
 
-### Reviewing the changes
+### 2 Reviewing the changes
 
 | Term | Meaning |
 | --- | --- |
 | Comparison | The list of changed files. Says where each side can be read, but does not contain it |
 | Side | The file before or after the change |
 | Staging state | Whether a local change is staged, unstaged or untracked. A file with both staged and unstaged changes is listed twice |
-| Review | A comparison combined with its reviewed files and the contents read until now |
-| Review key | Identifies a review in storage. Its comment threads and reviewed files are stored under it |
 | Reviewed file | A file that the user ticked, remembered by its path and a hash of its content |
 
 What the two sides are in each mode:
@@ -143,7 +148,7 @@ What the two sides are in each mode:
 | Branch | Where the branch split off from its base | The last commit of the branch |
 | Commit | Its first parent, or nothing for the first commit | The commit |
 
-### Commenting
+### 3 Commenting
 
 | Term | Meaning |
 | --- | --- |
