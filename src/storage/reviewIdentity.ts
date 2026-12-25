@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { ComparisonMode, GitComparison } from '../git/comparison';
 
-/** The part of a selection that is needed to open the same review again. */
+/** What the user chose to review. This is enough to open the same review again. */
 export interface ReviewTarget {
   readonly mode: ComparisonMode;
   readonly targetBranch?: string;

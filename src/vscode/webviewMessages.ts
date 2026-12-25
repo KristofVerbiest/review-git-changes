@@ -1,11 +1,12 @@
 import type { ComparisonMode, FileChangeStatus, StagingState } from '../git/comparison';
 import type { getRenameAction, splitRename } from '../git/renames';
-import type { ReviewSelection, ReviewSessionState } from '../review/reviewSession';
+import type { ReviewOptions, ReviewSessionState } from '../review/reviewSession';
+import type { ReviewTarget } from '../storage/reviewIdentity';
 
 // The messages between the extension and media/review.js, which is checked against these
 // types too. Do not import vscode here, because the script does not have it.
 
-export interface ViewControls extends ReviewSelection {
+export interface ViewControls extends ReviewTarget, ReviewOptions {
   readonly type: 'controls';
 }
 
@@ -29,7 +30,7 @@ export type WebviewMessage =
   | { readonly type: 'ready' }
   | { readonly type: 'mode'; readonly mode: ComparisonMode }
   | {
-    readonly type: 'selection';
+    readonly type: 'target';
     readonly targetBranch?: string;
     readonly commit?: string;
   }

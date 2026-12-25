@@ -61,7 +61,7 @@ test('selects sensible defaults on the first load', async () => {
   const { session } = createSession();
   await session.select({});
 
-  const { mode, currentBranch, targetBranch, selectedCommit } = session.state.selection;
+  const { target: { mode, targetBranch, selectedCommit }, options: { currentBranch } } = session.state;
   assert.deepEqual(
     { mode, currentBranch, targetBranch, selectedCommit },
     { mode: 'local', currentBranch: 'feature', targetBranch: 'feature', selectedCommit: 'c2' },
@@ -98,7 +98,7 @@ test('switching mode during a refresh still picks up new branches', async () => 
   gate.release();
   await refresh;
 
-  assert.deepEqual(session.state.selection.branches, ['feature', 'main', 'new']);
+  assert.deepEqual(session.state.options.branches, ['feature', 'main', 'new']);
 });
 
 test('changes during a load cause one more load instead of restarting it', async () => {
@@ -122,7 +122,7 @@ test('changes during a load cause one more load instead of restarting it', async
   assert.deepEqual(paths(session), ['load-2.txt']);
 });
 
-test('a refresh keeps the review visible, and a new selection clears it', async () => {
+test('a refresh keeps the review visible, and another target clears it', async () => {
   const { session, states } = createSession();
   await session.select({});
 
@@ -137,7 +137,7 @@ test('a refresh keeps the review visible, and a new selection clears it', async 
   assert.equal(states.at(-1).review.title, 'feature vs main');
 });
 
-test('a failed selection rejects, shows the reason, and keeps the choices', async () => {
+test('a target that cannot be loaded rejects, shows the reason, and keeps the options', async () => {
   const { session } = createSession({
     getLocalChanges: async () => { throw new Error('Cannot read.'); },
   });
@@ -145,7 +145,7 @@ test('a failed selection rejects, shows the reason, and keeps the choices', asyn
   await assert.rejects(session.select({}), /Cannot read/);
   assert.equal(session.state.review, undefined);
   assert.equal(session.state.message, 'Cannot read.');
-  assert.deepEqual(session.state.selection.branches, ['feature', 'main']);
+  assert.deepEqual(session.state.options.branches, ['feature', 'main']);
   await session.select({ mode: 'commit' });
   assert.deepEqual(paths(session), ['commit.txt']);
 });
@@ -165,7 +165,7 @@ test('a failed refresh does not keep the review of a deleted branch', async () =
 test('remembers a chosen base per branch, and keeps the ticks', async () => {
   const { session } = createSession();
   await session.select({ mode: 'branch' });
-  assert.equal(session.state.selection.base.name, 'main');
+  assert.equal(session.state.options.base.name, 'main');
   await session.setReviewed(session.getFiles()[0].id, true);
   assert.deepEqual(
     (await session.listBases('feature')).map(({ name }) => name),
@@ -177,12 +177,12 @@ test('remembers a chosen base per branch, and keeps the ticks', async () => {
   assert.equal(session.state.review.reviewedFiles.size, 1);
 
   await session.select({ targetBranch: 'main' });
-  assert.notEqual(session.state.selection.base?.name, 'release/1');
+  assert.notEqual(session.state.options.base?.name, 'release/1');
   await session.select({ targetBranch: 'feature' });
-  assert.equal(session.state.selection.base.name, 'release/1');
+  assert.equal(session.state.options.base.name, 'release/1');
 
   await session.chooseBase('feature', undefined);
-  assert.equal(session.state.selection.base.name, 'main');
+  assert.equal(session.state.options.base.name, 'main');
 });
 
 test('never shows the base of another branch', async () => {
@@ -190,7 +190,7 @@ test('never shows the base of another branch', async () => {
   await session.select({ mode: 'branch' });
   states.length = 0;
   await session.select({ targetBranch: 'main' });
-  assert.equal(states[0].selection.base, undefined);
+  assert.equal(states[0].options.base, undefined);
 });
 
 /** Creates a session where branches are compared with `origin/main`. */
@@ -371,16 +371,16 @@ test('lists more commits on request, and keeps an older one that is selected', a
     findCommitOnBranch: async (revision) => all.find((commit) => commit.revision === revision),
   });
   await session.select({ mode: 'commit', selectedCommit: 'c220' });
-  const { selection } = session.state;
-  assert.equal(selection.selectedCommit, 'c220');
-  assert.equal(selection.commits.length, 101);
-  assert.equal(selection.hasMoreCommits, true);
+  const { target, options } = session.state;
+  assert.equal(target.selectedCommit, 'c220');
+  assert.equal(options.commits.length, 101);
+  assert.equal(options.hasMoreCommits, true);
 
   await session.loadMoreCommits();
   await session.loadMoreCommits();
-  assert.equal(session.state.selection.commits.length, 250);
-  assert.equal(session.state.selection.hasMoreCommits, false);
-  assert.equal(session.state.selection.selectedCommit, 'c220');
+  assert.equal(session.state.options.commits.length, 250);
+  assert.equal(session.state.options.hasMoreCommits, false);
+  assert.equal(session.state.target.selectedCommit, 'c220');
 });
 
 test('a disposed session ignores late results and does not block waiting', async () => {

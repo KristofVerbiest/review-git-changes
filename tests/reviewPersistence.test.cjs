@@ -122,7 +122,7 @@ test('comments in a branch review survive a new commit on the branch', async (t)
   const context = createContext();
   const openBranchReview = async () => {
     const view = await openView(t, root, context);
-    view.send({ type: 'selection', targetBranch: 'feature' });
+    view.send({ type: 'target', targetBranch: 'feature' });
     view.send({ type: 'mode', mode: 'branch' });
     await view.waitFor(() => view.files().length === 1, 'the branch review is loaded');
     return view;

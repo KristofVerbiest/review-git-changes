@@ -81,9 +81,9 @@ test('reports what is chosen', (t) => {
   page.choose('#commit', '1111111111');
   assert.deepEqual(page.takeSent(), [
     { type: 'mode', mode: 'branch' },
-    { type: 'selection', targetBranch: 'main', commit: '2222222222' },
+    { type: 'target', targetBranch: 'main', commit: '2222222222' },
     { type: 'changeBase' },
-    { type: 'selection', targetBranch: 'main', commit: '1111111111' },
+    { type: 'target', targetBranch: 'main', commit: '1111111111' },
   ]);
 });
 

@@ -37,8 +37,8 @@ export type ReviewEngine = Pick<
   | 'readUnchangedFiles'
 >;
 
-/** What the user can choose from, and what is chosen. */
-export interface ReviewSelection extends ReviewTarget {
+/** What the user can choose from, and what the chosen branch is compared with. */
+export interface ReviewOptions {
   readonly branches: readonly string[];
   readonly commits: readonly CommitSummary[];
   /** True when there are older commits that are not listed yet. */
@@ -69,8 +69,10 @@ export interface Review {
 }
 
 export interface ReviewSessionState {
-  readonly selection: ReviewSelection;
-  /** Undefined while a new selection is loading, or when it cannot be loaded. */
+  /** What is chosen. Also remembers the branch and the commit while another mode is chosen. */
+  readonly target: ReviewTarget;
+  readonly options: ReviewOptions;
+  /** Undefined while a new target is loading, or when it cannot be loaded. */
   readonly review?: Review;
   readonly message: string;
   readonly loading?: boolean;
@@ -94,13 +96,14 @@ const filesPerRead = 50;
  */
 export class ReviewSession {
   private currentState: ReviewSessionState = {
-    selection: { mode: 'local', branches: [], commits: [], hasMoreCommits: false },
+    target: { mode: 'local' },
+    options: { branches: [], commits: [], hasMoreCommits: false },
     message: '',
   };
   /** Identifies the latest load. Results of earlier loads are discarded. */
   private generation = 0;
   private activeLoad: Promise<void> | undefined;
-  private choicesOutdated = true;
+  private optionsOutdated = true;
   private commitLimit = commitsPerPage;
   private refreshQueued = false;
   private disposed = false;
@@ -123,8 +126,8 @@ export class ReviewSession {
   ) {}
 
   get state(): ReviewSessionState {
-    const { mode, base } = this.currentState.selection;
-    const error = mode === 'branch' && base ? this.fetches.get(base.ref)?.error : undefined;
+    const { target, options: { base } } = this.currentState;
+    const error = target.mode === 'branch' && base ? this.fetches.get(base.ref)?.error : undefined;
     return base && error !== undefined
       ? {
         ...this.currentState,
@@ -137,15 +140,14 @@ export class ReviewSession {
   }
 
   /** Changes what is reviewed and loads it. Rejects when it cannot be loaded. */
-  async select(
-    changes: Partial<Pick<ReviewSelection, 'mode' | 'targetBranch' | 'selectedCommit'>>,
-  ): Promise<void> {
-    const previous = this.currentState.selection;
-    const selection = { ...previous, ...changes };
+  async select(changes: Partial<ReviewTarget>): Promise<void> {
+    const { target: previous, options } = this.currentState;
+    const target = { ...previous, ...changes };
     this.setState({
-      selection: selection.targetBranch === previous.targetBranch
-        ? selection
-        : { ...selection, base: undefined },
+      target,
+      options: target.targetBranch === previous.targetBranch
+        ? options
+        : { ...options, base: undefined },
       message: 'Loading changes',
       loading: true,
     });
@@ -176,7 +178,7 @@ export class ReviewSession {
    * one is ready. Failures are shown in the state instead of being thrown.
    */
   async refresh(): Promise<void> {
-    this.choicesOutdated = true;
+    this.optionsOutdated = true;
     if (this.activeLoad) {
       // Let the load finish first, so frequent changes cannot postpone it forever.
       this.refreshQueued = true;
@@ -288,8 +290,8 @@ export class ReviewSession {
    * that was already done less than the given time ago. Failures are shown in the state.
    */
   private async fetchBase(maximumAge: number, silent: boolean): Promise<void> {
-    const { mode, base } = this.currentState.selection;
-    if (this.disposed || mode !== 'branch' || !base?.ref.startsWith('refs/remotes/')) {
+    const { target, options: { base } } = this.currentState;
+    if (this.disposed || target.mode !== 'branch' || !base?.ref.startsWith('refs/remotes/')) {
       return;
     }
     const startedAt = Date.now();
@@ -318,7 +320,7 @@ export class ReviewSession {
   private load(): Promise<void> {
     const generation = ++this.generation;
     this.refreshQueued = false;
-    const load = this.loadSelection(generation).finally(() => {
+    const load = this.loadTarget(generation).finally(() => {
       if (generation !== this.generation) {
         return;
       }
@@ -331,43 +333,44 @@ export class ReviewSession {
     return load;
   }
 
-  private async loadSelection(generation: number): Promise<void> {
-    let { selection } = this.currentState;
-    let choicesRead = false;
+  private async loadTarget(generation: number): Promise<void> {
+    let { target, options } = this.currentState;
+    let optionsRead = false;
     try {
-      if (this.choicesOutdated) {
-        selection = await this.readChoices(selection);
-        choicesRead = true;
+      if (this.optionsOutdated) {
+        ({ target, options } = await this.readOptions(target, options));
+        optionsRead = true;
         if (generation !== this.generation) {
           return;
         }
       }
 
-      if (selection.mode === 'branch' && selection.targetBranch) {
-        selection = {
-          ...selection,
+      if (target.mode === 'branch' && target.targetBranch) {
+        options = {
+          ...options,
           base: await this.engine.findBranchBase(
-            selection.targetBranch,
-            this.storage.getChosenBase(this.getBranchKey(selection.targetBranch)),
+            target.targetBranch,
+            this.storage.getChosenBase(this.getBranchKey(target.targetBranch)),
           ),
         };
       }
 
-      const comparison = await this.compare(selection);
-      const review = comparison && await this.createReview(selection, comparison);
+      const comparison = await this.compare(target, options.base);
+      const review = comparison && await this.createReview(target, comparison);
       if (generation === this.generation) {
-        this.choicesOutdated &&= !choicesRead;
-        this.setState({ selection, review, message: getMessage(selection, comparison) });
+        this.optionsOutdated &&= !optionsRead;
+        this.setState({ target, options, review, message: getMessage(target, comparison) });
       }
     } catch (error) {
       if (generation !== this.generation) {
         return;
       }
-      this.choicesOutdated &&= !choicesRead;
+      this.optionsOutdated &&= !optionsRead;
       const message = error instanceof Error ? error.message : String(error);
-      const review = this.getReviewOf(selection);
+      const review = this.getReviewOf(target, options.base);
       this.setState({
-        selection,
+        target,
+        options,
         review,
         message: review ? `${message} The list below may be out of date.` : message,
       });
@@ -375,7 +378,11 @@ export class ReviewSession {
     }
   }
 
-  private async readChoices(selection: ReviewSelection): Promise<ReviewSelection> {
+  /** Lists the options again. Chosen branches and commits that no longer exist are replaced. */
+  private async readOptions(
+    target: ReviewTarget,
+    options: ReviewOptions,
+  ): Promise<Pick<ReviewSessionState, 'target' | 'options'>> {
     const branches = await this.engine.listLocalBranches();
     const head = await this.engine.getCurrentBranch();
     const hasCommits = head === undefined || branches.includes(head);
@@ -384,33 +391,39 @@ export class ReviewSession {
       ? await this.engine.listCommitsOnBranch(currentBranch, this.commitLimit)
       : { commits: [], hasMore: false };
     // The selected commit can be older than the ones that are listed.
-    const { selectedCommit } = selection;
+    const { selectedCommit } = target;
     const older = selectedCommit && listed.hasMore
       && !listed.commits.some(({ revision }) => revision === selectedCommit)
       ? await this.engine.findCommitOnBranch(selectedCommit, currentBranch)
       : undefined;
     const commits = older ? [...listed.commits, older] : listed.commits;
 
-    const targetBranch = selection.targetBranch && branches.includes(selection.targetBranch)
-      ? selection.targetBranch
+    const targetBranch = target.targetBranch && branches.includes(target.targetBranch)
+      ? target.targetBranch
       : currentBranch;
     return {
-      mode: selection.mode,
-      branches,
-      commits,
-      hasMoreCommits: listed.hasMore,
-      currentBranch,
-      targetBranch,
-      base: targetBranch === selection.targetBranch ? selection.base : undefined,
-      selectedCommit: commits.some(({ revision }) => revision === selection.selectedCommit)
-        ? selection.selectedCommit
-        : commits[0]?.revision,
+      target: {
+        mode: target.mode,
+        targetBranch,
+        selectedCommit: commits.some(({ revision }) => revision === selectedCommit)
+          ? selectedCommit
+          : commits[0]?.revision,
+      },
+      options: {
+        branches,
+        commits,
+        hasMoreCommits: listed.hasMore,
+        currentBranch,
+        base: targetBranch === target.targetBranch ? options.base : undefined,
+      },
     };
   }
 
-  /** Returns undefined when the selection is not complete enough to compare. */
-  private async compare(selection: ReviewSelection): Promise<GitComparison | undefined> {
-    const { mode, targetBranch, base, selectedCommit } = selection;
+  /** Returns undefined when there is nothing to compare, such as without a base. */
+  private async compare(
+    { mode, targetBranch, selectedCommit }: ReviewTarget,
+    base: BranchBase | undefined,
+  ): Promise<GitComparison | undefined> {
     switch (mode) {
       case 'local':
         return this.engine.getLocalChanges();
@@ -424,7 +437,7 @@ export class ReviewSession {
   }
 
   private async createReview(
-    selection: ReviewSelection,
+    target: ReviewTarget,
     comparison: GitComparison,
   ): Promise<Review> {
     const key = getReviewKey(this.repositoryPath, comparison);
@@ -455,7 +468,7 @@ export class ReviewSession {
           return problem ? { ...file, problem } : file;
         };
         return {
-          target: getReviewTarget(selection),
+          target: withoutOtherModes(target),
           mode: comparison.mode,
           title: getComparisonTitle(comparison),
           shortTitle: getShortTitle(comparison),
@@ -523,10 +536,12 @@ export class ReviewSession {
     return getReviewKey(this.repositoryPath, { mode: 'branch', targetBranch: branch });
   }
 
-  /** Returns the current review if it is a review of the given selection. */
-  private getReviewOf(selection: ReviewSelection): Review | undefined {
-    return getSelectionIdentity(selection) === getSelectionIdentity(this.currentState.selection)
-      ? this.currentState.review
+  /** Returns the current review if it is a review of the given target and base. */
+  private getReviewOf(target: ReviewTarget, base: BranchBase | undefined): Review | undefined {
+    const current = this.currentState;
+    return getTargetIdentity(target, base)
+      === getTargetIdentity(current.target, current.options.base)
+      ? current.review
       : undefined;
   }
 
@@ -536,13 +551,13 @@ export class ReviewSession {
   }
 }
 
-function getMessage(selection: ReviewSelection, comparison: GitComparison | undefined): string {
+function getMessage(target: ReviewTarget, comparison: GitComparison | undefined): string {
   if (!comparison) {
-    if (selection.mode !== 'branch') {
+    if (target.mode !== 'branch') {
       return 'No commits are available on the current branch.';
     }
-    return selection.targetBranch
-      ? `Could not find a branch to compare "${selection.targetBranch}" with. Use Change to select one.`
+    return target.targetBranch
+      ? `Could not find a branch to compare "${target.targetBranch}" with. Use Change to select one.`
       : 'There are no local branches to review.';
   }
   if (comparison.mode === 'branch' && comparison.baseRevision === comparison.targetRevision) {
@@ -551,18 +566,20 @@ function getMessage(selection: ReviewSelection, comparison: GitComparison | unde
   return comparison.files.length === 0 ? 'No changes in this comparison.' : '';
 }
 
-function getSelectionIdentity(selection: ReviewSelection): string {
-  switch (selection.mode) {
+function getTargetIdentity(target: ReviewTarget, base: BranchBase | undefined): string {
+  switch (target.mode) {
     case 'local':
-      return JSON.stringify([selection.mode]);
+      return JSON.stringify([target.mode]);
     case 'branch':
-      return JSON.stringify([selection.mode, selection.targetBranch, selection.base?.ref]);
+      return JSON.stringify([target.mode, target.targetBranch, base?.ref]);
     case 'commit':
-      return JSON.stringify([selection.mode, selection.selectedCommit]);
+      return JSON.stringify([target.mode, target.selectedCommit]);
   }
 }
 
-function getReviewTarget({ mode, targetBranch, selectedCommit }: ReviewSelection): ReviewTarget {
+/** Leaves out the branch or commit that is only remembered for another mode. */
+function withoutOtherModes(target: ReviewTarget): ReviewTarget {
+  const { mode, targetBranch, selectedCommit } = target;
   switch (mode) {
     case 'local':
       return { mode };

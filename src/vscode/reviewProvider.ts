@@ -105,7 +105,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
 
     const session = this.session;
     if (!session) {
-      if (message.type === 'mode' || message.type === 'selection') {
+      if (message.type === 'mode' || message.type === 'target') {
         return;
       }
       throw new Error('The review is not ready yet.');
@@ -114,11 +114,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       case 'mode':
         await session.select({ mode: message.mode });
         return;
-      case 'selection': {
-        const { selection } = session.state;
+      case 'target': {
+        const { target } = session.state;
         await session.select({
-          targetBranch: message.targetBranch || selection.targetBranch,
-          selectedCommit: message.commit || selection.selectedCommit,
+          targetBranch: message.targetBranch || target.targetBranch,
+          selectedCommit: message.commit || target.selectedCommit,
         });
         return;
       }
@@ -158,7 +158,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
 
   /** Lets the user pick what the selected branch is compared with. */
   private async changeBase(session: ReviewSession): Promise<void> {
-    const { targetBranch, base } = session.state.selection;
+    const { target: { targetBranch }, options: { base } } = session.state;
     if (!targetBranch) {
       return;
     }
@@ -545,7 +545,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   private postState(): void {
     const state: ReviewSessionState | undefined = this.session?.state;
     if (state) {
-      this.post({ type: 'controls', ...state.selection });
+      this.post({ type: 'controls', ...state.target, ...state.options });
     }
     if (state?.review) {
       this.documents.refresh(state.review);

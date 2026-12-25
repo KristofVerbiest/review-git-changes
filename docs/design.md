@@ -95,7 +95,7 @@ layer can use `core/`.
 
 ```mermaid
 flowchart LR
-  selection[Selection] -->|git/ compares| comparison[Comparison]
+  target[Review target] -->|git/ compares| comparison[Comparison]
   comparison --> review[Review]
   stored[(Stored threads and<br/>reviewed files)] --> review
   review --> tree[File tree]
@@ -109,8 +109,8 @@ flowchart LR
 
 | Term | Meaning |
 | --- | --- |
-| Selection | What the user chose: local changes, a branch or a commit, and what else can be chosen |
-| Review target | The small part of a selection that is needed to open the same review again |
+| Mode | The kind of review: local changes, a branch or a commit |
+| Review target | What the user chose to review: the mode, with the branch or commit. Enough to open the same review again |
 | Base | The branch that a branch is compared with |
 | Comparison | The list of changed files. Says where each side can be read, but does not contain it |
 | Staging state | Whether a local change is staged, unstaged or untracked. A file with both staged and unstaged changes is listed twice |
@@ -233,7 +233,7 @@ sequenceDiagram
   participant St as storage/
   participant D as reviewDocuments
 
-  V->>P: other selection, or repository changed
+  V->>P: other review target, or repository changed
   P->>S: select or refresh
   S->>G: branches, commits and comparison
   G-->>S: changed files, without content
@@ -244,9 +244,10 @@ sequenceDiagram
   P->>V: controls, tree and status
 ```
 
-- A new selection clears the old review. A refresh keeps it visible until the new one is ready.
+- Choosing another review target clears the old review. A refresh keeps it visible until the
+  new one is ready.
 - A change during a refresh does not restart it, but causes one more refresh afterwards.
-- A selection during a load replaces that load, and the old result is ignored.
+- Choosing a target during a load replaces that load, and the old result is ignored.
 - A branch review is shown first. Then its remote base is fetched, and the review is refreshed.
   If fetching fails, the review stays, with a warning.
 - Files with open comments that are not changed (anymore) are listed separately.

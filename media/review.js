@@ -387,7 +387,7 @@ mode.addEventListener('change', () => {
   updateVisibility();
   vscode.postMessage({ type: 'mode', mode: /** @type {ComparisonMode} */ (mode.value) });
 });
-targetBranch.addEventListener('change', sendSelection);
+targetBranch.addEventListener('change', sendTarget);
 changeBase.addEventListener('click', () => vscode.postMessage({ type: 'changeBase' }));
 commit.addEventListener('change', () => {
   if (commit.value === moreCommits) {
@@ -396,7 +396,7 @@ commit.addEventListener('change', () => {
     return;
   }
   selectedCommit = commit.value;
-  sendSelection();
+  sendTarget();
 });
 tree.addEventListener('click', (event) => {
   const checkbox = /** @type {HTMLInputElement | null} */ (
@@ -465,9 +465,9 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') hideTooltip();
 });
 
-function sendSelection() {
+function sendTarget() {
   vscode.postMessage({
-    type: 'selection',
+    type: 'target',
     targetBranch: targetBranch.value,
     commit: commit.value
   });
