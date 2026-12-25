@@ -1,7 +1,7 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { splitLines } from '../core/commentAnchor';
-import { placeThreads, type PlacedThread } from '../review/commentPlacement';
+import { splitLines } from '../core/threadAnchor';
+import { placeThreads, type ThreadPlacement } from '../review/threadPlacement';
 import type { FileChange } from '../git/comparison';
 import { decodeText, DiffContentStore } from '../core/diffContent';
 import type { FileContents } from '../git/fileContents';
@@ -147,7 +147,7 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
   }
 
   /** Places the threads of a review, using the text of documents that are being edited. */
-  placeThreads(review: Review): Map<FileChange, PlacedThread[]> {
+  placeThreads(review: Review): Map<FileChange, ThreadPlacement[]> {
     const openTexts = new Map(vscode.workspace.textDocuments
       .filter(({ uri }) => this.documents.has(uri.toString()))
       .map((document) => [document.uri.toString(), document]));
@@ -167,9 +167,9 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
       beforeContent: getContent(change, 'before'),
       afterContent: getContent(change, 'after'),
     }));
-    const placed = placeThreads(this.storage.getThreads(review.key), current);
+    const placements = placeThreads(this.storage.getThreads(review.key), current);
     return new Map(changes.flatMap((change, index) => {
-      const threads = placed.get(current[index]);
+      const threads = placements.get(current[index]);
       return threads ? [[change, threads] as const] : [];
     }));
   }
@@ -291,14 +291,14 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     if (!review) {
       return;
     }
-    const placed = this.placeThreads(review);
+    const placements = this.placeThreads(review);
     const changes = getChangesById(review);
     for (const document of this.documents.values()) {
       const change = changes.get(getDocumentId(document));
       if (change) {
         this.comments.showThreads(
           document.uri,
-          (placed.get(change) ?? []).filter(({ thread }) => thread.side === document.side),
+          (placements.get(change) ?? []).filter(({ thread }) => thread.side === document.side),
           splitLines(this.getText(document.uri)),
         );
       }

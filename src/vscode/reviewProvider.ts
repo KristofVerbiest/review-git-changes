@@ -1,7 +1,7 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
 import type { BranchBase } from '../git/branchBase';
-import type { PlacedThread } from '../review/commentPlacement';
+import type { ThreadPlacement } from '../review/threadPlacement';
 import { GitComparisonEngine, type FileChange } from '../git/comparison';
 import { areContentsSupported } from '../core/diffContent';
 import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renames';
@@ -239,9 +239,9 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   }
 
   private serializeReview(review: Review): SerializedTreeNode[] {
-    const placedThreads = this.documents.placeThreads(review);
+    const placements = this.documents.placeThreads(review);
     const nodes: SerializedTreeNode[] = [];
-    const children = this.serializeNodes(review.tree, review, placedThreads);
+    const children = this.serializeNodes(review.tree, review, placements);
     if (children.length > 0) {
       nodes.push({
         kind: 'directory',
@@ -253,13 +253,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       });
     }
     const commentedFiles = review.commentedFiles.filter(({ change }) =>
-      placedThreads.get(change)?.some(({ thread }) => !thread.resolved));
+      placements.get(change)?.some(({ thread }) => !thread.resolved));
     if (commentedFiles.length > 0) {
       nodes.push({
         kind: 'comments',
         id: 'comments:other-files',
         label: 'Open comments in other files',
-        children: this.serializeNodes(commentedFiles, review, placedThreads),
+        children: this.serializeNodes(commentedFiles, review, placements),
       });
     }
     return nodes;
@@ -268,7 +268,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   private serializeNodes(
     nodes: readonly ReviewTreeNode[],
     review: Review,
-    placedThreads: ReadonlyMap<FileChange, readonly PlacedThread[]>,
+    placements: ReadonlyMap<FileChange, readonly ThreadPlacement[]>,
   ): SerializedChangeNode[] {
     const fileCounts = new Map<string, number>();
     for (const node of nodes) {
@@ -278,7 +278,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
     return nodes.map((node): SerializedChangeNode => {
       if (node.kind === 'directory') {
-        const children = this.serializeNodes(node.children, review, placedThreads);
+        const children = this.serializeNodes(node.children, review, placements);
         return {
           kind: 'directory',
           id: node.id,
@@ -289,7 +289,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         };
       }
 
-      const threads = (placedThreads.get(node.change) ?? [])
+      const threads = (placements.get(node.change) ?? [])
         .filter(({ thread }) => thread.comments.length > 0);
       const resolvedComments = threads.filter(({ thread }) => thread.resolved).length;
       const isMissing = node.change.status === 'unchanged'
@@ -419,8 +419,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       `${directoryLabel}: ${review.shortTitle}`,
       entries,
     );
-    const placedThreads = this.documents.placeThreads(review);
-    if (changes.some((change) => placedThreads.has(change))) {
+    const placements = this.documents.placeThreads(review);
+    if (changes.some((change) => placements.has(change))) {
       await vscode.commands.executeCommand('editor.action.nextCommentThreadAction');
     }
   }
@@ -505,20 +505,20 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     includeResolved = false,
   ): Promise<{ readonly comparison: string; readonly threads: readonly ReviewCommentReport[] }> {
     const review = await this.getLoadedReview();
-    const placedThreads = this.documents.placeThreads(review);
+    const placements = this.documents.placeThreads(review);
     return {
       comparison: review.title,
       threads: this.storage.getThreads(review.key)
         .filter((thread) => includeResolved || !thread.resolved)
         .map(({ anchor, ...thread }) => {
-          const placed = [...placedThreads.values()].flat()
+          const placement = [...placements.values()].flat()
             .find((candidate) => candidate.thread.id === thread.id);
           return {
             ...thread,
-            startLine: placed?.startLine ?? thread.startLine,
-            endLine: placed?.endLine ?? thread.endLine,
+            startLine: placement?.startLine ?? thread.startLine,
+            endLine: placement?.endLine ?? thread.endLine,
             code: anchor?.lines.join('\n'),
-            outdated: placed?.outdated ?? false,
+            outdated: placement?.outdated ?? false,
           };
         }),
     };

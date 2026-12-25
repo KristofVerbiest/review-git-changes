@@ -100,10 +100,10 @@ flowchart LR
   stored[(Stored comment threads<br/>and reviewed files)] --> review
   review --> tree[File tree]
   review -->|when needed| contents[File contents]
-  stored --> placed[Placed threads]
-  contents --> placed
-  placed --> tree
-  placed --> diffs[Diffs]
+  stored --> placements[Thread placements]
+  contents --> placements
+  placements --> tree
+  placements --> diffs[Diffs]
   contents --> diffs
 ```
 
@@ -118,8 +118,8 @@ flowchart LR
 | Review key | Identifies a review in storage |
 | Reviewed file | A file that the user ticked, remembered by its path and a hash of its content |
 | Comment thread | A comment with its replies, on one side of a file. Called "thread" for short |
-| Anchor | The commented lines and a few lines around them |
-| Placed thread | A thread at its current lines, or marked as outdated when its code is gone |
+| Thread anchor | The commented lines and a few lines around them. Stored with the thread, to find the code again after it changes |
+| Thread placement | Where a thread is shown now: at the current lines of its code, or marked as outdated when that code is gone. Never stored |
 
 What the three kinds of review compare:
 
@@ -161,21 +161,21 @@ flowchart TD
 flowchart TD
   subgraph review
     reviewSession --> reviewTree
-    reviewSession --> commentPlacement
+    reviewSession --> threadPlacement
   end
   subgraph storage
     reviewStorage
     reviewIdentity
   end
   subgraph core
-    commentAnchor
+    threadAnchor
     reviewCommentState
     diffContent
   end
   reviewSession --> reviewStorage
   reviewSession --> reviewIdentity
-  commentPlacement --> commentAnchor
-  commentPlacement --> diffContent
+  threadPlacement --> threadAnchor
+  threadPlacement --> diffContent
   reviewTree --> diffContent
   reviewStorage -.->|types only| reviewCommentState
 ```
@@ -183,10 +183,10 @@ flowchart TD
 - **`reviewSession`**: owns the current review of one repository. The only module that decides
   when to load, refresh or fetch, and which result is still wanted.
 - **`reviewTree`**: orders files in folders, and identifies the content that was ticked.
-- **`commentPlacement`**: decides in which files a thread is shown, and where.
+- **`threadPlacement`**: decides in which files a thread is shown, and where.
 - **`reviewStorage`**: reads and writes everything that is remembered, and checks its version.
 - **`reviewIdentity`**: describes how to find a review again: its target and its key.
-- **`commentAnchor`**: finds commented lines again, and moves lines along with edits.
+- **`threadAnchor`**: finds commented lines again, and moves lines along with edits.
 - **`reviewCommentState`**: the stored form of a thread, and the changes that can be made to it.
 - **`diffContent`**: decides what counts as text, and holds the text of open diffs.
 

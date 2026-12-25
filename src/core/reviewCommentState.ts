@@ -1,4 +1,4 @@
-import type { CommentAnchor } from './commentAnchor';
+import type { ThreadAnchor } from './threadAnchor';
 
 export interface StoredReviewComment {
   readonly body: string;
@@ -13,7 +13,7 @@ export interface StoredReviewCommentThread {
   readonly side: 'before' | 'after';
   readonly startLine: number;
   readonly endLine: number;
-  readonly anchor?: CommentAnchor;
+  readonly anchor?: ThreadAnchor;
   readonly resolved: boolean;
   readonly comments: readonly StoredReviewComment[];
 }

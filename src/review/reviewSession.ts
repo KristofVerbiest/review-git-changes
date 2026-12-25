@@ -1,5 +1,5 @@
 import type { BranchBase } from '../git/branchBase';
-import { isThreadOnFile } from './commentPlacement';
+import { isThreadOnFile } from './threadPlacement';
 import type {
   CommitSummary,
   ComparisonMode,

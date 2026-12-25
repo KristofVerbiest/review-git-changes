@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
-import { createAnchor, isAnchorAt, moveLine, splitLines, type TextEdit } from '../core/commentAnchor';
-import type { PlacedThread } from '../review/commentPlacement';
+import { createAnchor, isAnchorAt, moveLine, splitLines, type TextEdit } from '../core/threadAnchor';
+import type { ThreadPlacement } from '../review/threadPlacement';
 import {
   appendReviewComment,
   findStoredCommentIndex,
@@ -58,7 +58,7 @@ export class ReviewCommentController implements vscode.Disposable {
   /** Shows exactly these threads in a document. Threads that are already shown are moved. */
   showThreads(
     uri: vscode.Uri,
-    placedThreads: readonly PlacedThread[],
+    placements: readonly ThreadPlacement[],
     lines: readonly string[],
   ): void {
     const location = this.locations.get(uri.toString());
@@ -67,7 +67,7 @@ export class ReviewCommentController implements vscode.Disposable {
     }
     const shown = new Map([...this.threadsByUri.get(uri.toString()) ?? []]
       .map((thread) => [this.idsByThread.get(thread), thread]));
-    for (const { thread: stored, startLine, endLine, outdated } of placedThreads) {
+    for (const { thread: stored, startLine, endLine, outdated } of placements) {
       const existing = shown.get(stored.id);
       shown.delete(stored.id);
       const label = outdated ? getOutdatedLabel(stored) : undefined;

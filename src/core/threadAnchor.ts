@@ -1,5 +1,5 @@
 /** The commented lines with some lines around them, to find them again after edits. */
-export interface CommentAnchor {
+export interface ThreadAnchor {
   readonly lines: readonly string[];
   readonly before: readonly string[];
   readonly after: readonly string[];
@@ -22,7 +22,7 @@ export function createAnchor(
   content: readonly string[],
   startLine: number,
   endLine: number,
-): CommentAnchor {
+): ThreadAnchor {
   return {
     lines: content.slice(startLine, endLine + 1),
     before: content.slice(Math.max(0, startLine - contextLineCount), startLine),
@@ -32,7 +32,7 @@ export function createAnchor(
 
 /** Returns whether the commented lines are at the given line. */
 export function isAnchorAt(
-  anchor: CommentAnchor,
+  anchor: ThreadAnchor,
   content: readonly string[],
   startLine: number,
 ): boolean {
@@ -69,7 +69,7 @@ export function moveLine(line: number, edits: readonly TextEdit[]): number {
  * as a closing brace, only count when the lines around them match too.
  */
 export function locateAnchor(
-  anchor: CommentAnchor,
+  anchor: ThreadAnchor,
   content: readonly string[],
   originalStartLine: number,
 ): AnchorLocation {
@@ -115,7 +115,7 @@ export function locateAnchor(
 }
 
 function getContextScore(
-  anchor: CommentAnchor,
+  anchor: ThreadAnchor,
   content: readonly string[],
   startLine: number,
 ): number {
@@ -129,7 +129,7 @@ function getContextScore(
 }
 
 function hasSameContext(
-  anchor: CommentAnchor,
+  anchor: ThreadAnchor,
   content: readonly string[],
   startLine: number,
 ): boolean {

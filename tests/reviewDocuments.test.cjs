@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
-const { moveLine } = require('../out/core/commentAnchor.js');
+const { moveLine } = require('../out/core/threadAnchor.js');
 const { createRepository } = require('./helpers/gitRepository.cjs');
 const { createContext, openView } = require('./helpers/vscodeStub.cjs');
 
