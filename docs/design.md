@@ -4,7 +4,6 @@ How the extension is built, and why. For how it is tested, see [testing.md](test
 For setup and publishing, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 - [Context](#context)
-- [Parts of the extension](#parts-of-the-extension)
 - [Layers](#layers)
 - [Concepts](#concepts)
 - [Modules](#modules)
@@ -49,27 +48,13 @@ flowchart TD
 - The built-in Git extension is only used to find the repository, to hear about changes, and
   to fetch, because it can sign in to a remote.
 
-## Parts of the extension
-
-```mermaid
-flowchart LR
-  subgraph extension [This extension: Review Git Changes]
-    view[Sidebar view<br/>media/]
-    code[Extension code<br/>src/]
-    view -->|what the user does| code
-    code -->|what to show| view
-  end
-
-  style extension fill:#e3f2fd,stroke:#1976d2,stroke-width:2px,color:#0d2b45
-```
-
-- **Sidebar view**: a web page inside VS Code, with the choice of review and the tree of changed
-  files. It only draws what it receives, and has no access to Git or to files.
-- **Extension code**: does everything else, such as comparing, storing comments and opening
-  diffs. The next section shows how it is divided.
-- The two run separately, and only exchange messages.
-
 ## Layers
+
+The extension has two parts that run separately and only exchange messages:
+
+- **The sidebar view** (`media/`) is a web page inside VS Code. It has no access to Git or to
+  files, and only draws what it receives.
+- **The extension code** (`src/`) does everything else, and is divided into layers.
 
 ```mermaid
 flowchart TD
