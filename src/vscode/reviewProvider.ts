@@ -255,7 +255,9 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         id: allChangesNodeId,
         label: allChangesLabel,
         path: '',
-        ...getDirectoryCheckState(children),
+        // A group without files cannot be ticked, so it does not count.
+        ...getDirectoryCheckState(children.filter((child) =>
+          child.kind !== 'group' || child.fileCount > 0)),
         children,
       });
     }

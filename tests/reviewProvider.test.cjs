@@ -472,3 +472,16 @@ test('follows changes to the groups, and shows folders again without them', asyn
   view.repositoryChanged();
   await view.waitFor(() => top().join() === 'file a.txt', 'the folders are shown again');
 });
+
+test('all changes stay ticked when there is a group without files', async (t) => {
+  const { root, write } = createCommittedRepository(t);
+  write('.review-git-changes/Custom view.jsonc', '{ "groups": [{ "name": "Specs", "include": ["specs/**"] }] }');
+  const view = await openView(t, root);
+
+  view.send({ type: 'check', id: 'directory:all-changes', checked: true });
+  await view.waitFor(() => view.files().every(({ checked }) => checked), 'all files are ticked');
+
+  const [allChanges] = view.shown.nodes;
+  assert.deepEqual(allChanges.children.map(({ label, checked }) => [label, checked]), [['Specs', false], ['Other', true]]);
+  assert.equal(allChanges.checked, true);
+});
