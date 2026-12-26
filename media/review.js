@@ -216,7 +216,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       if (isGroup) {
         summary.title = 'Unchanged files with open comments';
       } else {
-        summary.dataset.path = node.path;
+        summary.dataset.id = node.id;
         summary.title = isRoot
           ? 'Open all changes'
           : 'Open folder changes';
@@ -423,8 +423,8 @@ tree.addEventListener('click', (event) => {
     if (!toggles) {
       selectRow(summary);
       event.preventDefault();
-      const { path } = summary.dataset;
-      if (path !== undefined) vscode.postMessage({ type: 'openDirectory', path });
+      const { id } = summary.dataset;
+      if (id !== undefined) vscode.postMessage({ type: 'openDirectory', id });
     }
   }
   if (openFile && fileRow) {

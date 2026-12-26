@@ -29,6 +29,8 @@ import type {
 } from './webviewMessages';
 import {
   allChangesNodeId,
+  findFileNodes,
+  findNode,
   getDirectoryCheckState,
   getFileNodes,
   type FileNode,
@@ -37,6 +39,7 @@ import {
 
 export const viewId = 'reviewGitChanges.changes';
 const refreshDebounceMilliseconds = 300;
+const allChangesLabel = 'All changes';
 
 export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   constructor(
@@ -145,7 +148,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         return;
       }
       case 'openDirectory':
-        await this.openDirectoryDiff(session, message.path);
+        await this.openDirectoryDiff(session, message.id);
         return;
       case 'check':
         try {
@@ -247,7 +250,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       nodes.push({
         kind: 'directory',
         id: allChangesNodeId,
-        label: 'All changes',
+        label: allChangesLabel,
         path: '',
         ...getDirectoryCheckState(children),
         children,
@@ -259,7 +262,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       nodes.push({
         kind: 'comments',
         id: 'comments:other-files',
-        label: 'Other files with comments',
+        label: 'Unchanged files with comments',
         children: this.serializeNodes(commentedFiles, review, placements),
       });
     }
@@ -394,13 +397,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
   }
 
-  private async openDirectoryDiff(session: ReviewSession, directoryPath: string): Promise<void> {
-    const directoryLabel = path.posix.basename(directoryPath) || 'All changes';
+  private async openDirectoryDiff(session: ReviewSession, id: string): Promise<void> {
+    const getTree = () => session.state.review?.tree ?? [];
+    const directoryLabel = findNode(getTree(), id)?.label ?? allChangesLabel;
     const { review, changes: allChanges } = await this.loadFiles(session, () =>
-      session.getFiles(directoryPath).filter(({ change }) => !change.unsupported));
-    if (session.getFiles(directoryPath).length === 0) {
-      throw new Error(`No changes in "${directoryLabel}"`);
-    }
+      findFileNodes(getTree(), id).filter(({ change }) => !change.unsupported));
 
     const changes = allChanges.filter((change) => {
       const contents = review.contents.get(change);

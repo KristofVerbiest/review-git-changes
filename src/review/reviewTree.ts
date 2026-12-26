@@ -115,24 +115,32 @@ export function getReviewedFilePath(key: string): string {
   return (JSON.parse(key) as [string])[0];
 }
 
+/** Returns the file or directory with this ID. */
+export function findNode(
+  nodes: readonly ReviewTreeNode[],
+  nodeId: string,
+): ReviewTreeNode | undefined {
+  for (const node of nodes) {
+    const found = node.id === nodeId
+      ? node
+      : node.kind === 'directory' ? findNode(node.children, nodeId) : undefined;
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
 /** Returns the file with this ID, or all files in the directory with this ID. */
 export function findFileNodes(nodes: readonly ReviewTreeNode[], nodeId: string): FileNode[] {
-  const find = (treeNodes: readonly ReviewTreeNode[]): FileNode[] | undefined => {
-    for (const node of treeNodes) {
-      const found = node.id === nodeId
-        ? getFileNodes([node])
-        : node.kind === 'directory' ? find(node.children) : undefined;
-      if (found) {
-        return found;
-      }
-    }
-    return undefined;
-  };
-  const files = nodeId === allChangesNodeId ? getFileNodes(nodes) : find(nodes);
-  if (!files) {
+  if (nodeId === allChangesNodeId) {
+    return getFileNodes(nodes);
+  }
+  const node = findNode(nodes, nodeId);
+  if (!node) {
     throw new Error('Item is no longer in the review');
   }
-  return files;
+  return getFileNodes([node]);
 }
 
 export function getDirectoryCheckState(

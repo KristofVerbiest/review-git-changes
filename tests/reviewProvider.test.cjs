@@ -13,9 +13,9 @@ function createCommittedRepository(t) {
   return repository;
 }
 
-async function openAllChanges(view) {
+async function openFolder(view, id) {
   view.commands.length = 0;
-  view.send({ type: 'openDirectory', path: '' });
+  view.send({ type: 'openDirectory', id });
   await view.waitFor(
     () => view.commands.some(([command]) => command === 'vscode.changes'),
     'the folder diff is opened',
@@ -23,6 +23,8 @@ async function openAllChanges(view) {
   const [, , entries] = view.commands.find(([command]) => command === 'vscode.changes');
   return entries.map(([uri]) => path.posix.basename(uri.path));
 }
+
+const openAllChanges = (view) => openFolder(view, 'directory:all-changes');
 
 test('shows no tree when there are no changes', async (t) => {
   const { root } = createCommittedRepository(t);
@@ -55,6 +57,28 @@ test('clears the tree after everything is committed', async (t) => {
 
   assert.deepEqual(view.shown.nodes, []);
   assert.equal(view.shown.status, 'No changes');
+});
+
+test('a folder diff opens only the files in that folder, with its name', async (t) => {
+  const { root, write } = createCommittedRepository(t);
+  write('src/deep/c.txt', 'new\n');
+  write('src/d.txt', 'new\n');
+  write('src-other/e.txt', 'new\n');
+  const view = await openView(t, root);
+
+  assert.deepEqual(await openFolder(view, 'directory:src'), ['c.txt', 'd.txt']);
+  assert.match(view.commands.find(([command]) => command === 'vscode.changes')[1], /^src: /);
+});
+
+test('says so when a folder is no longer in the review', async (t) => {
+  const { root, write } = createCommittedRepository(t);
+  write('a.txt', 'changed\n');
+  const view = await openView(t, root);
+
+  view.send({ type: 'openDirectory', id: 'directory:src' });
+  await view.waitFor(() => view.errors.length > 0, 'the error is shown');
+
+  assert.match(view.errors[0], /no longer in the review/);
 });
 
 test('a folder diff opens each current file once after refreshes', async (t) => {

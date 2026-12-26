@@ -153,7 +153,7 @@ test('the name of a folder opens its changes, and the chevron or keyboard folds 
   const page = openTree(t, [directory('', directory('src', file('src/a.txt')))]);
   const details = page.find(summary('src')).parentElement;
   page.click(`${summary('src')} .directory-label`);
-  assert.deepEqual(page.takeSent(), [{ type: 'openDirectory', path: 'src' }]);
+  assert.deepEqual(page.takeSent(), [{ type: 'openDirectory', id: 'directory:src' }]);
   assert.equal(details.open, true);
 
   page.click(`${summary('src')} .chevron`);
@@ -163,7 +163,7 @@ test('the name of a folder opens its changes, and the chevron or keyboard folds 
   assert.deepEqual(page.takeSent(), []);
 
   page.click(summary(''));
-  assert.deepEqual(page.takeSent(), [{ type: 'openDirectory', path: '' }]);
+  assert.deepEqual(page.takeSent(), [{ type: 'openDirectory', id: 'directory:' }]);
 });
 
 test('remembers the selected row and closed folders', async (t) => {

@@ -208,12 +208,9 @@ export class ReviewSession {
       .find((file) => file.id === id);
   }
 
-  /** Returns the changed files in a directory, or all of them for an empty path. */
-  getFiles(directoryPath = ''): FileNode[] {
-    const files = getFileNodes(this.currentState.review?.tree ?? []);
-    return directoryPath
-      ? files.filter((file) => file.path.startsWith(`${directoryPath}/`))
-      : files;
+  /** Returns all changed files. */
+  getFiles(): FileNode[] {
+    return getFileNodes(this.currentState.review?.tree ?? []);
   }
 
   /** Ticks files, or removes their ticks. Files that changed since they were loaded are skipped. */

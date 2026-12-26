@@ -37,7 +37,7 @@ export type WebviewMessage =
   | { readonly type: 'moreCommits' }
   | { readonly type: 'open'; readonly id: string; readonly pinned: boolean }
   | { readonly type: 'openFile'; readonly id: string }
-  | { readonly type: 'openDirectory'; readonly path: string }
+  | { readonly type: 'openDirectory'; readonly id: string }
   | { readonly type: 'check'; readonly id: string; readonly checked: boolean };
 
 export type SerializedTreeNode =

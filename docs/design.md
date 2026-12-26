@@ -263,7 +263,7 @@ flowchart TD
   add[User adds a comment] --> save[Save the thread with an anchor]
   save --> change[The file changes, or the review is refreshed]
   change --> listed{Is the file still<br/>in the comparison?}
-  listed -->|no| extra[List it under other files,<br/>while the thread is open]
+  listed -->|no| extra[List it under unchanged files,<br/>while the thread is open]
   listed -->|yes| found{Is the commented<br/>code found?}
   extra --> found
   found -->|yes| move[Show the thread at its new lines]

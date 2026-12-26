@@ -45,6 +45,7 @@ test('files with open comments are listed when they are no longer changed', asyn
 
   const [group] = view.shown.nodes;
   assert.equal(group.kind, 'comments');
+  assert.equal(group.label, 'Unchanged files with comments');
   assert.deepEqual(group.children.map(({ path, status }) => [path, status]), [['a.txt', 'unchanged']]);
   await view.open(group.children[0]);
   const shownThread = view.threads.find(({ range }) => range.start.line === 2);
