@@ -31,3 +31,14 @@ test('deletes the comments of all reviews, also in the obsolete format, and noth
   assert.deepEqual([...comments.keys()].sort(), ['base:one', 'last-review:/repo']);
   assert.deepEqual(storage.getReviewedFiles('one'), ['tick']);
 });
+
+test('remembers the active view config per repository, until the default view is chosen', async () => {
+  const comments = createMemento();
+  const storage = new ReviewStorage(comments, createMemento());
+  await storage.saveActiveViewConfig('/repo', 'Impact');
+  assert.equal(new ReviewStorage(comments, createMemento()).getActiveViewConfig('/repo'), 'Impact');
+  assert.equal(storage.getActiveViewConfig('/other'), undefined);
+
+  await storage.saveActiveViewConfig('/repo', undefined);
+  assert.equal(storage.getActiveViewConfig('/repo'), undefined);
+});

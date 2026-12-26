@@ -14,6 +14,7 @@ const baseName = /** @type {HTMLElement} */ (document.getElementById('base-name'
 const changeBase = /** @type {HTMLElement} */ (document.getElementById('change-base'));
 const commit = /** @type {HTMLSelectElement} */ (document.getElementById('commit'));
 const warning = /** @type {HTMLElement} */ (document.getElementById('warning'));
+const invalidViewConfig = /** @type {HTMLElement} */ (document.getElementById('invalid-view-config'));
 const status = /** @type {HTMLElement} */ (document.getElementById('status'));
 const tree = /** @type {HTMLElement} */ (document.getElementById('tree'));
 const tooltip = /** @type {HTMLElement} */ (document.getElementById('tooltip'));
@@ -512,6 +513,15 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') hideTooltip();
 });
 
+/** @param {string | undefined} name */
+function showInvalidViewConfig(name) {
+  invalidViewConfig.hidden = name === undefined;
+  if (name === undefined) return;
+  const [text, open] = invalidViewConfig.children;
+  text.textContent = '⚠ Cannot use view config "' + name + '".';
+  /** @type {HTMLElement} */ (open).onclick = () => vscode.postMessage({ type: 'openViewConfig', name });
+}
+
 function sendTarget() {
   vscode.postMessage({
     type: 'target',
@@ -538,6 +548,7 @@ window.addEventListener('message', (event) => {
     warning.hidden = !message.warning;
     warning.textContent = message.warning ? '⚠ ' + message.warning.text : '';
     warning.title = message.warning ? message.warning.details : '';
+    showInvalidViewConfig(message.invalidViewConfig);
   }
 });
 

@@ -23,7 +23,7 @@ After changing code, stop debugging and press F5 again.
 Run `npm test` to compile the extension and run the automated tests.
 
 Run `npm run test:vscode` to test the main steps in a real VS Code: opening the view and a
-diff, and adding a comment. This downloads VS Code to the temporary folder the first time,
+diff, adding a comment, and creating a view config. This downloads VS Code to the temporary folder the first time,
 and opens a window for a few seconds. Do not type in it. To test the oldest supported
 version, run `npm run test:vscode -- 1.100.0`.
 

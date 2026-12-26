@@ -19,6 +19,8 @@ export interface ViewStatus {
   readonly type: 'status';
   readonly message: string;
   readonly warning?: ReviewSessionState['warning'];
+  /** The name of the view config, when it is chosen but cannot be used. */
+  readonly invalidViewConfig?: string;
 }
 
 /** What the extension sends to the view. */
@@ -35,6 +37,7 @@ export type WebviewMessage =
   }
   | { readonly type: 'changeBase' }
   | { readonly type: 'moreCommits' }
+  | { readonly type: 'openViewConfig'; readonly name: string }
   | { readonly type: 'open'; readonly id: string; readonly pinned: boolean }
   | { readonly type: 'openFile'; readonly id: string }
   | { readonly type: 'openDirectory'; readonly id: string }

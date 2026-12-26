@@ -93,6 +93,8 @@ flowchart TD
 | --- | --- |
 | Comparison | The list of changed files, without their contents |
 | Side | The file before or after the change |
+| View config | A file in the repository that says how the changed files are shown. For now, only an ordered list of group rules |
+| Default view | The changed files in their folders, without a view config |
 | Group rule | The name of a group, with patterns that decide which files are in it. The first rule that matches a file counts |
 | Group | Changed files that belong together, shown above their folders. Files that match no rule are in the group "Other". With groups, there is no row for all changes |
 | Staging state | Whether a local change is staged, unstaged or untracked. A file with both staged and unstaged changes is listed twice |
@@ -147,7 +149,7 @@ layer can use `core/`.
 | --- | --- | --- |
 | `core/` | Decoding text, finding commented code again, changing threads, reading the text of a view config | Know about Git, storage or VS Code |
 | `git/` | Running Git commands, and turning their output into comparisons and file contents | Know about comments or reviewed files |
-| `storage/` | Saving comment threads, reviewed files and choices, and the keys to find them | Decide what they mean for a review |
+| `storage/` | Saving comment threads, reviewed files and choices, and the keys to find them. Reading and creating the files of view configs | Decide what they mean for a review |
 | `review/` | Combining a comparison with what is stored, and keeping it up to date | Know how a review is shown |
 | `vscode/` | The view, diffs, comment threads and Copilot tools | Contain logic that can work without VS Code |
 | `media/` | Drawing the view and reporting what the user does in it | Keep review state, or decide what to show |
@@ -181,6 +183,7 @@ In `storage/`:
 
 - **`reviewStorage`**: reads and writes everything that is remembered, and checks its version.
 - **`reviewIdentity`**: describes how to find a review again: its target and its key.
+- **`viewConfigFiles`**: lists, reads and creates the files of view configs. Never overwrites one.
 
 In `review/`:
 
@@ -198,6 +201,8 @@ In `vscode/`:
 - **`reviewComments`**: owns the comment threads on the screen, and saves what users and agents
   write in them.
 - **`reviewCommentTools`**: translates between Copilot and the provider.
+- **`viewConfigs`**: lets the user choose, create and open view configs, and notices when their files
+  change.
 - **`vscodeRepository`**: the connection to the built-in Git extension.
 - **`webview`** and **`webviewMessages`**: the HTML of the view, and the messages it exchanges.
 
@@ -232,7 +237,9 @@ sequenceDiagram
 - A branch review is shown first. Then its remote base is fetched, and the review is refreshed.
   If fetching fails, the review stays, with a warning.
 - Files with open comments that are not changed (anymore) are listed separately.
-- Other group rules only change the tree of the current review. Nothing is loaded again.
+- Choosing or editing a view config only changes the tree of the current review. Nothing is loaded again.
+- The file of the active view config is read again when it is saved, and at every refresh. When it is
+  invalid or gone, the default view is shown.
 
 ### Open a diff
 
@@ -311,14 +318,15 @@ sequenceDiagram
 | What | Where | Kept until |
 | --- | --- | --- |
 | Comment threads | VS Code workspace storage | The user deletes them |
-| Chosen base of a branch, last opened review | VS Code workspace storage | Another choice |
+| Chosen base of a branch, last opened review, active view config | VS Code workspace storage | Another choice |
 | Reviewed files | VS Code global storage | The user removes the tick, or the file changes and reviewed files are saved again |
 | Current review and its contents | `reviewSession`, in memory | The next load |
 | Text of open diffs | `reviewDocuments`, in memory | The document is closed |
 | Which review a diff belongs to | The address of its read-only document | The tab is closed |
 | Selected row, and which folders and groups are closed | The view's own state | VS Code discards it |
 
-- Nothing is stored in the repository.
+- Only view configs are stored in the repository, in `.review-git-changes/`. The extension creates one when
+  the user asks for it, and never changes it afterwards.
 - Stored data has a version. Data from a newer version is refused, not overwritten.
 
 ## Design decisions
@@ -341,6 +349,9 @@ In the same blocks as the [concepts](#concepts), and one for loading.
   documents after a restart.
 - **Give a document the same address after a refresh.** Its tab is then reused and updated,
   instead of opened again.
+
+- **Keep view configs in files in the repository.** Their patterns depend on its folders. People and
+  agents can edit, review and share a file with the tools they have, so the view needs no editor for it.
 
 ### Commenting
 

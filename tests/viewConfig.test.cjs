@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { parseViewConfig } = require('../out/core/viewConfig.js');
+const { exampleViewConfig, parseViewConfig } = require('../out/core/viewConfig.js');
 
 const parseGroups = (...groups) => parseViewConfig(JSON.stringify({ groups }));
 const rule = { name: 'Docs', include: ['docs/**'] };
@@ -54,4 +54,11 @@ test('refuses a group rule with a missing, wrong or unknown property', () => {
 
 test('refuses two group rules with the same name', () => {
   assert.equal(parseGroups(rule, { ...rule, include: ['notes/**'] }), undefined);
+});
+
+test('the text of a new view config is valid', () => {
+  assert.deepEqual(
+    parseViewConfig(exampleViewConfig).groups.map(({ name, collapsed }) => [name, collapsed]),
+    [['Specs', false], ['Domain model', false], ['Generated code', true]],
+  );
 });

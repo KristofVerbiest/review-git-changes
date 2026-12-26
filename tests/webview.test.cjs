@@ -314,3 +314,16 @@ test('opening a group clears the selection, and does not select the group', (t) 
   assert.equal(page.document.querySelector('.selected'), null);
   assert.equal(page.state.selectedKey, undefined);
 });
+
+test('says that a view config cannot be used, and opens it', (t) => {
+  const page = openPage(t);
+  page.takeSent();
+  page.receive({ type: 'status', message: '', invalidViewConfig: 'Impact' });
+  assert.equal(page.find('#invalid-view-config').hidden, false);
+  assert.match(page.find('#invalid-view-config').textContent, /"Impact"/);
+  page.click('#invalid-view-config button');
+  assert.deepEqual(page.takeSent(), [{ type: 'openViewConfig', name: 'Impact' }]);
+
+  page.receive({ type: 'status', message: '' });
+  assert.equal(page.find('#invalid-view-config').hidden, true);
+});

@@ -7,10 +7,10 @@ select { box-sizing: border-box; min-width: 0; color: var(--vscode-dropdown-fore
 #branch-base[hidden] { display: none; }
 #base-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #base-name:empty { display: none; }
-#change-base { flex: 0 0 auto; padding: 0; color: var(--vscode-textLink-foreground); background: transparent; border: 0; cursor: pointer; font: inherit; }
-#change-base:hover { text-decoration: underline; }
-#change-base:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
-#warning { margin-top: 6px; color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
+.link { flex: 0 0 auto; padding: 0; color: var(--vscode-textLink-foreground); background: transparent; border: 0; cursor: pointer; font: inherit; }
+.link:hover { text-decoration: underline; }
+.link:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+#warning, #invalid-view-config { margin-top: 6px; color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
 #tooltip { position: fixed; z-index: 2; left: 8px; width: max-content; max-width: calc(100% - 16px); box-sizing: border-box; padding: 4px 8px; color: var(--vscode-editorHoverWidget-foreground); background: var(--vscode-editorHoverWidget-background); border: 1px solid var(--vscode-editorHoverWidget-border); border-radius: 3px; pointer-events: none; }
 #tooltip[hidden] { display: none; }
 #tooltip div { display: flex; gap: 8px; }

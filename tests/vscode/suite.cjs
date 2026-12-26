@@ -1,5 +1,6 @@
 // Runs inside VS Code. The tests build on each other, in this order.
 const assert = require('node:assert/strict');
+const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
 
@@ -71,6 +72,29 @@ const tests = {
     } finally {
       controller.dispose();
     }
+  },
+
+  async 'a new view config is opened, and its groups follow the file, also when Git ignores it'() {
+    const [folder] = vscode.workspace.workspaceFolders;
+    const root = folder.uri.fsPath;
+    const groups = () => user('evaluateInView', `[...view.querySelectorAll('.group .directory-label')].map((label) => label.textContent).join()`);
+    appendFileSync(path.join(root, '.git', 'info', 'exclude'), '\n.review-git-changes/\n');
+
+    void vscode.commands.executeCommand('reviewGitChanges.selectViewConfig');
+    await waitFor('the list is shown', () => user('getQuickInput'));
+    await user('typeText', 'New view config');
+    await user('pressEnter');
+    await waitFor('a name is proposed', async () => await user('getQuickInput') === 'Custom view');
+    await user('pressEnter');
+
+    const file = path.join(root, '.review-git-changes', 'Custom view.jsonc');
+    await waitFor('the file is open', () =>
+      path.relative(vscode.window.activeTextEditor?.document.uri.fsPath ?? '', file) === '');
+    assert.match(readFileSync(file, 'utf8'), /Specs/);
+    await waitFor('the groups are shown', async () => await groups() === 'Specs,Domain model,Generated code,Other');
+
+    writeFileSync(file, '{ "groups": [{ "name": "Source", "include": ["src/**"] }] }');
+    await waitFor('the groups follow the file', async () => await groups() === 'Source');
   },
 };
 

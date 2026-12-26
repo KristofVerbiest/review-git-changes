@@ -42,6 +42,9 @@ const vscode = {
   FileChangeType: { Changed: 1 },
   FileSystemError: { FileNotFound: (message) => new Error(message), NoPermissions: () => new Error('No permissions') },
   FileType: { File: 1 },
+  QuickPickItemKind: { Separator: -1, Default: 0 },
+  RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
+  ThemeIcon: class { constructor(id) { this.id = id; } },
   Uri,
   Range,
   CommentMode: { Editing: 0, Preview: 1 },
@@ -76,11 +79,35 @@ const vscode = {
         host.progressBars--;
       }
     },
+    showInputBox: async (options) => {
+      host.inputs.push(options);
+      return host.input === undefined ? options.value : host.input;
+    },
+    createQuickPick: () => {
+      const accepted = new EventEmitter();
+      const buttons = new EventEmitter();
+      const hidden = new EventEmitter();
+      const list = {
+        items: [], activeItems: [], selectedItems: [],
+        onDidAccept: accepted.event, onDidTriggerItemButton: buttons.event, onDidHide: hidden.event,
+        show: () => { host.list = list; },
+        hide: () => { host.list = undefined; hidden.fire(); },
+        dispose() {},
+        accept: (label) => { list.selectedItems = [list.items.find((item) => item.label === label)]; accepted.fire(); },
+        pressButton: (label) => { const item = list.items.find((candidate) => candidate.label === label); buttons.fire({ item, button: item.buttons[0] }); },
+      };
+      return list;
+    },
     showQuickPick: async (items) => items.find(({ label }) => label === host.pick),
   },
   workspace: {
     get workspaceFolders() { return [{ name: 'test', uri: Uri.file(host.root) }]; },
     getWorkspaceFolder: () => undefined,
+    createFileSystemWatcher: () => {
+      host.fileChanged = new EventEmitter();
+      const { event } = host.fileChanged;
+      return { onDidChange: event, onDidCreate: () => {}, onDidDelete: () => {}, dispose() {} };
+    },
     get textDocuments() { return host.textDocuments; },
   },
 };
@@ -122,6 +149,9 @@ async function openView(t, root, context = createContext()) {
   host.errors = [];
   host.answer = undefined;
   host.questions = [];
+  host.inputs = [];
+  host.input = undefined;
+  host.list = undefined;
   host.textDocuments = [];
   host.progressBars = 0;
   host.repository = {
@@ -162,7 +192,7 @@ async function openView(t, root, context = createContext()) {
   provider = new ChangeReviewViewProvider(context, comments, storage, documents);
   t.after(() => provider.dispose());
 
-  const shown = { controls: undefined, nodes: [], status: '', warning: undefined };
+  const shown = { controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined };
   const posted = [];
   let receive;
   provider.resolveWebviewView({
@@ -181,6 +211,7 @@ async function openView(t, root, context = createContext()) {
         if (message.type === 'status') {
           shown.status = message.message;
           shown.warning = message.warning;
+          shown.invalidViewConfig = message.invalidViewConfig;
         }
       },
     },
@@ -210,6 +241,17 @@ async function openView(t, root, context = createContext()) {
     /** Reads a read-only document, as VS Code does to show it. */
     read: async (uri) => Buffer.from(await documents.readFile(uri)).toString(),
     repositoryChanged: () => notifyRepositoryChanged(),
+    /** Reports that a view config was saved. */
+    viewConfigChanged: () => host.fileChanged.fire(),
+    /** Opens the list of view configs. */
+    openViewConfigs: async () => {
+      void provider.selectViewConfig();
+      await waitFor(() => host.list, 'the list of view configs is shown');
+      return host.list;
+    },
+    /** The questions for a text, and the answer to those that follow. The proposal is the default. */
+    inputs: host.inputs,
+    enter: (text) => { host.input = text; },
     files: () => flatten(shown.nodes),
     paths: () => flatten(shown.nodes).map((file) => file.path),
     waitFor,

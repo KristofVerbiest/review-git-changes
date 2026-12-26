@@ -61,6 +61,14 @@ class DevTools {
     })()`);
   }
 
+  /** The text in the list or question at the top of the window, or false when there is none. */
+  getQuickInput() {
+    return evaluate(this.window, `(() => {
+      const input = document.activeElement?.closest('.quick-input-widget')?.querySelector('input[type="text"], input:not([type])');
+      return input ? input.value || true : false;
+    })()`);
+  }
+
   async findTargets(type, url) {
     const targets = await (await fetch(`http://127.0.0.1:${this.port}/json/list`)).json();
     return targets.filter((target) => target.type === type && target.url.includes(url));

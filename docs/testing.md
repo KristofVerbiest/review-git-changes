@@ -33,7 +33,7 @@ Higher levels are more realistic, but slower. They have fewer tests.
 | Static | Both sides of the webview messages agree, and layers are respected | | | `npm run compile`, `layers` |
 | Pure logic | Rules for text, trees, groups, anchors, threads, keys and versions | | | `threadPlacement`, `diffContent`, `renames`, `repository`, `reviewCommentState`, `reviewGroups`, `reviewIdentity`, `reviewTree`, `version`, `viewConfig` |
 | Webview script | The view shows what it receives, and reports what the user does | The script and HTML of the view | Browser (jsdom), the extension | `webview` |
-| Storage | What is stored, refused and deleted | | VS Code storage | `reviewStorage` |
+| Storage | What is stored, refused and deleted | Files | VS Code storage | `reviewStorage`, `viewConfigFiles` |
 | Git | Git's output is understood correctly | Git, files | | `branchBase`, `comparison`, `lineChanges` |
 | Session | Loads, refreshes and fetches that overlap | | Git engine, storage | `reviewSession` |
 | Extension | The parts work together, from message to view, diff and storage | Git, files | VS Code | `reviewProvider`, `reviewDocuments`, `reviewPersistence` |

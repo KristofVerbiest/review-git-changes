@@ -1,11 +1,9 @@
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import type { BranchBase } from '../git/branchBase';
 import type { ThreadPlacement } from '../review/threadPlacement';
 import { GitComparisonEngine, type FileChange } from '../git/comparison';
 import { areContentsSupported } from '../core/diffContent';
-import { parseViewConfig, type GroupRule } from '../core/viewConfig';
 import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renames';
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
@@ -22,6 +20,7 @@ import {
   type Review,
   type ReviewSessionState,
 } from '../review/reviewSession';
+import { ViewConfigs, type ActiveViewConfig } from './viewConfigs';
 import { getWebviewHtml } from './webview';
 import type {
   SerializedChangeNode,
@@ -49,8 +48,15 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     private readonly comments: ReviewCommentController,
     private readonly storage: ReviewStorage,
     private readonly documents: ReviewDocuments,
-  ) {}
+  ) {
+    this.viewConfigs = new ViewConfigs(storage);
+  }
 
+  private readonly viewConfigs: ViewConfigs;
+  private invalidViewConfig: string | undefined;
+  /** Identifies the latest time that the view config was read. Earlier results are ignored. */
+  private viewConfigLoad = 0;
+  private viewConfigSubscription: vscode.Disposable | undefined;
   private view: vscode.WebviewView | undefined;
   private session: ReviewSession | undefined;
   private rootPath = '';
@@ -97,6 +103,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     this.refreshTimer = undefined;
     this.repositorySubscription?.dispose();
     this.repositorySubscription = undefined;
+    this.viewConfigSubscription?.dispose();
+    this.viewConfigSubscription = undefined;
     this.session?.dispose();
     this.session = undefined;
     this.showLoading(false);
@@ -132,6 +140,9 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       }
       case 'changeBase':
         await this.changeBase(session);
+        return;
+      case 'openViewConfig':
+        await this.viewConfigs.open(this.rootPath, message.name);
         return;
       case 'moreCommits':
         await session.loadMoreCommits();
@@ -232,10 +243,15 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       () => this.postState(),
       (reviewKey) => this.documents.findOpenChanges(reviewKey),
     );
-    session.setGroupRules(await readGroupRules(selected.rootPath));
+    this.useViewConfig(session, await this.viewConfigs.load(selected.rootPath));
     this.rootPath = selected.rootPath;
     this.session = session;
     this.watchRepository(selected, session);
+    this.viewConfigSubscription?.dispose();
+    this.viewConfigSubscription = this.viewConfigs.watch(
+      selected.rootPath,
+      () => void this.loadViewConfig(session),
+    );
     void session.select(this.storage.getLastReview(selected.rootPath) ?? {}).catch((error: unknown) => this.reportError(error));
   }
 
@@ -355,10 +371,39 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       }
       this.refreshTimer = setTimeout(() => {
         this.refreshTimer = undefined;
-        void readGroupRules(this.rootPath).then((rules) => session.setGroupRules(rules));
+        void this.loadViewConfig(session);
         void session.refresh();
       }, refreshDebounceMilliseconds);
     });
+  }
+
+  /** Reads the active view config again, and uses it for the review that is shown. */
+  private async loadViewConfig(session: ReviewSession): Promise<void> {
+    const load = ++this.viewConfigLoad;
+    const config = await this.viewConfigs.load(this.rootPath);
+    if (load === this.viewConfigLoad && session === this.session) {
+      this.useViewConfig(session, config);
+      this.postState();
+    }
+  }
+
+  private useViewConfig(session: ReviewSession, { groups, invalidName }: ActiveViewConfig): void {
+    this.invalidViewConfig = invalidName;
+    session.setGroupRules(groups);
+  }
+
+  /** Lets the user choose, create or edit a view config. */
+  async selectViewConfig(): Promise<void> {
+    try {
+      await this.openSession();
+      const { session } = this;
+      if (!session) {
+        throw new Error(this.openingMessage || 'No Git repository open');
+      }
+      await this.viewConfigs.choose(this.rootPath, () => this.loadViewConfig(session));
+    } catch (error) {
+      this.reportError(error);
+    }
   }
 
   /** Finds files in the current review and loads their contents. */
@@ -452,7 +497,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     try {
       await showProgress(async () => {
         if (this.session) {
-          this.session.setGroupRules(await readGroupRules(this.rootPath));
+          await this.loadViewConfig(this.session);
           await this.session.update();
         } else {
           await this.openSession();
@@ -582,6 +627,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       type: 'status',
       message: state ? state.message : this.openingMessage,
       warning: state?.warning,
+      invalidViewConfig: state ? this.invalidViewConfig : undefined,
     });
     this.showLoading(state ? state.loading ?? false : this.isOpening);
   }
@@ -614,13 +660,6 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
     void vscode.window.showErrorMessage(message);
   }
-}
-
-/** Temporary, to try out groups: always uses this file, until a view config can be chosen. */
-async function readGroupRules(rootPath: string): Promise<readonly GroupRule[]> {
-  const file = path.join(rootPath, '.review-git-changes', 'Custom view.jsonc');
-  const text = await readFile(file, 'utf8').catch(() => undefined);
-  return text === undefined ? [] : parseViewConfig(text)?.groups ?? [];
 }
 
 function toLoadedReview(session: ReviewSession, rootPath: string): LoadedReview {
