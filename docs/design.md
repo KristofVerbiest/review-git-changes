@@ -386,3 +386,5 @@ In the same blocks as the [concepts](#concepts), and one for loading.
 
 - **Keep view configs in files in the repository.** Their patterns depend on its folders. People and
   agents can edit, review and share a file with the tools they have, so the view needs no editor for it.
+- **Show the menu with view configs inside the view.** Its icon is in the title bar, but VS Code cannot
+  list files in a menu there, and shows its own picker far from the icon.

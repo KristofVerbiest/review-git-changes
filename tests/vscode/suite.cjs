@@ -80,7 +80,16 @@ const tests = {
     const groups = () => user('evaluateInView', `[...view.querySelectorAll('.group .directory-label')].map((label) => label.textContent).join()`);
     appendFileSync(path.join(root, '.git', 'info', 'exclude'), '\n.review-git-changes/\n');
 
-    await user('evaluateInView', `view.querySelector('#view-config').click()`);
+    const isMenuOpen = () => user('evaluateInView', `!view.querySelector('#view-config-menu').hidden`);
+    await user('clickTitleIcon', 'Select View Config');
+    await waitFor('the menu is open', isMenuOpen);
+    await user('clickTitleIcon', 'Select View Config');
+    await waitFor('the menu is closed', async () => !await isMenuOpen());
+    // A second click must not close the menu and open it again.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.equal(await isMenuOpen(), false);
+    await user('clickTitleIcon', 'Select View Config');
+    await waitFor('the menu is open again', isMenuOpen);
     await user('evaluateInView', `view.querySelector('#view-config-menu .menu-row:last-child button').click()`);
     await waitFor('a name is proposed', async () => await user('getQuickInput') === 'Custom view');
     await user('pressEnter');

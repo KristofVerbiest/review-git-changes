@@ -14,7 +14,6 @@ const branchBase = /** @type {HTMLElement} */ (document.getElementById('branch-b
 const baseName = /** @type {HTMLElement} */ (document.getElementById('base-name'));
 const changeBase = /** @type {HTMLElement} */ (document.getElementById('change-base'));
 const commit = /** @type {HTMLSelectElement} */ (document.getElementById('commit'));
-const viewConfig = /** @type {HTMLElement} */ (document.getElementById('view-config'));
 const viewConfigMenu = /** @type {HTMLElement} */ (document.getElementById('view-config-menu'));
 const warning = /** @type {HTMLElement} */ (document.getElementById('warning'));
 const invalidViewConfig = /** @type {HTMLElement} */ (document.getElementById('invalid-view-config'));
@@ -519,8 +518,6 @@ window.addEventListener('keydown', (event) => {
 /** @param {ViewConfigList} list */
 function showViewConfigs({ names, active }) {
   closeViewConfigs();
-  viewConfig.title = 'View config: ' + (active ?? 'Default view');
-  viewConfig.setAttribute('aria-label', viewConfig.title);
   const separator = document.createElement('div');
   separator.className = 'menu-separator';
   separator.setAttribute('role', 'separator');
@@ -580,7 +577,6 @@ function createMenuButton(iconName, label, message) {
   }
   button.addEventListener('click', () => {
     closeViewConfigs();
-    viewConfig.focus();
     vscode.postMessage(message);
   });
   return button;
@@ -588,29 +584,34 @@ function createMenuButton(iconName, label, message) {
 
 function closeViewConfigs() {
   viewConfigMenu.hidden = true;
-  viewConfig.setAttribute('aria-expanded', 'false');
 }
 
-viewConfig.addEventListener('click', () => {
-  if (!viewConfigMenu.hidden) {
+/** When the menu closed because it lost the focus. */
+let focusLostAt = -Infinity;
+
+function toggleViewConfigs() {
+  // A click on the icon in the title bar first takes the focus, which already closes the menu.
+  const isJustClosed = performance.now() - focusLostAt < 500;
+  if (!viewConfigMenu.hidden || isJustClosed) {
     closeViewConfigs();
     return;
   }
   viewConfigMenu.hidden = false;
-  viewConfig.setAttribute('aria-expanded', 'true');
   /** @type {HTMLElement | null} */ (viewConfigMenu.querySelector('[aria-checked="true"]'))?.focus();
-});
+}
+
 // Also happens when the user clicks somewhere else, or in another part of VS Code.
 viewConfigMenu.addEventListener('focusout', (event) => {
   const next = /** @type {Node | null} */ (event.relatedTarget);
-  if (!viewConfigMenu.contains(next) && !viewConfig.contains(next)) closeViewConfigs();
+  if (viewConfigMenu.hidden || viewConfigMenu.contains(next)) return;
+  closeViewConfigs();
+  focusLostAt = performance.now();
 });
 viewConfigMenu.addEventListener('keydown', (event) => {
   const rows = [...viewConfigMenu.querySelectorAll('.menu-row')];
   const row = findClosest(event.target, '.menu-row');
   if (event.key === 'Escape') {
     closeViewConfigs();
-    viewConfig.focus();
   } else if (row && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
     const step = event.key === 'ArrowDown' ? 1 : rows.length - 1;
     rows[(rows.indexOf(row) + step) % rows.length].querySelector('button')?.focus();
@@ -651,6 +652,8 @@ window.addEventListener('message', (event) => {
     baseName.textContent = message.base ? 'vs ' + message.base.name : '';
     baseName.title = baseName.textContent;
     showCommits(message);
+  } else if (message.type === 'toggleViewConfigMenu') {
+    toggleViewConfigs();
   } else if (message.type === 'viewConfigs') {
     showViewConfigs(message);
   } else if (message.type === 'nodes') {

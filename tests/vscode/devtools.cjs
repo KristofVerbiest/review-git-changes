@@ -41,6 +41,22 @@ class DevTools {
     return undefined;
   }
 
+  /** Clicks an icon in the title bar of a view with the mouse, which also moves the focus. */
+  async clickTitleIcon(label) {
+    const position = await evaluate(this.window, `(() => {
+      const icon = document.querySelector('.pane-header .action-label[aria-label^="${label}"], .composite.title .action-label[aria-label^="${label}"]');
+      const box = icon?.getBoundingClientRect();
+      return box && { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    })()`);
+    if (!position) {
+      throw new Error(`No icon "${label}" in a title bar.`);
+    }
+    await send(this.window, 'Input.dispatchMouseEvent', { type: 'mouseMoved', ...position });
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await send(this.window, 'Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, ...position });
+    }
+  }
+
   typeText(text) {
     return send(this.window, 'Input.insertText', { text });
   }

@@ -399,6 +399,14 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
   }
 
+  /** The icon is in the title bar, but VS Code can only show the menu inside the view. */
+  async toggleViewConfigMenu(): Promise<void> {
+    // The menu closes when the view loses the focus, so give it the focus first.
+    await vscode.commands.executeCommand(`${viewId}.focus`);
+    const message: ViewMessage = { type: 'toggleViewConfigMenu' };
+    await this.view?.webview.postMessage(message);
+  }
+
   private applyViewConfigs(session: ReviewSession, loaded: LoadedViewConfigs): void {
     this.loadedViewConfigs = loaded;
     session.setGroupRules(loaded.groups);

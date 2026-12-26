@@ -30,8 +30,13 @@ export interface ViewConfigList {
   readonly active?: string;
 }
 
+/** Opens the menu with view configs, or closes it. Sent when the user clicks its icon in the title bar. */
+export interface ToggleViewConfigMenu {
+  readonly type: 'toggleViewConfigMenu';
+}
+
 /** What the extension sends to the view. */
-export type ViewMessage = ViewControls | ViewConfigList | ViewNodes | ViewStatus;
+export type ViewMessage = ToggleViewConfigMenu | ViewControls | ViewConfigList | ViewNodes | ViewStatus;
 
 /** What the view sends to the extension. */
 export type WebviewMessage =
