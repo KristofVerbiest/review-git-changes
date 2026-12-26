@@ -20,6 +20,7 @@ import {
   type Review,
   type ReviewSessionState,
 } from '../review/reviewSession';
+import { ViewConfigs, type LoadedViewConfigs } from './viewConfigs';
 import { getWebviewHtml } from './webview';
 import type {
   SerializedChangeNode,
@@ -29,6 +30,8 @@ import type {
 } from './webviewMessages';
 import {
   allChangesNodeId,
+  findFileNodes,
+  findNode,
   getDirectoryCheckState,
   getFileNodes,
   type FileNode,
@@ -37,6 +40,7 @@ import {
 
 export const viewId = 'reviewGitChanges.changes';
 const refreshDebounceMilliseconds = 300;
+const allChangesLabel = 'All changes';
 
 export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   constructor(
@@ -44,8 +48,15 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     private readonly comments: ReviewCommentController,
     private readonly storage: ReviewStorage,
     private readonly documents: ReviewDocuments,
-  ) {}
+  ) {
+    this.viewConfigs = new ViewConfigs(storage);
+  }
 
+  private readonly viewConfigs: ViewConfigs;
+  private loadedViewConfigs: LoadedViewConfigs = { names: [], groups: [] };
+  /** Identifies the latest time that the view configs were read. Earlier results are ignored. */
+  private viewConfigLoad = 0;
+  private viewConfigSubscription: vscode.Disposable | undefined;
   private view: vscode.WebviewView | undefined;
   private session: ReviewSession | undefined;
   private rootPath = '';
@@ -92,6 +103,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     this.refreshTimer = undefined;
     this.repositorySubscription?.dispose();
     this.repositorySubscription = undefined;
+    this.viewConfigSubscription?.dispose();
+    this.viewConfigSubscription = undefined;
     this.session?.dispose();
     this.session = undefined;
     this.showLoading(false);
@@ -128,6 +141,21 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       case 'changeBase':
         await this.changeBase(session);
         return;
+      case 'useViewConfig':
+        await this.viewConfigs.use(this.rootPath, message.name);
+        await this.loadViewConfigs(session);
+        return;
+      case 'createViewConfig': {
+        const name = await this.viewConfigs.create(this.rootPath);
+        if (name !== undefined) {
+          await this.loadViewConfigs(session);
+          await this.viewConfigs.open(this.rootPath, name);
+        }
+        return;
+      }
+      case 'openViewConfig':
+        await this.viewConfigs.open(this.rootPath, message.name);
+        return;
       case 'moreCommits':
         await session.loadMoreCommits();
         return;
@@ -145,7 +173,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         return;
       }
       case 'openDirectory':
-        await this.openDirectoryDiff(session, message.path);
+        await this.openDirectoryDiff(session, message.id);
         return;
       case 'check':
         try {
@@ -227,9 +255,15 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       () => this.postState(),
       (reviewKey) => this.documents.findOpenChanges(reviewKey),
     );
+    this.applyViewConfigs(session, await this.viewConfigs.load(selected.rootPath));
     this.rootPath = selected.rootPath;
     this.session = session;
     this.watchRepository(selected, session);
+    this.viewConfigSubscription?.dispose();
+    this.viewConfigSubscription = this.viewConfigs.watch(
+      selected.rootPath,
+      () => void this.loadViewConfigs(session),
+    );
     void session.select(this.storage.getLastReview(selected.rootPath) ?? {}).catch((error: unknown) => this.reportError(error));
   }
 
@@ -243,11 +277,14 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     const placements = this.documents.placeThreads(review);
     const nodes: SerializedTreeNode[] = [];
     const children = this.serializeNodes(review.tree, review, placements);
-    if (children.length > 0) {
+    if (review.tree.some(({ kind }) => kind === 'group')) {
+      // Groups are reviewed one by one, so there is no row for all changes.
+      nodes.push(...children);
+    } else if (children.length > 0) {
       nodes.push({
         kind: 'directory',
         id: allChangesNodeId,
-        label: 'All changes',
+        label: allChangesLabel,
         path: '',
         ...getDirectoryCheckState(children),
         children,
@@ -259,7 +296,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       nodes.push({
         kind: 'comments',
         id: 'comments:other-files',
-        label: 'Other files with comments',
+        label: 'Unchanged files with comments',
         children: this.serializeNodes(commentedFiles, review, placements),
       });
     }
@@ -278,6 +315,19 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       }
     }
     return nodes.map((node): SerializedChangeNode => {
+      if (node.kind === 'group') {
+        const children = this.serializeNodes(node.children, review, placements);
+        return {
+          kind: 'group',
+          id: node.id,
+          label: node.label,
+          collapsed: node.collapsed,
+          // A file with staged and unstaged changes is listed twice, but is one file.
+          fileCount: new Set(getFileNodes(node.children).map((file) => file.path)).size,
+          ...getDirectoryCheckState(children),
+          children,
+        };
+      }
       if (node.kind === 'directory') {
         const children = this.serializeNodes(node.children, review, placements);
         return {
@@ -333,9 +383,33 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       }
       this.refreshTimer = setTimeout(() => {
         this.refreshTimer = undefined;
+        void this.loadViewConfigs(session);
         void session.refresh();
       }, refreshDebounceMilliseconds);
     });
+  }
+
+  /** Reads the view configs again, and uses the active one for the review that is shown. */
+  private async loadViewConfigs(session: ReviewSession): Promise<void> {
+    const load = ++this.viewConfigLoad;
+    const loaded = await this.viewConfigs.load(this.rootPath);
+    if (load === this.viewConfigLoad && session === this.session) {
+      this.applyViewConfigs(session, loaded);
+      this.postState();
+    }
+  }
+
+  /** The icon is in the title bar, but VS Code can only show the menu inside the view. */
+  async toggleViewConfigMenu(): Promise<void> {
+    // The menu closes when the view loses the focus, so give it the focus first.
+    await vscode.commands.executeCommand(`${viewId}.focus`);
+    const message: ViewMessage = { type: 'toggleViewConfigMenu' };
+    await this.view?.webview.postMessage(message);
+  }
+
+  private applyViewConfigs(session: ReviewSession, loaded: LoadedViewConfigs): void {
+    this.loadedViewConfigs = loaded;
+    session.setGroupRules(loaded.groups);
   }
 
   /** Finds files in the current review and loads their contents. */
@@ -394,13 +468,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
   }
 
-  private async openDirectoryDiff(session: ReviewSession, directoryPath: string): Promise<void> {
-    const directoryLabel = path.posix.basename(directoryPath) || 'All changes';
+  private async openDirectoryDiff(session: ReviewSession, id: string): Promise<void> {
+    const getTree = () => session.state.review?.tree ?? [];
+    const directoryLabel = findNode(getTree(), id)?.label ?? allChangesLabel;
     const { review, changes: allChanges } = await this.loadFiles(session, () =>
-      session.getFiles(directoryPath).filter(({ change }) => !change.unsupported));
-    if (session.getFiles(directoryPath).length === 0) {
-      throw new Error(`No changes in "${directoryLabel}"`);
-    }
+      findFileNodes(getTree(), id).filter(({ change }) => !change.unsupported));
 
     const changes = allChanges.filter((change) => {
       const contents = review.contents.get(change);
@@ -431,6 +503,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     try {
       await showProgress(async () => {
         if (this.session) {
+          await this.loadViewConfigs(this.session);
           await this.session.update();
         } else {
           await this.openSession();
@@ -544,9 +617,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   }
 
   private postState(): void {
+    const { names, active, isInvalid } = this.loadedViewConfigs;
     const state: ReviewSessionState | undefined = this.session?.state;
     if (state) {
       this.post({ type: 'controls', ...state.target, ...state.options });
+      this.post({ type: 'viewConfigs', names, active });
     }
     if (state?.review) {
       this.documents.refresh(state.review);
@@ -560,6 +635,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       type: 'status',
       message: state ? state.message : this.openingMessage,
       warning: state?.warning,
+      invalidViewConfig: state && isInvalid ? active : undefined,
     });
     this.showLoading(state ? state.loading ?? false : this.isOpening);
   }

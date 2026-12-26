@@ -4,6 +4,8 @@ import type { WebviewMessage } from '../src/vscode/webviewMessages';
 interface ViewState {
   readonly selectedKey?: string;
   readonly collapsedKeys?: readonly string[];
+  /** The groups that start closed, but that the user opened. */
+  readonly expandedKeys?: readonly string[];
 }
 
 declare global {

@@ -2,7 +2,8 @@
  * @import { RenamedPath } from '../src/git/renames'
  * @import { ComparisonMode, FileChangeStatus, StagingState } from '../src/git/comparison'
  * @import {
- *   SerializedChangeNode, SerializedTreeNode, ViewControls, ViewMessage,
+ *   SerializedChangeNode, SerializedTreeNode, ViewConfigList, ViewControls, ViewMessage,
+ *   WebviewMessage,
  * } from '../src/vscode/webviewMessages'
  */
 
@@ -13,7 +14,9 @@ const branchBase = /** @type {HTMLElement} */ (document.getElementById('branch-b
 const baseName = /** @type {HTMLElement} */ (document.getElementById('base-name'));
 const changeBase = /** @type {HTMLElement} */ (document.getElementById('change-base'));
 const commit = /** @type {HTMLSelectElement} */ (document.getElementById('commit'));
+const viewConfigMenu = /** @type {HTMLElement} */ (document.getElementById('view-config-menu'));
 const warning = /** @type {HTMLElement} */ (document.getElementById('warning'));
+const invalidViewConfig = /** @type {HTMLElement} */ (document.getElementById('invalid-view-config'));
 const status = /** @type {HTMLElement} */ (document.getElementById('status'));
 const tree = /** @type {HTMLElement} */ (document.getElementById('tree'));
 const tooltip = /** @type {HTMLElement} */ (document.getElementById('tooltip'));
@@ -24,6 +27,8 @@ let mouseX = 0;
 let tooltipTimer;
 let selectedKey = vscode.getState()?.selectedKey;
 const collapsedKeys = new Set(vscode.getState()?.collapsedKeys);
+/** Groups can start closed, so it is also remembered which of those the user opened. */
+const expandedKeys = new Set(vscode.getState()?.expandedKeys);
 
 /**
  * Events and the focus are always on elements in this view.
@@ -36,7 +41,7 @@ function findClosest(target, selector) {
 }
 
 function saveState() {
-  vscode.setState({ selectedKey, collapsedKeys: [...collapsedKeys] });
+  vscode.setState({ selectedKey, collapsedKeys: [...collapsedKeys], expandedKeys: [...expandedKeys] });
 }
 
 function updateVisibility() {
@@ -153,15 +158,15 @@ function showNodes(nodes) {
   (button ?? target)?.focus({ preventScroll: true });
 }
 
-/** @param {HTMLElement} row */
+/** @param {HTMLElement} [row] The row to select, or nothing to only clear the selection. */
 function selectRow(row) {
   tree.querySelectorAll('.selected').forEach((selected) => {
     selected.classList.remove('selected');
     selected.removeAttribute('aria-selected');
   });
-  selectedKey = row.dataset.treeKey;
-  row.classList.add('selected');
-  row.setAttribute('aria-selected', 'true');
+  selectedKey = row?.dataset.treeKey;
+  row?.classList.add('selected');
+  row?.setAttribute('aria-selected', 'true');
   saveState();
 }
 
@@ -182,19 +187,26 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
   const list = document.createElement('ul');
   for (const node of nodes) {
     const item = document.createElement('li');
-    if (node.kind !== 'file') {
-      const isGroup = node.kind === 'comments';
+    if (node.kind === 'group') item.className = 'group-card';
+    if (node.kind === 'group' && node.fileCount === 0) {
+      item.append(createEmptyGroup(node, depth));
+    } else if (node.kind !== 'file') {
+      const isComments = node.kind === 'comments';
       // The root with all changes always stays open.
-      const isRoot = !isGroup && node.path === '';
+      const isRoot = node.kind === 'directory' && node.path === '';
+      const startsClosed = node.kind === 'group' && node.collapsed;
       const directoryRow = document.createElement('div');
       directoryRow.className = 'directory-row';
-      if (!isGroup) directoryRow.append(createReviewCheckbox(node, depth));
+      if (!isComments) directoryRow.append(createReviewCheckbox(node, depth));
       const details = document.createElement('details');
       details.className = 'directory-details';
-      details.open = isRoot || !collapsedKeys.has(node.id);
+      details.open = isRoot || (startsClosed ? expandedKeys.has(node.id) : !collapsedKeys.has(node.id));
       details.addEventListener('toggle', () => {
-        if (details.open) collapsedKeys.delete(node.id);
-        else collapsedKeys.add(node.id);
+        const [changed, isChanged] = startsClosed
+          ? [expandedKeys, details.open]
+          : [collapsedKeys, !details.open];
+        if (isChanged) changed.add(node.id);
+        else changed.delete(node.id);
         saveState();
       });
       const summary = document.createElement('summary');
@@ -213,18 +225,23 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       const label = document.createElement('span');
       label.className = 'directory-label';
       label.textContent = node.label;
-      if (isGroup) {
+      if (isComments) {
         summary.title = 'Unchanged files with open comments';
       } else {
-        summary.dataset.path = node.path;
+        summary.dataset.id = node.id;
         summary.title = isRoot
           ? 'Open all changes'
-          : 'Open folder changes';
+          : 'Open ' + (node.kind === 'group' ? 'group' : 'folder') + ' changes';
       }
       if (!isRoot) summary.append(chevron);
-      summary.append(label);
+      if (node.kind === 'group') {
+        summary.classList.add('group');
+        summary.append(...createGroupLabel(node, label));
+      } else {
+        summary.append(label);
+      }
       details.append(summary);
-      renderNodes(node.children, details, depth + 1, !isGroup);
+      renderNodes(node.children, details, depth + 1, !isComments);
       directoryRow.append(details);
       item.append(directoryRow);
     } else {
@@ -317,6 +334,38 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
     list.append(item);
   }
   parent.append(list);
+}
+
+/**
+ * @param {Extract<SerializedChangeNode, { kind: 'group' }>} group
+ * @param {HTMLElement} label
+ */
+function createGroupLabel(group, label) {
+  const icon = document.createElement('span');
+  icon.className = 'codicon codicon-layers';
+  icon.setAttribute('aria-hidden', 'true');
+  const count = document.createElement('span');
+  count.className = 'group-count';
+  count.textContent = String(group.fileCount);
+  count.title = group.fileCount + (group.fileCount === 1 ? ' file' : ' files');
+  count.setAttribute('aria-label', count.title);
+  return [icon, label, count];
+}
+
+/**
+ * A group without files has nothing to open, tick or fold.
+ * @param {Extract<SerializedChangeNode, { kind: 'group' }>} group
+ * @param {number} depth
+ */
+function createEmptyGroup(group, depth) {
+  const row = document.createElement('div');
+  row.className = 'group empty';
+  setRowIndent(row, depth);
+  const label = document.createElement('span');
+  label.className = 'directory-label';
+  label.textContent = group.label;
+  row.append(...createGroupLabel(group, label));
+  return row;
 }
 
 /** @type {Partial<Record<FileChangeStatus, string>>} */
@@ -421,10 +470,11 @@ tree.addEventListener('click', (event) => {
     const toggles = summary.querySelector('.chevron')
       && (event.detail === 0 || findClosest(event.target, '.chevron'));
     if (!toggles) {
-      selectRow(summary);
+      // A group opens like a folder, but cannot be selected.
+      selectRow(summary.classList.contains('group') ? undefined : summary);
       event.preventDefault();
-      const { path } = summary.dataset;
-      if (path !== undefined) vscode.postMessage({ type: 'openDirectory', path });
+      const { id } = summary.dataset;
+      if (id !== undefined) vscode.postMessage({ type: 'openDirectory', id });
     }
   }
   if (openFile && fileRow) {
@@ -465,6 +515,124 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') hideTooltip();
 });
 
+/** @param {ViewConfigList} list */
+function showViewConfigs({ names, active }) {
+  closeViewConfigs();
+  const separator = document.createElement('div');
+  separator.className = 'menu-separator';
+  separator.setAttribute('role', 'separator');
+  viewConfigMenu.replaceChildren(
+    createMenuRow(createUseButton('Default view', undefined, active === undefined)),
+    ...names.map((name) => {
+      const edit = createMenuButton('edit', '', { type: 'openViewConfig', name });
+      edit.title = 'Edit';
+      edit.setAttribute('aria-label', 'Edit ' + name);
+      return createMenuRow(createUseButton(name, name, name === active), edit);
+    }),
+    separator,
+    createMenuRow(createMenuButton('add', 'New view config...', { type: 'createViewConfig' })),
+  );
+}
+
+/** @param {HTMLElement[]} buttons */
+function createMenuRow(...buttons) {
+  const row = document.createElement('div');
+  row.className = 'menu-row';
+  row.setAttribute('role', 'none');
+  row.append(...buttons);
+  return row;
+}
+
+/**
+ * @param {string} label
+ * @param {string | undefined} name
+ * @param {boolean} isActive
+ */
+function createUseButton(label, name, isActive) {
+  const button = createMenuButton(isActive ? 'check' : 'blank', label, { type: 'useViewConfig', name });
+  button.setAttribute('role', 'menuitemradio');
+  button.setAttribute('aria-checked', String(isActive));
+  return button;
+}
+
+/**
+ * @param {string} iconName
+ * @param {string} label
+ * @param {WebviewMessage} message
+ */
+function createMenuButton(iconName, label, message) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.tabIndex = -1;
+  button.setAttribute('role', 'menuitem');
+  const icon = document.createElement('span');
+  icon.className = 'codicon codicon-' + iconName;
+  icon.setAttribute('aria-hidden', 'true');
+  button.append(icon);
+  if (label) {
+    const text = document.createElement('span');
+    text.className = 'menu-label';
+    text.textContent = label;
+    button.append(text);
+  }
+  button.addEventListener('click', () => {
+    closeViewConfigs();
+    vscode.postMessage(message);
+  });
+  return button;
+}
+
+function closeViewConfigs() {
+  viewConfigMenu.hidden = true;
+}
+
+/** When the menu closed because it lost the focus. */
+let focusLostAt = -Infinity;
+
+function toggleViewConfigs() {
+  // A click on the icon in the title bar first takes the focus, which already closes the menu.
+  const isJustClosed = performance.now() - focusLostAt < 500;
+  if (!viewConfigMenu.hidden || isJustClosed) {
+    closeViewConfigs();
+    return;
+  }
+  viewConfigMenu.hidden = false;
+  /** @type {HTMLElement | null} */ (viewConfigMenu.querySelector('[aria-checked="true"]'))?.focus();
+}
+
+// Also happens when the user clicks somewhere else, or in another part of VS Code.
+viewConfigMenu.addEventListener('focusout', (event) => {
+  const next = /** @type {Node | null} */ (event.relatedTarget);
+  if (viewConfigMenu.hidden || viewConfigMenu.contains(next)) return;
+  closeViewConfigs();
+  focusLostAt = performance.now();
+});
+viewConfigMenu.addEventListener('keydown', (event) => {
+  const rows = [...viewConfigMenu.querySelectorAll('.menu-row')];
+  const row = findClosest(event.target, '.menu-row');
+  if (event.key === 'Escape') {
+    closeViewConfigs();
+  } else if (row && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+    const step = event.key === 'ArrowDown' ? 1 : rows.length - 1;
+    rows[(rows.indexOf(row) + step) % rows.length].querySelector('button')?.focus();
+  } else if (row && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+    const buttons = row.querySelectorAll('button');
+    buttons[event.key === 'ArrowRight' ? buttons.length - 1 : 0].focus();
+  } else {
+    return;
+  }
+  event.preventDefault();
+});
+
+/** @param {string | undefined} name */
+function showInvalidViewConfig(name) {
+  invalidViewConfig.hidden = name === undefined;
+  if (name === undefined) return;
+  const [text, open] = invalidViewConfig.children;
+  text.textContent = '⚠ Cannot use view config "' + name + '".';
+  /** @type {HTMLElement} */ (open).onclick = () => vscode.postMessage({ type: 'openViewConfig', name });
+}
+
 function sendTarget() {
   vscode.postMessage({
     type: 'target',
@@ -484,6 +652,10 @@ window.addEventListener('message', (event) => {
     baseName.textContent = message.base ? 'vs ' + message.base.name : '';
     baseName.title = baseName.textContent;
     showCommits(message);
+  } else if (message.type === 'toggleViewConfigMenu') {
+    toggleViewConfigs();
+  } else if (message.type === 'viewConfigs') {
+    showViewConfigs(message);
   } else if (message.type === 'nodes') {
     showNodes(message.nodes);
   } else if (message.type === 'status') {
@@ -491,6 +663,7 @@ window.addEventListener('message', (event) => {
     warning.hidden = !message.warning;
     warning.textContent = message.warning ? '⚠ ' + message.warning.text : '';
     warning.title = message.warning ? message.warning.details : '';
+    showInvalidViewConfig(message.invalidViewConfig);
   }
 });
 

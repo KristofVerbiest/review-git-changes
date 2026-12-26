@@ -49,8 +49,15 @@ flowchart TD
 
 ## Concepts
 
-Everything belongs to a **review**: what is reviewed, what changed, which files are reviewed, and
-the comment threads.
+There are two kinds:
+
+- [The review](#the-review): what the user works on, from choosing what to review to commenting.
+- [Configuration](#configuration): what the user sets up once, and then applies to every review.
+
+### The review
+
+Everything in this part belongs to a **review**: what is reviewed, what changed, which files are
+reviewed, and the comment threads.
 
 ```mermaid
 flowchart TD
@@ -79,7 +86,7 @@ flowchart TD
 - A review is loaded again when something changes in the repository. What is stored is found again
   by its **review key**, which identifies the review by its target.
 
-### 1 Choosing what to review
+#### 1 Choosing what to review
 
 | Term | Meaning |
 | --- | --- |
@@ -87,7 +94,7 @@ flowchart TD
 | Review target | What the user chose to review: the mode, with the branch or commit. Enough to open the same review again |
 | Base | The branch that a branch is compared with |
 
-### 2 Reviewing the changes
+#### 2 Reviewing the changes
 
 | Term | Meaning |
 | --- | --- |
@@ -104,13 +111,25 @@ What the two sides are in each mode:
 | Branch | Where the branch split off from its base | The last commit of the branch |
 | Commit | Its first parent, or nothing for the first commit | The commit |
 
-### 3 Commenting
+#### 3 Commenting
 
 | Term | Meaning |
 | --- | --- |
 | Comment thread | A comment with its replies, on one side of a file. Called "thread" for short |
 | Thread anchor | The commented lines and a few lines around them. Stored with the thread, to show it at the right lines after the code changes |
 | Outdated thread | A thread whose commented code is gone. It is shown near the lines that were around it |
+
+### Configuration
+
+A view config belongs to the repository, not to a review. It only changes how the changed files are
+arranged in the view.
+
+| Term | Meaning |
+| --- | --- |
+| View config | A file in the repository that says how the changed files are shown. For now, only an ordered list of group rules |
+| Group rule | The name of a group, with patterns that decide which files are in it. The first rule that matches a file counts |
+| Group | What the user sees: changed files that belong together, in their folders. Files that match no rule are in the group "Other" |
+| Default view | The changed files in their folders, without a view config. Only this one has a row for all changes |
 
 ## Layers
 
@@ -143,9 +162,9 @@ layer can use `core/`.
 
 | Folder | Responsible for | Does not |
 | --- | --- | --- |
-| `core/` | Decoding text, finding commented code again, changing threads | Know about Git, storage or VS Code |
+| `core/` | Decoding text, finding commented code again, changing threads, reading the text of a view config | Know about Git, storage or VS Code |
 | `git/` | Running Git commands, and turning their output into comparisons and file contents | Know about comments or reviewed files |
-| `storage/` | Saving comment threads, reviewed files and choices, and the keys to find them | Decide what they mean for a review |
+| `storage/` | Saving comment threads, reviewed files and choices, and the keys to find them. Reading and creating the files of view configs | Decide what they mean for a review |
 | `review/` | Combining a comparison with what is stored, and keeping it up to date | Know how a review is shown |
 | `vscode/` | The view, diffs, comment threads and Copilot tools | Contain logic that can work without VS Code |
 | `media/` | Drawing the view and reporting what the user does in it | Keep review state, or decide what to show |
@@ -162,6 +181,7 @@ In `core/`:
 - **`threadAnchor`**: finds commented lines again, and moves lines along with edits.
 - **`reviewCommentState`**: the stored form of a thread, and the changes that can be made to it.
 - **`diffContent`**: decides what counts as text, and holds the text of open diffs.
+- **`viewConfig`**: turns the text of a view config into rules for groups, or refuses it.
 
 In `git/`:
 
@@ -178,12 +198,14 @@ In `storage/`:
 
 - **`reviewStorage`**: reads and writes everything that is remembered, and checks its version.
 - **`reviewIdentity`**: describes how to find a review again: its target and its key.
+- **`viewConfigFiles`**: lists, reads and creates the files of view configs. Never overwrites one.
 
 In `review/`:
 
 - **`reviewSession`**: owns the current review of one repository. The only module that decides
   when to load, refresh or fetch, and which result is still wanted.
 - **`reviewTree`**: orders files in folders, and identifies the content that was reviewed.
+- **`reviewGroups`**: divides files into groups with the rules of a view config.
 - **`threadPlacement`**: decides in which files a thread is shown, and where.
 
 In `vscode/`:
@@ -194,6 +216,8 @@ In `vscode/`:
 - **`reviewComments`**: owns the comment threads on the screen, and saves what users and agents
   write in them.
 - **`reviewCommentTools`**: translates between Copilot and the provider.
+- **`viewConfigs`**: reads, creates and opens view configs, remembers which one is active, and notices
+  when their files change.
 - **`vscodeRepository`**: the connection to the built-in Git extension.
 - **`webview`** and **`webviewMessages`**: the HTML of the view, and the messages it exchanges.
 
@@ -228,6 +252,9 @@ sequenceDiagram
 - A branch review is shown first. Then its remote base is fetched, and the review is refreshed.
   If fetching fails, the review stays, with a warning.
 - Files with open comments that are not changed (anymore) are listed separately.
+- Choosing or editing a view config only changes the tree of the current review. Nothing is loaded again.
+- The file of the active view config is read again when it is saved, and at every refresh. When it is
+  invalid or gone, the default view is shown.
 
 ### Open a diff
 
@@ -263,7 +290,7 @@ flowchart TD
   add[User adds a comment] --> save[Save the thread with an anchor]
   save --> change[The file changes, or the review is refreshed]
   change --> listed{Is the file still<br/>in the comparison?}
-  listed -->|no| extra[List it under other files,<br/>while the thread is open]
+  listed -->|no| extra[List it under unchanged files,<br/>while the thread is open]
   listed -->|yes| found{Is the commented<br/>code found?}
   extra --> found
   found -->|yes| move[Show the thread at its new lines]
@@ -306,14 +333,15 @@ sequenceDiagram
 | What | Where | Kept until |
 | --- | --- | --- |
 | Comment threads | VS Code workspace storage | The user deletes them |
-| Chosen base of a branch, last opened review | VS Code workspace storage | Another choice |
+| Chosen base of a branch, last opened review, active view config | VS Code workspace storage | Another choice |
 | Reviewed files | VS Code global storage | The user removes the tick, or the file changes and reviewed files are saved again |
 | Current review and its contents | `reviewSession`, in memory | The next load |
 | Text of open diffs | `reviewDocuments`, in memory | The document is closed |
 | Which review a diff belongs to | The address of its read-only document | The tab is closed |
-| Selected row and closed folders | The view's own state | VS Code discards it |
+| Selected row, and which folders and groups are closed | The view's own state | VS Code discards it |
 
-- Nothing is stored in the repository.
+- Only view configs are stored in the repository, in `.review-git-changes/`. The extension creates one when
+  the user asks for it, and never changes it afterwards.
 - Stored data has a version. Data from a newer version is refused, not overwritten.
 
 ## Design decisions
@@ -353,3 +381,10 @@ In the same blocks as the [concepts](#concepts), and one for loading.
 - **One unreadable file does not block a review.** The problem is shown at that file.
 - **Do not take Git's optional locks.** Reviewing in the background then does not get in the way
   of other Git commands.
+
+### Configuration
+
+- **Keep view configs in files in the repository.** Their patterns depend on its folders. People and
+  agents can edit, review and share a file with the tools they have, so the view needs no editor for it.
+- **Show the menu with view configs inside the view.** Its icon is in the title bar, but VS Code cannot
+  list files in a menu there, and shows its own picker far from the icon.

@@ -84,6 +84,12 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "reviewGitChanges.toggleViewConfigMenu",
+        "title": "Select View Config",
+        "category": "Review Git Changes",
+        "icon": "$(layers)"
+      },
+      {
         "command": "reviewGitChanges.deleteReviewComments",
         "title": "Delete Review Comments...",
         "category": "Review Git Changes"
@@ -148,6 +154,10 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "reviewGitChanges.toggleViewConfigMenu",
+          "when": "false"
+        },
+        {
           "command": "reviewGitChanges.createComment",
           "when": "false"
         },
@@ -182,8 +192,13 @@
       ],
       "view/title": [
         {
+          "command": "reviewGitChanges.toggleViewConfigMenu",
+          "group": "navigation@1",
+          "when": "view == reviewGitChanges.changes"
+        },
+        {
           "command": "reviewGitChanges.refresh",
-          "group": "navigation",
+          "group": "navigation@2",
           "when": "view == reviewGitChanges.changes"
         },
         {
@@ -278,10 +293,13 @@
     "release:pre": "node scripts/release.cjs --pre-release"
   },
   "dependencies": {
-    "@vscode/codicons": "^0.0.46-24"
+    "@vscode/codicons": "^0.0.46-24",
+    "jsonc-parser": "^3.3.1",
+    "picomatch": "^4.0.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/picomatch": "^4.0.3",
     "@types/vscode": "~1.100.0",
     "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",

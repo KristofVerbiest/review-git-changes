@@ -33,12 +33,17 @@ export function getWebviewHtml(
     </select>
     <select id="target-branch" aria-label="Branch to review" hidden></select>
     <select id="commit" aria-label="Commit" hidden></select>
+    <div id="view-config-menu" role="menu" aria-label="View config" hidden></div>
   </div>
   <div id="branch-base" hidden>
     <span id="base-name"></span>
-    <button id="change-base" type="button" aria-label="Change the branch to compare with">Change</button>
+    <button id="change-base" class="link" type="button" aria-label="Change the branch to compare with">Change</button>
   </div>
   <div id="warning" role="status" hidden></div>
+  <div id="invalid-view-config" role="status" hidden>
+    <span></span>
+    <button class="link" type="button">Open</button>
+  </div>
   <div id="status" role="status" aria-live="polite"></div>
   <div id="tree"></div>
   <div id="tooltip" role="tooltip" hidden></div>

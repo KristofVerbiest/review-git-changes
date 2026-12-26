@@ -8,6 +8,12 @@
 !media/**/*.js
 !media/icon.png
 !out/**/*.js
+!node_modules/jsonc-parser/package.json
+!node_modules/jsonc-parser/LICENSE.md
+!node_modules/jsonc-parser/lib/umd/**/*.js
+!node_modules/picomatch/package.json
+!node_modules/picomatch/LICENSE
+!node_modules/picomatch/**/*.js
 !node_modules/@vscode/codicons/package.json
 !node_modules/@vscode/codicons/LICENSE*
 !node_modules/@vscode/codicons/dist/codicon.css

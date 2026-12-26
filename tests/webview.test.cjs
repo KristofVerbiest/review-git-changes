@@ -33,6 +33,10 @@ function directory(path, ...children) {
   return { kind: 'directory', id: `directory:${path}`, label: path || 'All changes', path, checked: false, children };
 }
 
+function group(label, properties, ...children) {
+  return { kind: 'group', id: `group:${label}`, label, collapsed: false, fileCount: children.length, checked: false, children, ...properties };
+}
+
 function row(path) {
   return `.file-row[data-id="file:${path}"]`;
 }
@@ -153,7 +157,7 @@ test('the name of a folder opens its changes, and the chevron or keyboard folds 
   const page = openTree(t, [directory('', directory('src', file('src/a.txt')))]);
   const details = page.find(summary('src')).parentElement;
   page.click(`${summary('src')} .directory-label`);
-  assert.deepEqual(page.takeSent(), [{ type: 'openDirectory', path: 'src' }]);
+  assert.deepEqual(page.takeSent(), [{ type: 'openDirectory', id: 'directory:src' }]);
   assert.equal(details.open, true);
 
   page.click(`${summary('src')} .chevron`);
@@ -163,7 +167,7 @@ test('the name of a folder opens its changes, and the chevron or keyboard folds 
   assert.deepEqual(page.takeSent(), []);
 
   page.click(summary(''));
-  assert.deepEqual(page.takeSent(), [{ type: 'openDirectory', path: '' }]);
+  assert.deepEqual(page.takeSent(), [{ type: 'openDirectory', id: 'directory:' }]);
 });
 
 test('remembers the selected row and closed folders', async (t) => {
@@ -174,7 +178,7 @@ test('remembers the selected row and closed folders', async (t) => {
   const toggled = new Promise((resolve) => { details.addEventListener('toggle', resolve, { once: true }); });
   first.click(`${summary('src')} .chevron`);
   await toggled;
-  assert.deepEqual(first.state, { selectedKey: 'file:b.txt', collapsedKeys: ['directory:src'] });
+  assert.deepEqual(first.state, { selectedKey: 'file:b.txt', collapsedKeys: ['directory:src'], expandedKeys: [] });
 
   const second = openTree(t, nodes, first.state);
   assert.ok(second.find(row('b.txt')).classList.contains('selected'));
@@ -255,4 +259,143 @@ test('shows both paths of a renamed file in a tooltip', (t) => {
 
   page.window.dispatchEvent(new page.window.KeyboardEvent('keydown', { key: 'Escape' }));
   assert.equal(tooltip.hidden, true);
+});
+
+const groupSummary = (label) => `summary[data-tree-key="group:${label}"]`;
+
+test('a group shows its number of files, and can be opened and ticked', (t) => {
+  const page = openTree(t, [group('Specs', {}, file('a.md'), file('b.md'))]);
+  const summaryRow = page.find(groupSummary('Specs'));
+  assert.equal(summaryRow.querySelector('.directory-label').textContent, 'Specs');
+  assert.equal(summaryRow.querySelector('.group-count').textContent, '2');
+
+  page.click(`${groupSummary('Specs')} .directory-label`);
+  page.click('[data-check-id="group:Specs"]');
+  assert.deepEqual(page.takeSent(), [
+    { type: 'openDirectory', id: 'group:Specs' },
+    { type: 'check', id: 'group:Specs', checked: true },
+  ]);
+});
+
+test('a group without files is shown, but does nothing', (t) => {
+  const page = openTree(t, [group('Specs', { collapsed: true }), group('Other', {}, file('a.txt'))]);
+  assert.equal(page.find('.group.empty .directory-label').textContent, 'Specs');
+  assert.equal(page.document.querySelector('[data-check-id="group:Specs"]'), null);
+  page.click('.group.empty .directory-label');
+  assert.deepEqual(page.takeSent(), []);
+});
+
+test('a group can start closed, and stays open after the user opened it', async (t) => {
+  const nodes = [group('Generated', { collapsed: true }, file('a.ts'))];
+  const toggle = async (page) => {
+    const details = page.find(groupSummary('Generated')).parentElement;
+    const toggled = new Promise((resolve) => { details.addEventListener('toggle', resolve, { once: true }); });
+    page.click(`${groupSummary('Generated')} .chevron`);
+    await toggled;
+  };
+  const isOpen = (page) => page.find(groupSummary('Generated')).parentElement.open;
+
+  const first = openTree(t, nodes);
+  assert.equal(isOpen(first), false);
+  await toggle(first);
+
+  const second = openTree(t, nodes, first.state);
+  assert.equal(isOpen(second), true);
+  await toggle(second);
+  assert.equal(isOpen(openTree(t, nodes, second.state)), false);
+});
+
+test('opening a group clears the selection, and does not select the group', (t) => {
+  const page = openTree(t, [group('Specs', {}, file('a.md')), group('Other', {}, file('b.txt'))]);
+  page.click(`${row('b.txt')} .file`);
+  assert.ok(page.find(row('b.txt')).classList.contains('selected'));
+
+  page.click(`${groupSummary('Specs')} .directory-label`);
+  assert.equal(page.document.querySelector('.selected'), null);
+  assert.equal(page.state.selectedKey, undefined);
+});
+
+test('says that a view config cannot be used, and opens it', (t) => {
+  const page = openPage(t);
+  page.takeSent();
+  page.receive({ type: 'status', message: '', invalidViewConfig: 'Impact' });
+  assert.equal(page.find('#invalid-view-config').hidden, false);
+  assert.match(page.find('#invalid-view-config').textContent, /"Impact"/);
+  page.click('#invalid-view-config button');
+  assert.deepEqual(page.takeSent(), [{ type: 'openViewConfig', name: 'Impact' }]);
+
+  page.receive({ type: 'status', message: '' });
+  assert.equal(page.find('#invalid-view-config').hidden, true);
+});
+
+/** Opens a page with view configs, and returns what a test needs to use their menu. */
+function openViewConfigs(t, list) {
+  const page = openPage(t);
+  page.receive({ type: 'viewConfigs', ...list });
+  page.takeSent();
+  const toggle = () => page.receive({ type: 'toggleViewConfigMenu' });
+  toggle();
+  return {
+    page,
+    toggle,
+    isOpen: () => !page.find('#view-config-menu').hidden,
+    focused: () => page.document.activeElement.getAttribute('aria-label') ?? page.document.activeElement.textContent,
+    press: (key) => page.document.activeElement.dispatchEvent(
+      new page.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+    ),
+    choose: (label) => [...page.document.querySelectorAll('.menu-row button')]
+      .find((button) => (button.getAttribute('aria-label') ?? button.textContent) === label).click(),
+  };
+}
+
+test('the menu lists the view configs, and marks the one that is used', (t) => {
+  const { page, isOpen } = openViewConfigs(t, { names: ['Impact', 'Teams'], active: 'Teams' });
+  assert.equal(isOpen(), true);
+  assert.deepEqual(
+    [...page.document.querySelectorAll('[role="menuitemradio"]')]
+      .map((item) => [item.textContent, item.getAttribute('aria-checked')]),
+    [['Default view', 'false'], ['Impact', 'false'], ['Teams', 'true']],
+  );
+});
+
+test('the menu uses, edits and creates a view config, and closes', (t) => {
+  for (const [label, message] of [
+    ['Default view', { type: 'useViewConfig', name: undefined }],
+    ['Impact', { type: 'useViewConfig', name: 'Impact' }],
+    ['Edit Impact', { type: 'openViewConfig', name: 'Impact' }],
+    ['New view config...', { type: 'createViewConfig' }],
+  ]) {
+    const { page, isOpen, choose } = openViewConfigs(t, { names: ['Impact'] });
+    choose(label);
+    assert.deepEqual(page.takeSent(), [message]);
+    assert.equal(isOpen(), false);
+  }
+});
+
+test('the menu works with the keyboard', (t) => {
+  const { focused, isOpen, press } = openViewConfigs(t, { names: ['Impact'], active: 'Impact' });
+  assert.equal(focused(), 'Impact');
+  press('ArrowRight');
+  assert.equal(focused(), 'Edit Impact');
+  press('ArrowDown');
+  assert.equal(focused(), 'New view config...');
+  press('ArrowDown');
+  assert.equal(focused(), 'Default view');
+  press('ArrowUp');
+  assert.equal(focused(), 'New view config...');
+  press('Escape');
+  assert.equal(isOpen(), false);
+});
+
+test('the menu closes with a second click, and when the focus goes elsewhere', (t) => {
+  const { page, isOpen, toggle } = openViewConfigs(t, { names: [] });
+  toggle();
+  assert.equal(isOpen(), false);
+  toggle();
+  assert.equal(isOpen(), true);
+  page.find('#mode').focus();
+  assert.equal(isOpen(), false);
+  // The click that took the focus can be on the icon itself, and must not open the menu again.
+  toggle();
+  assert.equal(isOpen(), false);
 });

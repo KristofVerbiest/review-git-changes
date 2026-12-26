@@ -19,10 +19,24 @@ export interface ViewStatus {
   readonly type: 'status';
   readonly message: string;
   readonly warning?: ReviewSessionState['warning'];
+  /** The name of the view config, when it is chosen but cannot be used. */
+  readonly invalidViewConfig?: string;
+}
+
+export interface ViewConfigList {
+  readonly type: 'viewConfigs';
+  readonly names: readonly string[];
+  /** The view config that is used, or undefined for the default view. */
+  readonly active?: string;
+}
+
+/** Opens the menu with view configs, or closes it. Sent when the user clicks its icon in the title bar. */
+export interface ToggleViewConfigMenu {
+  readonly type: 'toggleViewConfigMenu';
 }
 
 /** What the extension sends to the view. */
-export type ViewMessage = ViewControls | ViewNodes | ViewStatus;
+export type ViewMessage = ToggleViewConfigMenu | ViewControls | ViewConfigList | ViewNodes | ViewStatus;
 
 /** What the view sends to the extension. */
 export type WebviewMessage =
@@ -35,9 +49,12 @@ export type WebviewMessage =
   }
   | { readonly type: 'changeBase' }
   | { readonly type: 'moreCommits' }
+  | { readonly type: 'useViewConfig'; readonly name?: string }
+  | { readonly type: 'openViewConfig'; readonly name: string }
+  | { readonly type: 'createViewConfig' }
   | { readonly type: 'open'; readonly id: string; readonly pinned: boolean }
   | { readonly type: 'openFile'; readonly id: string }
-  | { readonly type: 'openDirectory'; readonly path: string }
+  | { readonly type: 'openDirectory'; readonly id: string }
   | { readonly type: 'check'; readonly id: string; readonly checked: boolean };
 
 export type SerializedTreeNode =
@@ -51,6 +68,17 @@ export type SerializedTreeNode =
   };
 
 export type SerializedChangeNode =
+  | {
+    /** Changed files that belong together according to the view config. */
+    readonly kind: 'group';
+    readonly id: string;
+    readonly label: string;
+    /** Whether the group is closed until the user opens it. */
+    readonly collapsed: boolean;
+    readonly fileCount: number;
+    readonly checked: boolean;
+    readonly children: readonly SerializedChangeNode[];
+  }
   | {
     readonly kind: 'directory';
     readonly id: string;

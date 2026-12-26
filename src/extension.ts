@@ -47,6 +47,10 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.registerWebviewViewProvider(viewId, provider),
     vscode.workspace.registerFileSystemProvider(diffScheme, documents, { isReadonly: true }),
     vscode.commands.registerCommand('reviewGitChanges.refresh', () => provider.refresh()),
+    vscode.commands.registerCommand(
+      'reviewGitChanges.toggleViewConfigMenu',
+      () => provider.toggleViewConfigMenu(),
+    ),
     registerCommentCommand(
       'reviewGitChanges.deleteReviewComments',
       () => provider.deleteComments('review'),

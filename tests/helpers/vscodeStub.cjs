@@ -42,6 +42,7 @@ const vscode = {
   FileChangeType: { Changed: 1 },
   FileSystemError: { FileNotFound: (message) => new Error(message), NoPermissions: () => new Error('No permissions') },
   FileType: { File: 1 },
+  RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
   Uri,
   Range,
   CommentMode: { Editing: 0, Preview: 1 },
@@ -76,11 +77,20 @@ const vscode = {
         host.progressBars--;
       }
     },
+    showInputBox: async (options) => {
+      host.inputs.push(options);
+      return host.input === undefined ? options.value : host.input;
+    },
     showQuickPick: async (items) => items.find(({ label }) => label === host.pick),
   },
   workspace: {
     get workspaceFolders() { return [{ name: 'test', uri: Uri.file(host.root) }]; },
     getWorkspaceFolder: () => undefined,
+    createFileSystemWatcher: () => {
+      host.fileChanged = new EventEmitter();
+      const { event } = host.fileChanged;
+      return { onDidChange: event, onDidCreate: () => {}, onDidDelete: () => {}, dispose() {} };
+    },
     get textDocuments() { return host.textDocuments; },
   },
 };
@@ -122,6 +132,8 @@ async function openView(t, root, context = createContext()) {
   host.errors = [];
   host.answer = undefined;
   host.questions = [];
+  host.inputs = [];
+  host.input = undefined;
   host.textDocuments = [];
   host.progressBars = 0;
   host.repository = {
@@ -162,7 +174,7 @@ async function openView(t, root, context = createContext()) {
   provider = new ChangeReviewViewProvider(context, comments, storage, documents);
   t.after(() => provider.dispose());
 
-  const shown = { controls: undefined, nodes: [], status: '', warning: undefined };
+  const shown = { controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined, viewConfigs: undefined };
   const posted = [];
   let receive;
   provider.resolveWebviewView({
@@ -177,10 +189,12 @@ async function openView(t, root, context = createContext()) {
       postMessage: async (message) => {
         posted.push(message);
         if (message.type === 'controls') shown.controls = message;
+        if (message.type === 'viewConfigs') shown.viewConfigs = message;
         if (message.type === 'nodes') shown.nodes = message.nodes;
         if (message.type === 'status') {
           shown.status = message.message;
           shown.warning = message.warning;
+          shown.invalidViewConfig = message.invalidViewConfig;
         }
       },
     },
@@ -210,6 +224,11 @@ async function openView(t, root, context = createContext()) {
     /** Reads a read-only document, as VS Code does to show it. */
     read: async (uri) => Buffer.from(await documents.readFile(uri)).toString(),
     repositoryChanged: () => notifyRepositoryChanged(),
+    /** Reports that a view config was saved. */
+    viewConfigChanged: () => host.fileChanged.fire(),
+    /** The questions for a text, and the answer to those that follow. The proposal is the default. */
+    inputs: host.inputs,
+    enter: (text) => { host.input = text; },
     files: () => flatten(shown.nodes),
     paths: () => flatten(shown.nodes).map((file) => file.path),
     waitFor,

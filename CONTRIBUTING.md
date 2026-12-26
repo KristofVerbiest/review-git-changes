@@ -23,7 +23,7 @@ After changing code, stop debugging and press F5 again.
 Run `npm test` to compile the extension and run the automated tests.
 
 Run `npm run test:vscode` to test the main steps in a real VS Code: opening the view and a
-diff, and adding a comment. This downloads VS Code to the temporary folder the first time,
+diff, adding a comment, and creating a view config. This downloads VS Code to the temporary folder the first time,
 and opens a window for a few seconds. Do not type in it. To test the oldest supported
 version, run `npm run test:vscode -- 1.100.0`.
 
@@ -36,7 +36,9 @@ change by hand:
 2. Add a comment from the diff editor's gutter, reply to it, and resolve it. Check
    that the comment counts in the file tree change.
 3. Reopen the diff and check that the comments are still there.
-4. In Copilot Chat's agent mode, enable the comment tools. Ask the agent to list
+4. Create a view config with the layers icon in the title bar of the view. Change its groups, and check
+   that the view follows when you save. Then choose **Default view** again.
+5. In Copilot Chat's agent mode, enable the comment tools. Ask the agent to list
    the comments and reply to one, then check that the reply appears in the diff.
 
 ## Build and install a VSIX

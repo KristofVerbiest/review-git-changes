@@ -28,6 +28,11 @@ interface StoredTarget {
   readonly target: ReviewTarget;
 }
 
+interface StoredViewConfig {
+  readonly version: number;
+  readonly name: string;
+}
+
 const formatVersion = 2;
 const commentsPrefix = 'comments:';
 /** Version 0.2.0 stored comments under these keys. They are no longer used, only deleted. */
@@ -92,6 +97,18 @@ export class ReviewStorage {
     await this.comments.update(getLastReviewKey(repositoryPath), stored);
   }
 
+  /** Returns the name of the view config that is used in a repository, or undefined for the default view. */
+  getActiveViewConfig(repositoryPath: string): string | undefined {
+    return this.read<StoredViewConfig>(this.comments, getViewConfigKey(repositoryPath))?.name;
+  }
+
+  async saveActiveViewConfig(repositoryPath: string, name: string | undefined): Promise<void> {
+    const stored: StoredViewConfig | undefined = name === undefined
+      ? undefined
+      : { version: formatVersion, name };
+    await this.comments.update(getViewConfigKey(repositoryPath), stored);
+  }
+
   /** Returns the full name of the branch that the user chose to compare with. */
   getChosenBase(reviewKey: string): string | undefined {
     return this.read<StoredBase>(this.comments, getBaseKey(reviewKey))?.ref;
@@ -121,6 +138,10 @@ export class ReviewStorage {
 
 function getLastReviewKey(repositoryPath: string): string {
   return `last-review:${repositoryPath}`;
+}
+
+function getViewConfigKey(repositoryPath: string): string {
+  return `view-config:${repositoryPath}`;
 }
 
 function getBaseKey(reviewKey: string): string {

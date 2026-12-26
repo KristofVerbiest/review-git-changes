@@ -19,7 +19,17 @@ export interface FileNode {
   readonly change: FileChange;
 }
 
-export type ReviewTreeNode = DirectoryNode | FileNode;
+/** Changed files that belong together, in their original folders. */
+export interface GroupNode {
+  readonly kind: 'group';
+  readonly id: string;
+  readonly label: string;
+  /** Whether the group is closed until the user opens it. */
+  readonly collapsed: boolean;
+  readonly children: readonly ReviewTreeNode[];
+}
+
+export type ReviewTreeNode = GroupNode | DirectoryNode | FileNode;
 
 export interface ReviewCheckState {
   readonly checked: boolean;
@@ -34,7 +44,14 @@ interface MutableDirectory {
   readonly files: FileNode[];
 }
 
-export function buildReviewTree(changes: readonly FileChange[]): ReviewTreeNode[] {
+/**
+ * Orders files in their folders. A folder can be in several groups, so the ID of the group
+ * becomes part of the IDs of its folders.
+ */
+export function buildReviewTree(
+  changes: readonly FileChange[],
+  groupId?: string,
+): ReviewTreeNode[] {
   const root: MutableDirectory = {
     label: '',
     path: '',
@@ -68,7 +85,7 @@ export function buildReviewTree(changes: readonly FileChange[]): ReviewTreeNode[
     parent.files.push(createFileNode(change, filename));
   });
 
-  return toSortedNodes(root);
+  return toSortedNodes(root, groupId === undefined ? '' : `${groupId}/`);
 }
 
 export function createFileNode(change: FileChange, label: string): FileNode {
@@ -115,24 +132,32 @@ export function getReviewedFilePath(key: string): string {
   return (JSON.parse(key) as [string])[0];
 }
 
-/** Returns the file with this ID, or all files in the directory with this ID. */
-export function findFileNodes(nodes: readonly ReviewTreeNode[], nodeId: string): FileNode[] {
-  const find = (treeNodes: readonly ReviewTreeNode[]): FileNode[] | undefined => {
-    for (const node of treeNodes) {
-      const found = node.id === nodeId
-        ? getFileNodes([node])
-        : node.kind === 'directory' ? find(node.children) : undefined;
-      if (found) {
-        return found;
-      }
+/** Returns the group, directory or file with this ID. */
+export function findNode(
+  nodes: readonly ReviewTreeNode[],
+  nodeId: string,
+): ReviewTreeNode | undefined {
+  for (const node of nodes) {
+    const found = node.id === nodeId
+      ? node
+      : node.kind === 'file' ? undefined : findNode(node.children, nodeId);
+    if (found) {
+      return found;
     }
-    return undefined;
-  };
-  const files = nodeId === allChangesNodeId ? getFileNodes(nodes) : find(nodes);
-  if (!files) {
+  }
+  return undefined;
+}
+
+/** Returns the file with this ID, or all files in the group or directory with this ID. */
+export function findFileNodes(nodes: readonly ReviewTreeNode[], nodeId: string): FileNode[] {
+  if (nodeId === allChangesNodeId) {
+    return getFileNodes(nodes);
+  }
+  const node = findNode(nodes, nodeId);
+  if (!node) {
     throw new Error('Item is no longer in the review');
   }
-  return files;
+  return getFileNodes([node]);
 }
 
 export function getDirectoryCheckState(
@@ -142,14 +167,14 @@ export function getDirectoryCheckState(
   return { checked };
 }
 
-function toSortedNodes(directory: MutableDirectory): ReviewTreeNode[] {
+function toSortedNodes(directory: MutableDirectory, idPrefix: string): ReviewTreeNode[] {
   const directories = [...directory.directories.values()]
     .map((child): DirectoryNode => ({
       kind: 'directory',
-      id: `directory:${child.path}`,
+      id: `${idPrefix}directory:${child.path}`,
       label: child.label,
       path: child.path,
-      children: toSortedNodes(child),
+      children: toSortedNodes(child, idPrefix),
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   const files = directory.files.sort((left, right) => left.label.localeCompare(right.label));

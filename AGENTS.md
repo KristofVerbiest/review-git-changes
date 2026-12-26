@@ -14,7 +14,7 @@ the layers, modules, concepts, flows and design decisions.
 
 - `src/core/`: text and comment logic that needs neither Git nor storage.
 - `src/git/`: running Git, and building comparisons from its output.
-- `src/storage/`: stored comments and reviewed files.
+- `src/storage/`: stored comments and reviewed files, and the files of view configs.
 - `src/review/`: the current review, its file tree, and where comments are shown.
 - `src/vscode/`: the view, comments, diff documents and Copilot tools. The descriptions and
   input schemas of the tools are in `package.json`.
