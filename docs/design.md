@@ -143,7 +143,7 @@ layer can use `core/`.
 
 | Folder | Responsible for | Does not |
 | --- | --- | --- |
-| `core/` | Decoding text, finding commented code again, changing threads | Know about Git, storage or VS Code |
+| `core/` | Decoding text, finding commented code again, changing threads, reading the text of a view config | Know about Git, storage or VS Code |
 | `git/` | Running Git commands, and turning their output into comparisons and file contents | Know about comments or reviewed files |
 | `storage/` | Saving comment threads, reviewed files and choices, and the keys to find them | Decide what they mean for a review |
 | `review/` | Combining a comparison with what is stored, and keeping it up to date | Know how a review is shown |
@@ -162,6 +162,8 @@ In `core/`:
 - **`threadAnchor`**: finds commented lines again, and moves lines along with edits.
 - **`reviewCommentState`**: the stored form of a thread, and the changes that can be made to it.
 - **`diffContent`**: decides what counts as text, and holds the text of open diffs.
+- **`viewConfig`**: turns the text of a view config into rules for groups, or refuses it. Not used by the
+  view yet.
 
 In `git/`:
 
@@ -184,6 +186,7 @@ In `review/`:
 - **`reviewSession`**: owns the current review of one repository. The only module that decides
   when to load, refresh or fetch, and which result is still wanted.
 - **`reviewTree`**: orders files in folders, and identifies the content that was reviewed.
+- **`reviewGroups`**: divides files into groups with the rules of a view config. Not used by the view yet.
 - **`threadPlacement`**: decides in which files a thread is shown, and where.
 
 In `vscode/`:

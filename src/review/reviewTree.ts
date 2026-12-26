@@ -34,7 +34,14 @@ interface MutableDirectory {
   readonly files: FileNode[];
 }
 
-export function buildReviewTree(changes: readonly FileChange[]): ReviewTreeNode[] {
+/**
+ * Orders files in their folders. A folder can be in several groups, so the ID of the group
+ * becomes part of the IDs of its folders.
+ */
+export function buildReviewTree(
+  changes: readonly FileChange[],
+  groupId?: string,
+): ReviewTreeNode[] {
   const root: MutableDirectory = {
     label: '',
     path: '',
@@ -68,7 +75,7 @@ export function buildReviewTree(changes: readonly FileChange[]): ReviewTreeNode[
     parent.files.push(createFileNode(change, filename));
   });
 
-  return toSortedNodes(root);
+  return toSortedNodes(root, groupId === undefined ? '' : `${groupId}/`);
 }
 
 export function createFileNode(change: FileChange, label: string): FileNode {
@@ -150,14 +157,14 @@ export function getDirectoryCheckState(
   return { checked };
 }
 
-function toSortedNodes(directory: MutableDirectory): ReviewTreeNode[] {
+function toSortedNodes(directory: MutableDirectory, idPrefix: string): ReviewTreeNode[] {
   const directories = [...directory.directories.values()]
     .map((child): DirectoryNode => ({
       kind: 'directory',
-      id: `directory:${child.path}`,
+      id: `${idPrefix}directory:${child.path}`,
       label: child.label,
       path: child.path,
-      children: toSortedNodes(child),
+      children: toSortedNodes(child, idPrefix),
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
   const files = directory.files.sort((left, right) => left.label.localeCompare(right.label));

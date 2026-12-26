@@ -31,7 +31,7 @@ Higher levels are more realistic, but slower. They have fewer tests.
 | Level | Proves | Real | Fake | Tests |
 | --- | --- | --- | --- | --- |
 | Static | Both sides of the webview messages agree, and layers are respected | | | `npm run compile`, `layers` |
-| Pure logic | Rules for text, trees, anchors, threads, keys and versions | | | `threadPlacement`, `diffContent`, `renames`, `repository`, `reviewCommentState`, `reviewIdentity`, `reviewTree`, `version` |
+| Pure logic | Rules for text, trees, groups, anchors, threads, keys and versions | | | `threadPlacement`, `diffContent`, `renames`, `repository`, `reviewCommentState`, `reviewGroups`, `reviewIdentity`, `reviewTree`, `version`, `viewConfig` |
 | Webview script | The view shows what it receives, and reports what the user does | The script and HTML of the view | Browser (jsdom), the extension | `webview` |
 | Storage | What is stored, refused and deleted | | VS Code storage | `reviewStorage` |
 | Git | Git's output is understood correctly | Git, files | | `branchBase`, `comparison`, `lineChanges` |
