@@ -1,0 +1,32 @@
+// Groups changed files when reviewing them in VS Code with the extension Review Git Changes:
+// https://marketplace.visualstudio.com/items?itemName=kristofverbiest.review-git-changes
+{
+  // Groups are shown in this order. A file goes to the first group that matches it.
+  // Files that match no group are shown last, in "Other". Here these are the build and tool settings.
+  // Patterns are compared with the path from the root of the repository, such as "src/core/viewConfig.ts".
+  // "docs/**" matches everything in the folder docs, and "**/*.md" matches .md files in every folder.
+  "groups": [
+    {
+      "name": "Design and docs",
+      "include": ["**/*.md"],
+      // Goes to "Generated and assets".
+      "exclude": ["THIRD_PARTY_NOTICES.md"]
+    },
+    {
+      // package.json is here because it defines the commands, menus and Copilot tools.
+      "name": "Source code",
+      "include": ["src/**", "media/**", "package.json"],
+      // The icon goes to "Generated and assets", and the settings of the type check to "Other".
+      "exclude": ["media/icon.*", "media/tsconfig.json"]
+    },
+    {
+      "name": "Tests",
+      "include": ["tests/**"]
+    },
+    {
+      "name": "Generated and assets",
+      "include": ["package-lock.json", "THIRD_PARTY_NOTICES.md", "docs/images/**", "media/icon.*"],
+      "collapsed": true
+    }
+  ]
+}
