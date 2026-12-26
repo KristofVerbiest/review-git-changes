@@ -304,3 +304,13 @@ test('a group can start closed, and stays open after the user opened it', async 
   await toggle(second);
   assert.equal(isOpen(openTree(t, nodes, second.state)), false);
 });
+
+test('opening a group clears the selection, and does not select the group', (t) => {
+  const page = openTree(t, [directory('', group('Specs', {}, file('a.md')), file('b.txt'))]);
+  page.click(`${row('b.txt')} .file`);
+  assert.ok(page.find(row('b.txt')).classList.contains('selected'));
+
+  page.click(`${groupSummary('Specs')} .directory-label`);
+  assert.equal(page.document.querySelector('.selected'), null);
+  assert.equal(page.state.selectedKey, undefined);
+});

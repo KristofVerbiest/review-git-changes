@@ -155,15 +155,15 @@ function showNodes(nodes) {
   (button ?? target)?.focus({ preventScroll: true });
 }
 
-/** @param {HTMLElement} row */
+/** @param {HTMLElement} [row] The row to select, or nothing to only clear the selection. */
 function selectRow(row) {
   tree.querySelectorAll('.selected').forEach((selected) => {
     selected.classList.remove('selected');
     selected.removeAttribute('aria-selected');
   });
-  selectedKey = row.dataset.treeKey;
-  row.classList.add('selected');
-  row.setAttribute('aria-selected', 'true');
+  selectedKey = row?.dataset.treeKey;
+  row?.classList.add('selected');
+  row?.setAttribute('aria-selected', 'true');
   saveState();
 }
 
@@ -184,6 +184,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
   const list = document.createElement('ul');
   for (const node of nodes) {
     const item = document.createElement('li');
+    if (node.kind === 'group') item.className = 'group-card';
     if (node.kind === 'group' && node.fileCount === 0) {
       item.append(createEmptyGroup(node, depth));
     } else if (node.kind !== 'file') {
@@ -466,7 +467,8 @@ tree.addEventListener('click', (event) => {
     const toggles = summary.querySelector('.chevron')
       && (event.detail === 0 || findClosest(event.target, '.chevron'));
     if (!toggles) {
-      selectRow(summary);
+      // A group opens like a folder, but cannot be selected.
+      selectRow(summary.classList.contains('group') ? undefined : summary);
       event.preventDefault();
       const { id } = summary.dataset;
       if (id !== undefined) vscode.postMessage({ type: 'openDirectory', id });
