@@ -216,8 +216,8 @@ In `vscode/`:
 - **`reviewComments`**: owns the comment threads on the screen, and saves what users and agents
   write in them.
 - **`reviewCommentTools`**: translates between Copilot and the provider.
-- **`viewConfigs`**: lets the user choose, create and open view configs, and notices when their files
-  change.
+- **`viewConfigs`**: reads, creates and opens view configs, remembers which one is active, and notices
+  when their files change.
 - **`vscodeRepository`**: the connection to the built-in Git extension.
 - **`webview`** and **`webviewMessages`**: the HTML of the view, and the messages it exchanges.
 

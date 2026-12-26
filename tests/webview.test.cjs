@@ -327,3 +327,72 @@ test('says that a view config cannot be used, and opens it', (t) => {
   page.receive({ type: 'status', message: '' });
   assert.equal(page.find('#invalid-view-config').hidden, true);
 });
+
+/** Opens a page with view configs, and returns what a test needs to use their menu. */
+function openViewConfigs(t, list) {
+  const page = openPage(t);
+  page.receive({ type: 'viewConfigs', ...list });
+  page.takeSent();
+  page.click('#view-config');
+  return {
+    page,
+    isOpen: () => !page.find('#view-config-menu').hidden,
+    focused: () => page.document.activeElement.getAttribute('aria-label') ?? page.document.activeElement.textContent,
+    press: (key) => page.document.activeElement.dispatchEvent(
+      new page.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+    ),
+    choose: (label) => [...page.document.querySelectorAll('.menu-row button')]
+      .find((button) => (button.getAttribute('aria-label') ?? button.textContent) === label).click(),
+  };
+}
+
+test('the menu lists the view configs, and marks the one that is used', (t) => {
+  const { page, isOpen } = openViewConfigs(t, { names: ['Impact', 'Teams'], active: 'Teams' });
+  assert.equal(isOpen(), true);
+  assert.match(page.find('#view-config').title, /Teams/);
+  assert.deepEqual(
+    [...page.document.querySelectorAll('[role="menuitemradio"]')]
+      .map((item) => [item.textContent, item.getAttribute('aria-checked')]),
+    [['Default view', 'false'], ['Impact', 'false'], ['Teams', 'true']],
+  );
+});
+
+test('the menu uses, edits and creates a view config, and closes', (t) => {
+  for (const [label, message] of [
+    ['Default view', { type: 'useViewConfig', name: undefined }],
+    ['Impact', { type: 'useViewConfig', name: 'Impact' }],
+    ['Edit Impact', { type: 'openViewConfig', name: 'Impact' }],
+    ['New view config...', { type: 'createViewConfig' }],
+  ]) {
+    const { page, isOpen, choose } = openViewConfigs(t, { names: ['Impact'] });
+    choose(label);
+    assert.deepEqual(page.takeSent(), [message]);
+    assert.equal(isOpen(), false);
+  }
+});
+
+test('the menu works with the keyboard', (t) => {
+  const { page, focused, isOpen, press } = openViewConfigs(t, { names: ['Impact'], active: 'Impact' });
+  assert.equal(focused(), 'Impact');
+  press('ArrowRight');
+  assert.equal(focused(), 'Edit Impact');
+  press('ArrowDown');
+  assert.equal(focused(), 'New view config...');
+  press('ArrowDown');
+  assert.equal(focused(), 'Default view');
+  press('ArrowUp');
+  assert.equal(focused(), 'New view config...');
+  press('Escape');
+  assert.equal(isOpen(), false);
+  assert.equal(page.document.activeElement.id, 'view-config');
+});
+
+test('the menu closes with a second click, and when the focus goes elsewhere', (t) => {
+  const { page, isOpen } = openViewConfigs(t, { names: [] });
+  page.click('#view-config');
+  assert.equal(isOpen(), false);
+  page.click('#view-config');
+  assert.equal(isOpen(), true);
+  page.find('#mode').focus();
+  assert.equal(isOpen(), false);
+});

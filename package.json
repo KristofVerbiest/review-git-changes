@@ -84,12 +84,6 @@
         "icon": "$(refresh)"
       },
       {
-        "command": "reviewGitChanges.selectViewConfig",
-        "title": "Select View Config...",
-        "category": "Review Git Changes",
-        "icon": "$(layers)"
-      },
-      {
         "command": "reviewGitChanges.deleteReviewComments",
         "title": "Delete Review Comments...",
         "category": "Review Git Changes"
@@ -188,13 +182,8 @@
       ],
       "view/title": [
         {
-          "command": "reviewGitChanges.selectViewConfig",
-          "group": "navigation@1",
-          "when": "view == reviewGitChanges.changes"
-        },
-        {
           "command": "reviewGitChanges.refresh",
-          "group": "navigation@2",
+          "group": "navigation",
           "when": "view == reviewGitChanges.changes"
         },
         {

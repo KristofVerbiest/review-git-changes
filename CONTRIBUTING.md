@@ -36,7 +36,7 @@ change by hand:
 2. Add a comment from the diff editor's gutter, reply to it, and resolve it. Check
    that the comment counts in the file tree change.
 3. Reopen the diff and check that the comments are still there.
-4. Create a view config with the icon in the title bar of the view. Change its groups, and check
+4. Create a view config with the layers button at the top of the view. Change its groups, and check
    that the view follows when you save. Then choose **Default view** again.
 5. In Copilot Chat's agent mode, enable the comment tools. Ask the agent to list
    the comments and reply to one, then check that the reply appears in the diff.

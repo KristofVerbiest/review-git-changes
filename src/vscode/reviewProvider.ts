@@ -20,7 +20,7 @@ import {
   type Review,
   type ReviewSessionState,
 } from '../review/reviewSession';
-import { ViewConfigs, type ActiveViewConfig } from './viewConfigs';
+import { ViewConfigs, type LoadedViewConfigs } from './viewConfigs';
 import { getWebviewHtml } from './webview';
 import type {
   SerializedChangeNode,
@@ -53,8 +53,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   }
 
   private readonly viewConfigs: ViewConfigs;
-  private invalidViewConfig: string | undefined;
-  /** Identifies the latest time that the view config was read. Earlier results are ignored. */
+  private loadedViewConfigs: LoadedViewConfigs = { names: [], groups: [] };
+  /** Identifies the latest time that the view configs were read. Earlier results are ignored. */
   private viewConfigLoad = 0;
   private viewConfigSubscription: vscode.Disposable | undefined;
   private view: vscode.WebviewView | undefined;
@@ -141,6 +141,18 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       case 'changeBase':
         await this.changeBase(session);
         return;
+      case 'useViewConfig':
+        await this.viewConfigs.use(this.rootPath, message.name);
+        await this.loadViewConfigs(session);
+        return;
+      case 'createViewConfig': {
+        const name = await this.viewConfigs.create(this.rootPath);
+        if (name !== undefined) {
+          await this.loadViewConfigs(session);
+          await this.viewConfigs.open(this.rootPath, name);
+        }
+        return;
+      }
       case 'openViewConfig':
         await this.viewConfigs.open(this.rootPath, message.name);
         return;
@@ -243,14 +255,14 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       () => this.postState(),
       (reviewKey) => this.documents.findOpenChanges(reviewKey),
     );
-    this.useViewConfig(session, await this.viewConfigs.load(selected.rootPath));
+    this.applyViewConfigs(session, await this.viewConfigs.load(selected.rootPath));
     this.rootPath = selected.rootPath;
     this.session = session;
     this.watchRepository(selected, session);
     this.viewConfigSubscription?.dispose();
     this.viewConfigSubscription = this.viewConfigs.watch(
       selected.rootPath,
-      () => void this.loadViewConfig(session),
+      () => void this.loadViewConfigs(session),
     );
     void session.select(this.storage.getLastReview(selected.rootPath) ?? {}).catch((error: unknown) => this.reportError(error));
   }
@@ -371,39 +383,25 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       }
       this.refreshTimer = setTimeout(() => {
         this.refreshTimer = undefined;
-        void this.loadViewConfig(session);
+        void this.loadViewConfigs(session);
         void session.refresh();
       }, refreshDebounceMilliseconds);
     });
   }
 
-  /** Reads the active view config again, and uses it for the review that is shown. */
-  private async loadViewConfig(session: ReviewSession): Promise<void> {
+  /** Reads the view configs again, and uses the active one for the review that is shown. */
+  private async loadViewConfigs(session: ReviewSession): Promise<void> {
     const load = ++this.viewConfigLoad;
-    const config = await this.viewConfigs.load(this.rootPath);
+    const loaded = await this.viewConfigs.load(this.rootPath);
     if (load === this.viewConfigLoad && session === this.session) {
-      this.useViewConfig(session, config);
+      this.applyViewConfigs(session, loaded);
       this.postState();
     }
   }
 
-  private useViewConfig(session: ReviewSession, { groups, invalidName }: ActiveViewConfig): void {
-    this.invalidViewConfig = invalidName;
-    session.setGroupRules(groups);
-  }
-
-  /** Lets the user choose, create or edit a view config. */
-  async selectViewConfig(): Promise<void> {
-    try {
-      await this.openSession();
-      const { session } = this;
-      if (!session) {
-        throw new Error(this.openingMessage || 'No Git repository open');
-      }
-      await this.viewConfigs.choose(this.rootPath, () => this.loadViewConfig(session));
-    } catch (error) {
-      this.reportError(error);
-    }
+  private applyViewConfigs(session: ReviewSession, loaded: LoadedViewConfigs): void {
+    this.loadedViewConfigs = loaded;
+    session.setGroupRules(loaded.groups);
   }
 
   /** Finds files in the current review and loads their contents. */
@@ -497,7 +495,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     try {
       await showProgress(async () => {
         if (this.session) {
-          await this.loadViewConfig(this.session);
+          await this.loadViewConfigs(this.session);
           await this.session.update();
         } else {
           await this.openSession();
@@ -611,9 +609,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   }
 
   private postState(): void {
+    const { names, active, isInvalid } = this.loadedViewConfigs;
     const state: ReviewSessionState | undefined = this.session?.state;
     if (state) {
       this.post({ type: 'controls', ...state.target, ...state.options });
+      this.post({ type: 'viewConfigs', names, active });
     }
     if (state?.review) {
       this.documents.refresh(state.review);
@@ -627,7 +627,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       type: 'status',
       message: state ? state.message : this.openingMessage,
       warning: state?.warning,
-      invalidViewConfig: state ? this.invalidViewConfig : undefined,
+      invalidViewConfig: state && isInvalid ? active : undefined,
     });
     this.showLoading(state ? state.loading ?? false : this.isOpening);
   }

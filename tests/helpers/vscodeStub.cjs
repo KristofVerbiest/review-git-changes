@@ -42,9 +42,7 @@ const vscode = {
   FileChangeType: { Changed: 1 },
   FileSystemError: { FileNotFound: (message) => new Error(message), NoPermissions: () => new Error('No permissions') },
   FileType: { File: 1 },
-  QuickPickItemKind: { Separator: -1, Default: 0 },
   RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
-  ThemeIcon: class { constructor(id) { this.id = id; } },
   Uri,
   Range,
   CommentMode: { Editing: 0, Preview: 1 },
@@ -82,21 +80,6 @@ const vscode = {
     showInputBox: async (options) => {
       host.inputs.push(options);
       return host.input === undefined ? options.value : host.input;
-    },
-    createQuickPick: () => {
-      const accepted = new EventEmitter();
-      const buttons = new EventEmitter();
-      const hidden = new EventEmitter();
-      const list = {
-        items: [], activeItems: [], selectedItems: [],
-        onDidAccept: accepted.event, onDidTriggerItemButton: buttons.event, onDidHide: hidden.event,
-        show: () => { host.list = list; },
-        hide: () => { host.list = undefined; hidden.fire(); },
-        dispose() {},
-        accept: (label) => { list.selectedItems = [list.items.find((item) => item.label === label)]; accepted.fire(); },
-        pressButton: (label) => { const item = list.items.find((candidate) => candidate.label === label); buttons.fire({ item, button: item.buttons[0] }); },
-      };
-      return list;
     },
     showQuickPick: async (items) => items.find(({ label }) => label === host.pick),
   },
@@ -151,7 +134,6 @@ async function openView(t, root, context = createContext()) {
   host.questions = [];
   host.inputs = [];
   host.input = undefined;
-  host.list = undefined;
   host.textDocuments = [];
   host.progressBars = 0;
   host.repository = {
@@ -192,7 +174,7 @@ async function openView(t, root, context = createContext()) {
   provider = new ChangeReviewViewProvider(context, comments, storage, documents);
   t.after(() => provider.dispose());
 
-  const shown = { controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined };
+  const shown = { controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined, viewConfigs: undefined };
   const posted = [];
   let receive;
   provider.resolveWebviewView({
@@ -207,6 +189,7 @@ async function openView(t, root, context = createContext()) {
       postMessage: async (message) => {
         posted.push(message);
         if (message.type === 'controls') shown.controls = message;
+        if (message.type === 'viewConfigs') shown.viewConfigs = message;
         if (message.type === 'nodes') shown.nodes = message.nodes;
         if (message.type === 'status') {
           shown.status = message.message;
@@ -243,12 +226,6 @@ async function openView(t, root, context = createContext()) {
     repositoryChanged: () => notifyRepositoryChanged(),
     /** Reports that a view config was saved. */
     viewConfigChanged: () => host.fileChanged.fire(),
-    /** Opens the list of view configs. */
-    openViewConfigs: async () => {
-      void provider.selectViewConfig();
-      await waitFor(() => host.list, 'the list of view configs is shown');
-      return host.list;
-    },
     /** The questions for a text, and the answer to those that follow. The proposal is the default. */
     inputs: host.inputs,
     enter: (text) => { host.input = text; },

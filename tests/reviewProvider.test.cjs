@@ -438,7 +438,7 @@ test('shows files in groups, and a folder of a group only stands for its own fil
   write('src/a.ts', 'new\n');
   write('src/a.g.ts', 'new\n');
   const view = await openView(t, root);
-  (await view.openViewConfigs()).accept('Custom view');
+  view.send({ type: 'useViewConfig', name: 'Custom view' });
   await view.waitFor(() => view.shown.nodes[0].kind === 'group', 'the groups are shown');
 
   const groups = view.shown.nodes;
@@ -470,7 +470,7 @@ test('creates a view config with the proposed name, uses it and opens it', async
   const file = path.join(root, '.review-git-changes', 'Custom view.jsonc');
   assert.equal(rows(view), 'directory All changes');
 
-  (await view.openViewConfigs()).accept('$(add) New view config...');
+  view.send({ type: 'createViewConfig' });
   await view.waitFor(() => view.commands.some(([command]) => command === 'vscode.open'), 'the file is opened');
   assert.equal(view.commands.find(([command]) => command === 'vscode.open')[1].fsPath, file);
   assert.equal(view.inputs[0].value, 'Custom view');
@@ -480,34 +480,32 @@ test('creates a view config with the proposed name, uses it and opens it', async
   const restarted = await openView(t, root, context);
   assert.equal(rows(restarted), 'group Specs,group Domain model,group Generated code,group Other');
   restarted.enter(null);
-  (await restarted.openViewConfigs()).accept('$(add) New view config...');
+  restarted.send({ type: 'createViewConfig' });
   await restarted.waitFor(() => restarted.inputs.length > 0, 'the name is asked');
   assert.equal(restarted.inputs[0].value, 'Custom view 2');
   assert.match(restarted.inputs[0].validateInput('custom VIEW'), /already exists/);
 });
 
-test('lists the view configs, switches between them, and edits one with its pencil', async (t) => {
+test('lists the view configs, and switches between them', async (t) => {
   const { root, write } = createCommittedRepository(t);
   write('a.txt', 'changed\n');
   write('.review-git-changes/Text.jsonc', textGroup);
   const view = await openView(t, root);
-  const getCurrent = ({ items }) => items.filter(({ description }) => description === 'Current').map(({ label }) => label);
+  const getList = () => [view.shown.viewConfigs.names, view.shown.viewConfigs.active];
+  assert.deepEqual(getList(), [['Text'], undefined]);
 
-  let list = await view.openViewConfigs();
-  assert.deepEqual(list.items.map(({ label, buttons }) => [label, buttons?.length ?? 0]), [
-    ['Default view', 0], ['Text', 1], ['', 0], ['$(add) New view config...', 0],
-  ]);
-  assert.deepEqual(getCurrent(list), ['Default view']);
-  list.accept('Text');
+  view.send({ type: 'useViewConfig', name: 'Text' });
   await view.waitFor(() => rows(view) === 'group Text,group Other', 'the groups are shown');
+  assert.deepEqual(getList(), [['Text'], 'Text']);
 
-  list = await view.openViewConfigs();
-  assert.deepEqual(getCurrent(list), ['Text']);
-  list.pressButton('Text');
-  await view.waitFor(() => view.commands.some(([command]) => command === 'vscode.open'), 'the file is opened');
+  write('.review-git-changes/Another.jsonc', textGroup);
+  view.viewConfigChanged();
+  await view.waitFor(() => view.shown.viewConfigs.names.length === 2, 'the new file is listed');
+  assert.deepEqual(getList(), [['Another', 'Text'], 'Text']);
 
-  (await view.openViewConfigs()).accept('Default view');
+  view.send({ type: 'useViewConfig' });
   await view.waitFor(() => rows(view) === 'directory All changes', 'the folders are shown again');
+  assert.equal(view.shown.viewConfigs.active, undefined);
 });
 
 test('follows the file of the active view config, and shows folders when it is invalid or gone', async (t) => {
@@ -515,7 +513,7 @@ test('follows the file of the active view config, and shows folders when it is i
   write('a.txt', 'changed\n');
   write('.review-git-changes/Text.jsonc', '{ "groups": [');
   const view = await openView(t, root);
-  (await view.openViewConfigs()).accept('Text');
+  view.send({ type: 'useViewConfig', name: 'Text' });
   await view.waitFor(() => view.shown.invalidViewConfig === 'Text', 'the file is reported');
   assert.equal(rows(view), 'directory All changes');
   view.send({ type: 'openViewConfig', name: 'Text' });
@@ -530,4 +528,5 @@ test('follows the file of the active view config, and shows folders when it is i
   view.repositoryChanged();
   await view.waitFor(() => rows(view) === 'directory All changes', 'the folders are shown again');
   assert.equal(view.shown.invalidViewConfig, undefined);
+  assert.deepEqual(view.shown.viewConfigs, { type: 'viewConfigs', names: [], active: undefined });
 });

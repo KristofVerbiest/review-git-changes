@@ -2,7 +2,8 @@
  * @import { RenamedPath } from '../src/git/renames'
  * @import { ComparisonMode, FileChangeStatus, StagingState } from '../src/git/comparison'
  * @import {
- *   SerializedChangeNode, SerializedTreeNode, ViewControls, ViewMessage,
+ *   SerializedChangeNode, SerializedTreeNode, ViewConfigList, ViewControls, ViewMessage,
+ *   WebviewMessage,
  * } from '../src/vscode/webviewMessages'
  */
 
@@ -13,6 +14,8 @@ const branchBase = /** @type {HTMLElement} */ (document.getElementById('branch-b
 const baseName = /** @type {HTMLElement} */ (document.getElementById('base-name'));
 const changeBase = /** @type {HTMLElement} */ (document.getElementById('change-base'));
 const commit = /** @type {HTMLSelectElement} */ (document.getElementById('commit'));
+const viewConfig = /** @type {HTMLElement} */ (document.getElementById('view-config'));
+const viewConfigMenu = /** @type {HTMLElement} */ (document.getElementById('view-config-menu'));
 const warning = /** @type {HTMLElement} */ (document.getElementById('warning'));
 const invalidViewConfig = /** @type {HTMLElement} */ (document.getElementById('invalid-view-config'));
 const status = /** @type {HTMLElement} */ (document.getElementById('status'));
@@ -513,6 +516,113 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') hideTooltip();
 });
 
+/** @param {ViewConfigList} list */
+function showViewConfigs({ names, active }) {
+  closeViewConfigs();
+  viewConfig.title = 'View config: ' + (active ?? 'Default view');
+  viewConfig.setAttribute('aria-label', viewConfig.title);
+  const separator = document.createElement('div');
+  separator.className = 'menu-separator';
+  separator.setAttribute('role', 'separator');
+  viewConfigMenu.replaceChildren(
+    createMenuRow(createUseButton('Default view', undefined, active === undefined)),
+    ...names.map((name) => {
+      const edit = createMenuButton('edit', '', { type: 'openViewConfig', name });
+      edit.title = 'Edit';
+      edit.setAttribute('aria-label', 'Edit ' + name);
+      return createMenuRow(createUseButton(name, name, name === active), edit);
+    }),
+    separator,
+    createMenuRow(createMenuButton('add', 'New view config...', { type: 'createViewConfig' })),
+  );
+}
+
+/** @param {HTMLElement[]} buttons */
+function createMenuRow(...buttons) {
+  const row = document.createElement('div');
+  row.className = 'menu-row';
+  row.setAttribute('role', 'none');
+  row.append(...buttons);
+  return row;
+}
+
+/**
+ * @param {string} label
+ * @param {string | undefined} name
+ * @param {boolean} isActive
+ */
+function createUseButton(label, name, isActive) {
+  const button = createMenuButton(isActive ? 'check' : 'blank', label, { type: 'useViewConfig', name });
+  button.setAttribute('role', 'menuitemradio');
+  button.setAttribute('aria-checked', String(isActive));
+  return button;
+}
+
+/**
+ * @param {string} iconName
+ * @param {string} label
+ * @param {WebviewMessage} message
+ */
+function createMenuButton(iconName, label, message) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.tabIndex = -1;
+  button.setAttribute('role', 'menuitem');
+  const icon = document.createElement('span');
+  icon.className = 'codicon codicon-' + iconName;
+  icon.setAttribute('aria-hidden', 'true');
+  button.append(icon);
+  if (label) {
+    const text = document.createElement('span');
+    text.className = 'menu-label';
+    text.textContent = label;
+    button.append(text);
+  }
+  button.addEventListener('click', () => {
+    closeViewConfigs();
+    viewConfig.focus();
+    vscode.postMessage(message);
+  });
+  return button;
+}
+
+function closeViewConfigs() {
+  viewConfigMenu.hidden = true;
+  viewConfig.setAttribute('aria-expanded', 'false');
+}
+
+viewConfig.addEventListener('click', () => {
+  if (!viewConfigMenu.hidden) {
+    closeViewConfigs();
+    return;
+  }
+  viewConfigMenu.hidden = false;
+  viewConfig.setAttribute('aria-expanded', 'true');
+  /** @type {HTMLElement | null} */ (viewConfigMenu.querySelector('[aria-checked="true"]'))?.focus();
+});
+// Also happens when the user clicks somewhere else, or in another part of VS Code.
+viewConfigMenu.addEventListener('focusout', (event) => {
+  const next = /** @type {Node | null} */ (event.relatedTarget);
+  if (!viewConfigMenu.contains(next) && !viewConfig.contains(next)) closeViewConfigs();
+});
+viewConfigMenu.addEventListener('keydown', (event) => {
+  const rows = [...viewConfigMenu.querySelectorAll('.menu-row')];
+  const row = findClosest(event.target, '.menu-row');
+  if (event.key === 'Escape') {
+    closeViewConfigs();
+    viewConfig.focus();
+  } else if (row && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+    const step = event.key === 'ArrowDown' ? 1 : rows.length - 1;
+    rows[(rows.indexOf(row) + step) % rows.length].querySelector('button')?.focus();
+  } else if (row && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+    const buttons = row.querySelectorAll('button');
+    buttons[event.key === 'ArrowRight' ? buttons.length - 1 : 0].focus();
+  } else {
+    return;
+  }
+  event.preventDefault();
+});
+
 /** @param {string | undefined} name */
 function showInvalidViewConfig(name) {
   invalidViewConfig.hidden = name === undefined;
@@ -541,6 +651,8 @@ window.addEventListener('message', (event) => {
     baseName.textContent = message.base ? 'vs ' + message.base.name : '';
     baseName.title = baseName.textContent;
     showCommits(message);
+  } else if (message.type === 'viewConfigs') {
+    showViewConfigs(message);
   } else if (message.type === 'nodes') {
     showNodes(message.nodes);
   } else if (message.type === 'status') {

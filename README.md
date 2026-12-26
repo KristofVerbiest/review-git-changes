@@ -51,7 +51,7 @@ what a change is about, and review the most important files first.
 <img src="docs/images/groups.png" alt="Changed files in the groups Specs, Business logic, Generated code and Other" width="298">
 
 You define the groups in a **view config**: a small file in your repository that you can share with
-your team. Click the layers icon in the title bar of the view to create one. It starts with an
+your team. Click the layers button at the top of the view to create one. It starts with an
 example that explains itself, so you can change it yourself or ask an AI agent to do it.
 
 ## Use with Copilot

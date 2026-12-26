@@ -80,10 +80,8 @@ const tests = {
     const groups = () => user('evaluateInView', `[...view.querySelectorAll('.group .directory-label')].map((label) => label.textContent).join()`);
     appendFileSync(path.join(root, '.git', 'info', 'exclude'), '\n.review-git-changes/\n');
 
-    void vscode.commands.executeCommand('reviewGitChanges.selectViewConfig');
-    await waitFor('the list is shown', () => user('getQuickInput'));
-    await user('typeText', 'New view config');
-    await user('pressEnter');
+    await user('evaluateInView', `view.querySelector('#view-config').click()`);
+    await user('evaluateInView', `view.querySelector('#view-config-menu .menu-row:last-child button').click()`);
     await waitFor('a name is proposed', async () => await user('getQuickInput') === 'Custom view');
     await user('pressEnter');
 

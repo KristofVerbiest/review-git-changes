@@ -23,8 +23,15 @@ export interface ViewStatus {
   readonly invalidViewConfig?: string;
 }
 
+export interface ViewConfigList {
+  readonly type: 'viewConfigs';
+  readonly names: readonly string[];
+  /** The view config that is used, or undefined for the default view. */
+  readonly active?: string;
+}
+
 /** What the extension sends to the view. */
-export type ViewMessage = ViewControls | ViewNodes | ViewStatus;
+export type ViewMessage = ViewControls | ViewConfigList | ViewNodes | ViewStatus;
 
 /** What the view sends to the extension. */
 export type WebviewMessage =
@@ -37,7 +44,9 @@ export type WebviewMessage =
   }
   | { readonly type: 'changeBase' }
   | { readonly type: 'moreCommits' }
+  | { readonly type: 'useViewConfig'; readonly name?: string }
   | { readonly type: 'openViewConfig'; readonly name: string }
+  | { readonly type: 'createViewConfig' }
   | { readonly type: 'open'; readonly id: string; readonly pinned: boolean }
   | { readonly type: 'openFile'; readonly id: string }
   | { readonly type: 'openDirectory'; readonly id: string }
