@@ -49,8 +49,15 @@ flowchart TD
 
 ## Concepts
 
-Everything belongs to a **review**: what is reviewed, what changed, which files are reviewed, and
-the comment threads.
+There are two kinds:
+
+- [The review](#the-review): what the user works on, from choosing what to review to commenting.
+- [Configuration](#configuration): what the user sets up once, and then applies to every review.
+
+### The review
+
+Everything in this part belongs to a **review**: what is reviewed, what changed, which files are
+reviewed, and the comment threads.
 
 ```mermaid
 flowchart TD
@@ -79,7 +86,7 @@ flowchart TD
 - A review is loaded again when something changes in the repository. What is stored is found again
   by its **review key**, which identifies the review by its target.
 
-### 1 Choosing what to review
+#### 1 Choosing what to review
 
 | Term | Meaning |
 | --- | --- |
@@ -87,16 +94,12 @@ flowchart TD
 | Review target | What the user chose to review: the mode, with the branch or commit. Enough to open the same review again |
 | Base | The branch that a branch is compared with |
 
-### 2 Reviewing the changes
+#### 2 Reviewing the changes
 
 | Term | Meaning |
 | --- | --- |
 | Comparison | The list of changed files, without their contents |
 | Side | The file before or after the change |
-| View config | A file in the repository that says how the changed files are shown. For now, only an ordered list of group rules |
-| Default view | The changed files in their folders, without a view config |
-| Group rule | The name of a group, with patterns that decide which files are in it. The first rule that matches a file counts |
-| Group | Changed files that belong together, shown above their folders. Files that match no rule are in the group "Other". With groups, there is no row for all changes |
 | Staging state | Whether a local change is staged, unstaged or untracked. A file with both staged and unstaged changes is listed twice |
 | Reviewed file | A file that the user ticked, remembered by its path and a hash of its content |
 
@@ -108,13 +111,25 @@ What the two sides are in each mode:
 | Branch | Where the branch split off from its base | The last commit of the branch |
 | Commit | Its first parent, or nothing for the first commit | The commit |
 
-### 3 Commenting
+#### 3 Commenting
 
 | Term | Meaning |
 | --- | --- |
 | Comment thread | A comment with its replies, on one side of a file. Called "thread" for short |
 | Thread anchor | The commented lines and a few lines around them. Stored with the thread, to show it at the right lines after the code changes |
 | Outdated thread | A thread whose commented code is gone. It is shown near the lines that were around it |
+
+### Configuration
+
+A view config belongs to the repository, not to a review. It only changes how the changed files are
+arranged in the view.
+
+| Term | Meaning |
+| --- | --- |
+| View config | A file in the repository that says how the changed files are shown. For now, only an ordered list of group rules |
+| Group rule | The name of a group, with patterns that decide which files are in it. The first rule that matches a file counts |
+| Group | What the user sees: changed files that belong together, in their folders. Files that match no rule are in the group "Other" |
+| Default view | The changed files in their folders, without a view config. Only this one has a row for all changes |
 
 ## Layers
 
@@ -350,9 +365,6 @@ In the same blocks as the [concepts](#concepts), and one for loading.
 - **Give a document the same address after a refresh.** Its tab is then reused and updated,
   instead of opened again.
 
-- **Keep view configs in files in the repository.** Their patterns depend on its folders. People and
-  agents can edit, review and share a file with the tools they have, so the view needs no editor for it.
-
 ### Commenting
 
 - **Find threads by their code, not their line number.** Line numbers are wrong after the
@@ -369,3 +381,8 @@ In the same blocks as the [concepts](#concepts), and one for loading.
 - **One unreadable file does not block a review.** The problem is shown at that file.
 - **Do not take Git's optional locks.** Reviewing in the background then does not get in the way
   of other Git commands.
+
+### Configuration
+
+- **Keep view configs in files in the repository.** Their patterns depend on its folders. People and
+  agents can edit, review and share a file with the tools they have, so the view needs no editor for it.
