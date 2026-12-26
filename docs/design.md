@@ -94,7 +94,7 @@ flowchart TD
 | Comparison | The list of changed files, without their contents |
 | Side | The file before or after the change |
 | Group rule | The name of a group, with patterns that decide which files are in it. The first rule that matches a file counts |
-| Group | Changed files that belong together, shown above their folders. Files that match no rule are in the group "Other" |
+| Group | Changed files that belong together, shown above their folders. Files that match no rule are in the group "Other". With groups, there is no row for all changes |
 | Staging state | Whether a local change is staged, unstaged or untracked. A file with both staged and unstaged changes is listed twice |
 | Reviewed file | A file that the user ticked, remembered by its path and a hash of its content |
 

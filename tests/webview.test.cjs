@@ -264,7 +264,7 @@ test('shows both paths of a renamed file in a tooltip', (t) => {
 const groupSummary = (label) => `summary[data-tree-key="group:${label}"]`;
 
 test('a group shows its number of files, and can be opened and ticked', (t) => {
-  const page = openTree(t, [directory('', group('Specs', {}, file('a.md'), file('b.md')))]);
+  const page = openTree(t, [group('Specs', {}, file('a.md'), file('b.md'))]);
   const summaryRow = page.find(groupSummary('Specs'));
   assert.equal(summaryRow.querySelector('.directory-label').textContent, 'Specs');
   assert.equal(summaryRow.querySelector('.group-count').textContent, '2');
@@ -278,7 +278,7 @@ test('a group shows its number of files, and can be opened and ticked', (t) => {
 });
 
 test('a group without files is shown, but does nothing', (t) => {
-  const page = openTree(t, [directory('', group('Specs', { collapsed: true }), file('a.txt'))]);
+  const page = openTree(t, [group('Specs', { collapsed: true }), group('Other', {}, file('a.txt'))]);
   assert.equal(page.find('.group.empty .directory-label').textContent, 'Specs');
   assert.equal(page.document.querySelector('[data-check-id="group:Specs"]'), null);
   page.click('.group.empty .directory-label');
@@ -286,7 +286,7 @@ test('a group without files is shown, but does nothing', (t) => {
 });
 
 test('a group can start closed, and stays open after the user opened it', async (t) => {
-  const nodes = [directory('', group('Generated', { collapsed: true }, file('a.ts')))];
+  const nodes = [group('Generated', { collapsed: true }, file('a.ts'))];
   const toggle = async (page) => {
     const details = page.find(groupSummary('Generated')).parentElement;
     const toggled = new Promise((resolve) => { details.addEventListener('toggle', resolve, { once: true }); });
@@ -306,7 +306,7 @@ test('a group can start closed, and stays open after the user opened it', async 
 });
 
 test('opening a group clears the selection, and does not select the group', (t) => {
-  const page = openTree(t, [directory('', group('Specs', {}, file('a.md')), file('b.txt'))]);
+  const page = openTree(t, [group('Specs', {}, file('a.md')), group('Other', {}, file('b.txt'))]);
   page.click(`${row('b.txt')} .file`);
   assert.ok(page.find(row('b.txt')).classList.contains('selected'));
 

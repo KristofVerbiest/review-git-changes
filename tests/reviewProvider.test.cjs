@@ -439,7 +439,7 @@ test('shows files in groups, and a folder of a group only stands for its own fil
   write('src/a.g.ts', 'new\n');
   const view = await openView(t, root);
 
-  const [{ children: groups }] = view.shown.nodes;
+  const groups = view.shown.nodes;
   assert.deepEqual(groups.map(({ kind, label, fileCount, collapsed }) => [kind, label, fileCount, collapsed]), [
     ['group', 'Specs', 0, false],
     ['group', 'Generated', 1, true],
@@ -461,8 +461,8 @@ test('follows changes to the groups, and shows folders again without them', asyn
   const { root, write } = createCommittedRepository(t);
   write('a.txt', 'changed\n');
   const view = await openView(t, root);
-  const top = () => view.shown.nodes[0].children.map(({ kind, label }) => `${kind} ${label}`);
-  assert.deepEqual(top(), ['file a.txt']);
+  const top = () => view.shown.nodes.map(({ kind, label }) => `${kind} ${label}`);
+  assert.deepEqual(top(), ['directory All changes']);
 
   write('.review-git-changes/Custom view.jsonc', '{ "groups": [{ "name": "Text", "include": ["*.txt"] }] }');
   view.repositoryChanged();
@@ -470,18 +470,5 @@ test('follows changes to the groups, and shows folders again without them', asyn
 
   fs.rmSync(path.join(root, '.review-git-changes'), { recursive: true });
   view.repositoryChanged();
-  await view.waitFor(() => top().join() === 'file a.txt', 'the folders are shown again');
-});
-
-test('all changes stay ticked when there is a group without files', async (t) => {
-  const { root, write } = createCommittedRepository(t);
-  write('.review-git-changes/Custom view.jsonc', '{ "groups": [{ "name": "Specs", "include": ["specs/**"] }] }');
-  const view = await openView(t, root);
-
-  view.send({ type: 'check', id: 'directory:all-changes', checked: true });
-  await view.waitFor(() => view.files().every(({ checked }) => checked), 'all files are ticked');
-
-  const [allChanges] = view.shown.nodes;
-  assert.deepEqual(allChanges.children.map(({ label, checked }) => [label, checked]), [['Specs', false], ['Other', true]]);
-  assert.equal(allChanges.checked, true);
+  await view.waitFor(() => top().join() === 'directory All changes', 'the folders are shown again');
 });

@@ -249,15 +249,16 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     const placements = this.documents.placeThreads(review);
     const nodes: SerializedTreeNode[] = [];
     const children = this.serializeNodes(review.tree, review, placements);
-    if (children.length > 0) {
+    if (review.tree.some(({ kind }) => kind === 'group')) {
+      // Groups are reviewed one by one, so there is no row for all changes.
+      nodes.push(...children);
+    } else if (children.length > 0) {
       nodes.push({
         kind: 'directory',
         id: allChangesNodeId,
         label: allChangesLabel,
         path: '',
-        // A group without files cannot be ticked, so it does not count.
-        ...getDirectoryCheckState(children.filter((child) =>
-          child.kind !== 'group' || child.fileCount > 0)),
+        ...getDirectoryCheckState(children),
         children,
       });
     }

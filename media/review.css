@@ -55,8 +55,9 @@ details:has(> summary > .chevron) > ul::before { content: ""; position: absolute
 .directory-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .directory-label:first-child { padding-left: 4px; }
 /* Each group is a card, which also contains the column with checkboxes. */
-.group-card { --card-line: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 18%, transparent)); --card-header: 28px; --row-overhang: 3px; position: relative; z-index: 0; width: calc(100% - 8px); margin-top: 10px; }
-.group-card::before { content: ""; box-sizing: border-box; position: absolute; z-index: -1; inset: -1px -1px -1px -28px; border: 1px solid var(--card-line); border-radius: 6px; background: linear-gradient(color-mix(in srgb, var(--vscode-foreground) 9%, transparent) 0 0) top / 100% var(--card-header) no-repeat, color-mix(in srgb, var(--vscode-foreground) 3%, transparent); }
+.group-card { --card-line: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 18%, transparent)); --card-header: 28px; --row-overhang: 3px; position: relative; z-index: 0; width: calc(100% - 8px); }
+.group-card + li { margin-top: 10px; }
+.group-card::before { content: ""; box-sizing: border-box; position: absolute; z-index: -1; inset: -1px -1px -1px -20px; border: 1px solid var(--card-line); border-radius: 6px; background: linear-gradient(color-mix(in srgb, var(--vscode-foreground) 9%, transparent) 0 0) top / 100% var(--card-header) no-repeat, color-mix(in srgb, var(--vscode-foreground) 3%, transparent); }
 .group-card:has(> .directory-row > details[open]) { padding-bottom: 4px; }
 .group-card > .directory-row > .review-checkbox { top: 7px; }
 .group, details > summary.group { box-sizing: border-box; display: flex; align-items: center; height: var(--card-header); font-weight: 600; }
