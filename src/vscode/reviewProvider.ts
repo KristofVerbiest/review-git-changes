@@ -1,9 +1,11 @@
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import type { BranchBase } from '../git/branchBase';
 import type { ThreadPlacement } from '../review/threadPlacement';
 import { GitComparisonEngine, type FileChange } from '../git/comparison';
 import { areContentsSupported } from '../core/diffContent';
+import { parseViewConfig, type GroupRule } from '../core/viewConfig';
 import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renames';
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
@@ -230,6 +232,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       () => this.postState(),
       (reviewKey) => this.documents.findOpenChanges(reviewKey),
     );
+    session.setGroupRules(await readGroupRules(selected.rootPath));
     this.rootPath = selected.rootPath;
     this.session = session;
     this.watchRepository(selected, session);
@@ -281,6 +284,19 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       }
     }
     return nodes.map((node): SerializedChangeNode => {
+      if (node.kind === 'group') {
+        const children = this.serializeNodes(node.children, review, placements);
+        return {
+          kind: 'group',
+          id: node.id,
+          label: node.label,
+          collapsed: node.collapsed,
+          // A file with staged and unstaged changes is listed twice, but is one file.
+          fileCount: new Set(getFileNodes(node.children).map((file) => file.path)).size,
+          ...getDirectoryCheckState(children),
+          children,
+        };
+      }
       if (node.kind === 'directory') {
         const children = this.serializeNodes(node.children, review, placements);
         return {
@@ -336,6 +352,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       }
       this.refreshTimer = setTimeout(() => {
         this.refreshTimer = undefined;
+        void readGroupRules(this.rootPath).then((rules) => session.setGroupRules(rules));
         void session.refresh();
       }, refreshDebounceMilliseconds);
     });
@@ -432,6 +449,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     try {
       await showProgress(async () => {
         if (this.session) {
+          this.session.setGroupRules(await readGroupRules(this.rootPath));
           await this.session.update();
         } else {
           await this.openSession();
@@ -593,6 +611,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
     void vscode.window.showErrorMessage(message);
   }
+}
+
+/** Temporary, to try out groups: always uses this file, until a view config can be chosen. */
+async function readGroupRules(rootPath: string): Promise<readonly GroupRule[]> {
+  const file = path.join(rootPath, '.review-git-changes', 'Custom view.jsonc');
+  const text = await readFile(file, 'utf8').catch(() => undefined);
+  return text === undefined ? [] : parseViewConfig(text)?.groups ?? [];
 }
 
 function toLoadedReview(session: ReviewSession, rootPath: string): LoadedReview {

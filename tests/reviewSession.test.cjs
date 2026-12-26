@@ -414,3 +414,54 @@ test('lists a commented file as soon as its thread is opened again', async () =>
   await session.commentsChanged();
   assert.deepEqual(session.state.review.commentedFiles.map(({ path }) => path), ['other.txt']);
 });
+
+const groupRule = (name, ...include) => ({ name, include, exclude: [], collapsed: false });
+const labels = (session) => session.state.review.tree.map(({ label }) => label);
+
+test('changing the group rules only changes the tree, without loading again', async () => {
+  const { calls, session } = createSession();
+  await session.select({});
+  await session.setReviewed(session.getFiles()[0].id, true);
+  const { review } = session.state;
+
+  session.setGroupRules([groupRule('Text', '*.txt'), groupRule('Code', '*.ts')]);
+  assert.deepEqual(labels(session), ['Text', 'Code']);
+  assert.deepEqual(paths(session), ['local.txt']);
+  assert.equal(session.state.review.reviewedFiles, review.reviewedFiles);
+  assert.equal(session.state.review.contents, review.contents);
+
+  session.setGroupRules([]);
+  assert.deepEqual(session.state.review.tree, review.tree);
+  assert.equal(calls.local, 1);
+});
+
+test('a load that is running uses the group rules that are set in the meantime', async () => {
+  const { session, engine } = createSession();
+  const gate = createGate();
+  engine.getLocalChanges = async () => { await gate.wait(); return comparison('local', 'local.txt'); };
+
+  const load = session.select({});
+  await gate.started;
+  session.setGroupRules([groupRule('Text', '*.txt')]);
+  gate.release();
+  await load;
+
+  assert.deepEqual(labels(session), ['Text']);
+});
+
+test('ticking a group ticks all its files, and nothing else', async () => {
+  const { session, engine } = createSession();
+  engine.getLocalChanges = async () => ({
+    ...comparison('local', 'a.txt'),
+    files: ['a.txt', 'b.txt', 'c.ts'].map((path) => change(path)),
+  });
+  await session.select({});
+  session.setGroupRules([groupRule('Text', '*.txt')]);
+
+  await session.setReviewed('group:Text', true);
+
+  assert.deepEqual(
+    session.getFiles().filter(({ id }) => session.state.review.reviewedFiles.has(id)).map(({ path }) => path),
+    ['a.txt', 'b.txt'],
+  );
+});

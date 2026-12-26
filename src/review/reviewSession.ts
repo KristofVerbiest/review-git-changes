@@ -1,3 +1,4 @@
+import type { GroupRule } from '../core/viewConfig';
 import type { BranchBase } from '../git/branchBase';
 import { isThreadOnFile } from './threadPlacement';
 import type {
@@ -11,6 +12,7 @@ import type { FileContents } from '../git/fileContents';
 import { ComparisonError, splitIntoChunks } from '../git/gitCommand';
 import { getReviewKey, type ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
+import { buildGroups } from './reviewGroups';
 import {
   buildReviewTree,
   createFileNode,
@@ -56,6 +58,8 @@ export interface Review {
   readonly shortTitle: string;
   /** Identifies the stored comments and reviewed files. */
   readonly key: string;
+  readonly changes: readonly FileChange[];
+  /** The changes in their folders, which are in groups if there are group rules. */
   readonly tree: readonly ReviewTreeNode[];
   /** Files that are not changed in this review, but still had open comments. */
   readonly commentedFiles: readonly FileNode[];
@@ -104,6 +108,7 @@ export class ReviewSession {
   private generation = 0;
   private activeLoad: Promise<void> | undefined;
   private optionsOutdated = true;
+  private groupRules: readonly GroupRule[] = [];
   private commitLimit = commitsPerPage;
   private refreshQueued = false;
   private disposed = false;
@@ -153,6 +158,15 @@ export class ReviewSession {
     });
     await this.load();
     void this.fetchBase(fetchIntervalMilliseconds, true);
+  }
+
+  /** Divides the changed files into groups, or stops doing so without rules. Does not load anything. */
+  setGroupRules(rules: readonly GroupRule[]): void {
+    this.groupRules = rules;
+    const { review } = this.currentState;
+    if (review) {
+      this.setState({ ...this.currentState, review: this.addTree(review) });
+    }
   }
 
   /** Lists more of the older commits. */
@@ -356,7 +370,13 @@ export class ReviewSession {
       const review = comparison && await this.createReview(target, comparison);
       if (generation === this.generation) {
         this.optionsOutdated &&= !optionsRead;
-        this.setState({ target, options, review, message: getMessage(target, comparison) });
+        this.setState({
+          target,
+          options,
+          // Not earlier, because the group rules can change while loading.
+          review: review && this.addTree(review),
+          message: getMessage(target, comparison),
+        });
       }
     } catch (error) {
       if (generation !== this.generation) {
@@ -436,7 +456,7 @@ export class ReviewSession {
   private async createReview(
     target: ReviewTarget,
     comparison: GitComparison,
-  ): Promise<Review> {
+  ): Promise<Omit<Review, 'tree'>> {
     const key = getReviewKey(this.repositoryPath, comparison);
     const unlistedPaths = this.getUnlistedPaths(key, comparison.files);
     const commentedFiles = unlistedPaths.length > 0
@@ -470,7 +490,7 @@ export class ReviewSession {
           title: getComparisonTitle(comparison),
           shortTitle: getShortTitle(comparison),
           key,
-          tree: buildReviewTree(comparison.files.map(addProblem)),
+          changes: comparison.files.map(addProblem),
           commentedFiles: commentedFiles.map((file) => createFileNode(addProblem(file), file.path)),
           reviewedFiles: new Map([...checkedKeys].flatMap(([id, reviewedKey]) =>
             (reviewedKey !== undefined && storedKeys.has(reviewedKey)
@@ -492,6 +512,11 @@ export class ReviewSession {
       const keys = await this.getReviewedKeys(unchecked, contents);
       unchecked.forEach(({ id }) => checkedKeys.set(id, keys.get(id)));
     }
+  }
+
+  private addTree(review: Omit<Review, 'tree'>): Review {
+    const groups = buildGroups(review.changes, this.groupRules);
+    return { ...review, tree: groups.length > 0 ? groups : buildReviewTree(review.changes) };
   }
 
   /**

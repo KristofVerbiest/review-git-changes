@@ -54,6 +54,11 @@ details:has(> summary > .chevron) > ul::before { content: ""; position: absolute
 .review-checkbox input:focus-visible + span { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 .directory-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .directory-label:first-child { padding-left: 4px; }
+/* Groups stand out from folders, which have no icon, line or number. */
+.group { position: relative; box-sizing: border-box; font-weight: 600; border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-widget-border, transparent)); }
+.group > .codicon { flex: 0 0 auto; margin-right: 6px; font-size: 16px; color: var(--vscode-textLink-foreground); }
+.group-count { flex: 0 0 auto; box-sizing: border-box; min-width: 18px; margin: 0 12px 0 8px; padding: 2px 5px; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); border-radius: 9px; font-size: 0.8em; font-weight: normal; line-height: 1.2; text-align: center; }
+.group.empty { display: flex; align-items: center; height: 22px; padding-left: 22px; opacity: 0.5; }
 .file-row { box-sizing: border-box; display: flex; align-items: center; width: 100%; height: 22px; }
 /* File names line up with the names of folders, which have a chevron. */
 .file { box-sizing: border-box; height: 100%; display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 0 0 0 22px; cursor: pointer; font: inherit; }

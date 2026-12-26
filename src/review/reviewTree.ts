@@ -19,7 +19,17 @@ export interface FileNode {
   readonly change: FileChange;
 }
 
-export type ReviewTreeNode = DirectoryNode | FileNode;
+/** Changed files that belong together, in their original folders. */
+export interface GroupNode {
+  readonly kind: 'group';
+  readonly id: string;
+  readonly label: string;
+  /** Whether the group is closed until the user opens it. */
+  readonly collapsed: boolean;
+  readonly children: readonly ReviewTreeNode[];
+}
+
+export type ReviewTreeNode = GroupNode | DirectoryNode | FileNode;
 
 export interface ReviewCheckState {
   readonly checked: boolean;
@@ -122,7 +132,7 @@ export function getReviewedFilePath(key: string): string {
   return (JSON.parse(key) as [string])[0];
 }
 
-/** Returns the file or directory with this ID. */
+/** Returns the group, directory or file with this ID. */
 export function findNode(
   nodes: readonly ReviewTreeNode[],
   nodeId: string,
@@ -130,7 +140,7 @@ export function findNode(
   for (const node of nodes) {
     const found = node.id === nodeId
       ? node
-      : node.kind === 'directory' ? findNode(node.children, nodeId) : undefined;
+      : node.kind === 'file' ? undefined : findNode(node.children, nodeId);
     if (found) {
       return found;
     }
@@ -138,7 +148,7 @@ export function findNode(
   return undefined;
 }
 
-/** Returns the file with this ID, or all files in the directory with this ID. */
+/** Returns the file with this ID, or all files in the group or directory with this ID. */
 export function findFileNodes(nodes: readonly ReviewTreeNode[], nodeId: string): FileNode[] {
   if (nodeId === allChangesNodeId) {
     return getFileNodes(nodes);

@@ -1,17 +1,7 @@
 import picomatch from 'picomatch';
 import type { GroupRule } from '../core/viewConfig';
 import type { FileChange } from '../git/comparison';
-import { buildReviewTree, type ReviewTreeNode } from './reviewTree';
-
-/** Changed files that belong together, in their original folders. */
-export interface GroupNode {
-  readonly kind: 'group';
-  readonly id: string;
-  readonly label: string;
-  /** Whether the group is closed until the user opens it. */
-  readonly collapsed: boolean;
-  readonly children: readonly ReviewTreeNode[];
-}
+import { buildReviewTree, type GroupNode } from './reviewTree';
 
 /** Not based on a name, because a rule can also be called "Other". */
 const otherGroupId = 'other-group';

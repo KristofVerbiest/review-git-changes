@@ -24,6 +24,8 @@ let mouseX = 0;
 let tooltipTimer;
 let selectedKey = vscode.getState()?.selectedKey;
 const collapsedKeys = new Set(vscode.getState()?.collapsedKeys);
+/** Groups can start closed, so it is also remembered which of those the user opened. */
+const expandedKeys = new Set(vscode.getState()?.expandedKeys);
 
 /**
  * Events and the focus are always on elements in this view.
@@ -36,7 +38,7 @@ function findClosest(target, selector) {
 }
 
 function saveState() {
-  vscode.setState({ selectedKey, collapsedKeys: [...collapsedKeys] });
+  vscode.setState({ selectedKey, collapsedKeys: [...collapsedKeys], expandedKeys: [...expandedKeys] });
 }
 
 function updateVisibility() {
@@ -182,19 +184,25 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
   const list = document.createElement('ul');
   for (const node of nodes) {
     const item = document.createElement('li');
-    if (node.kind !== 'file') {
-      const isGroup = node.kind === 'comments';
+    if (node.kind === 'group' && node.fileCount === 0) {
+      item.append(createEmptyGroup(node, depth));
+    } else if (node.kind !== 'file') {
+      const isComments = node.kind === 'comments';
       // The root with all changes always stays open.
-      const isRoot = !isGroup && node.path === '';
+      const isRoot = node.kind === 'directory' && node.path === '';
+      const startsClosed = node.kind === 'group' && node.collapsed;
       const directoryRow = document.createElement('div');
       directoryRow.className = 'directory-row';
-      if (!isGroup) directoryRow.append(createReviewCheckbox(node, depth));
+      if (!isComments) directoryRow.append(createReviewCheckbox(node, depth));
       const details = document.createElement('details');
       details.className = 'directory-details';
-      details.open = isRoot || !collapsedKeys.has(node.id);
+      details.open = isRoot || (startsClosed ? expandedKeys.has(node.id) : !collapsedKeys.has(node.id));
       details.addEventListener('toggle', () => {
-        if (details.open) collapsedKeys.delete(node.id);
-        else collapsedKeys.add(node.id);
+        const [changed, isChanged] = startsClosed
+          ? [expandedKeys, details.open]
+          : [collapsedKeys, !details.open];
+        if (isChanged) changed.add(node.id);
+        else changed.delete(node.id);
         saveState();
       });
       const summary = document.createElement('summary');
@@ -213,18 +221,23 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       const label = document.createElement('span');
       label.className = 'directory-label';
       label.textContent = node.label;
-      if (isGroup) {
+      if (isComments) {
         summary.title = 'Unchanged files with open comments';
       } else {
         summary.dataset.id = node.id;
         summary.title = isRoot
           ? 'Open all changes'
-          : 'Open folder changes';
+          : 'Open ' + (node.kind === 'group' ? 'group' : 'folder') + ' changes';
       }
       if (!isRoot) summary.append(chevron);
-      summary.append(label);
+      if (node.kind === 'group') {
+        summary.classList.add('group');
+        summary.append(...createGroupLabel(node, label));
+      } else {
+        summary.append(label);
+      }
       details.append(summary);
-      renderNodes(node.children, details, depth + 1, !isGroup);
+      renderNodes(node.children, details, depth + 1, !isComments);
       directoryRow.append(details);
       item.append(directoryRow);
     } else {
@@ -317,6 +330,38 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
     list.append(item);
   }
   parent.append(list);
+}
+
+/**
+ * @param {Extract<SerializedChangeNode, { kind: 'group' }>} group
+ * @param {HTMLElement} label
+ */
+function createGroupLabel(group, label) {
+  const icon = document.createElement('span');
+  icon.className = 'codicon codicon-layers';
+  icon.setAttribute('aria-hidden', 'true');
+  const count = document.createElement('span');
+  count.className = 'group-count';
+  count.textContent = String(group.fileCount);
+  count.title = group.fileCount + (group.fileCount === 1 ? ' file' : ' files');
+  count.setAttribute('aria-label', count.title);
+  return [icon, label, count];
+}
+
+/**
+ * A group without files has nothing to open, tick or fold.
+ * @param {Extract<SerializedChangeNode, { kind: 'group' }>} group
+ * @param {number} depth
+ */
+function createEmptyGroup(group, depth) {
+  const row = document.createElement('div');
+  row.className = 'group empty';
+  setRowIndent(row, depth);
+  const label = document.createElement('span');
+  label.className = 'directory-label';
+  label.textContent = group.label;
+  row.append(...createGroupLabel(group, label));
+  return row;
 }
 
 /** @type {Partial<Record<FileChangeStatus, string>>} */

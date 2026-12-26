@@ -33,6 +33,10 @@ function directory(path, ...children) {
   return { kind: 'directory', id: `directory:${path}`, label: path || 'All changes', path, checked: false, children };
 }
 
+function group(label, properties, ...children) {
+  return { kind: 'group', id: `group:${label}`, label, collapsed: false, fileCount: children.length, checked: false, children, ...properties };
+}
+
 function row(path) {
   return `.file-row[data-id="file:${path}"]`;
 }
@@ -174,7 +178,7 @@ test('remembers the selected row and closed folders', async (t) => {
   const toggled = new Promise((resolve) => { details.addEventListener('toggle', resolve, { once: true }); });
   first.click(`${summary('src')} .chevron`);
   await toggled;
-  assert.deepEqual(first.state, { selectedKey: 'file:b.txt', collapsedKeys: ['directory:src'] });
+  assert.deepEqual(first.state, { selectedKey: 'file:b.txt', collapsedKeys: ['directory:src'], expandedKeys: [] });
 
   const second = openTree(t, nodes, first.state);
   assert.ok(second.find(row('b.txt')).classList.contains('selected'));
@@ -255,4 +259,48 @@ test('shows both paths of a renamed file in a tooltip', (t) => {
 
   page.window.dispatchEvent(new page.window.KeyboardEvent('keydown', { key: 'Escape' }));
   assert.equal(tooltip.hidden, true);
+});
+
+const groupSummary = (label) => `summary[data-tree-key="group:${label}"]`;
+
+test('a group shows its number of files, and can be opened and ticked', (t) => {
+  const page = openTree(t, [directory('', group('Specs', {}, file('a.md'), file('b.md')))]);
+  const summaryRow = page.find(groupSummary('Specs'));
+  assert.equal(summaryRow.querySelector('.directory-label').textContent, 'Specs');
+  assert.equal(summaryRow.querySelector('.group-count').textContent, '2');
+
+  page.click(`${groupSummary('Specs')} .directory-label`);
+  page.click('[data-check-id="group:Specs"]');
+  assert.deepEqual(page.takeSent(), [
+    { type: 'openDirectory', id: 'group:Specs' },
+    { type: 'check', id: 'group:Specs', checked: true },
+  ]);
+});
+
+test('a group without files is shown, but does nothing', (t) => {
+  const page = openTree(t, [directory('', group('Specs', { collapsed: true }), file('a.txt'))]);
+  assert.equal(page.find('.group.empty .directory-label').textContent, 'Specs');
+  assert.equal(page.document.querySelector('[data-check-id="group:Specs"]'), null);
+  page.click('.group.empty .directory-label');
+  assert.deepEqual(page.takeSent(), []);
+});
+
+test('a group can start closed, and stays open after the user opened it', async (t) => {
+  const nodes = [directory('', group('Generated', { collapsed: true }, file('a.ts')))];
+  const toggle = async (page) => {
+    const details = page.find(groupSummary('Generated')).parentElement;
+    const toggled = new Promise((resolve) => { details.addEventListener('toggle', resolve, { once: true }); });
+    page.click(`${groupSummary('Generated')} .chevron`);
+    await toggled;
+  };
+  const isOpen = (page) => page.find(groupSummary('Generated')).parentElement.open;
+
+  const first = openTree(t, nodes);
+  assert.equal(isOpen(first), false);
+  await toggle(first);
+
+  const second = openTree(t, nodes, first.state);
+  assert.equal(isOpen(second), true);
+  await toggle(second);
+  assert.equal(isOpen(openTree(t, nodes, second.state)), false);
 });

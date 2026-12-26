@@ -425,3 +425,50 @@ test('agent tools can read comments before the view is opened', async (t) => {
   assert.equal(first.comparison, 'Local changes');
   assert.deepEqual(second.threads, []);
 });
+
+test('shows files in groups, and a folder of a group only stands for its own files', async (t) => {
+  const { root, write } = createCommittedRepository(t);
+  write('.review-git-changes/Custom view.jsonc', JSON.stringify({
+    groups: [
+      { name: 'Specs', include: ['specs/**'] },
+      { name: 'Generated', include: ['**/*.g.ts'], collapsed: true },
+      { name: 'Source', include: ['src/**'] },
+    ],
+  }));
+  write('src/a.ts', 'new\n');
+  write('src/a.g.ts', 'new\n');
+  const view = await openView(t, root);
+
+  const [{ children: groups }] = view.shown.nodes;
+  assert.deepEqual(groups.map(({ kind, label, fileCount, collapsed }) => [kind, label, fileCount, collapsed]), [
+    ['group', 'Specs', 0, false],
+    ['group', 'Generated', 1, true],
+    ['group', 'Source', 1, false],
+    ['group', 'Other', 1, false],
+  ]);
+  const [folder] = groups[2].children;
+  assert.equal(folder.path, 'src');
+  assert.deepEqual(await openFolder(view, folder.id), ['a.ts']);
+  assert.deepEqual(await openFolder(view, groups[1].id), ['a.g.ts']);
+  assert.match(view.commands.find(([command]) => command === 'vscode.changes')[1], /^Generated: /);
+
+  view.send({ type: 'check', id: folder.id, checked: true });
+  await view.waitFor(() => view.files().some(({ checked }) => checked), 'the folder is ticked');
+  assert.deepEqual(view.files().filter(({ checked }) => checked).map((file) => file.path), ['src/a.ts']);
+});
+
+test('follows changes to the groups, and shows folders again without them', async (t) => {
+  const { root, write } = createCommittedRepository(t);
+  write('a.txt', 'changed\n');
+  const view = await openView(t, root);
+  const top = () => view.shown.nodes[0].children.map(({ kind, label }) => `${kind} ${label}`);
+  assert.deepEqual(top(), ['file a.txt']);
+
+  write('.review-git-changes/Custom view.jsonc', '{ "groups": [{ "name": "Text", "include": ["*.txt"] }] }');
+  view.repositoryChanged();
+  await view.waitFor(() => top().join() === 'group Text,group Other', 'the groups are shown');
+
+  fs.rmSync(path.join(root, '.review-git-changes'), { recursive: true });
+  view.repositoryChanged();
+  await view.waitFor(() => top().join() === 'file a.txt', 'the folders are shown again');
+});

@@ -52,6 +52,17 @@ export type SerializedTreeNode =
 
 export type SerializedChangeNode =
   | {
+    /** Changed files that belong together according to the view config. */
+    readonly kind: 'group';
+    readonly id: string;
+    readonly label: string;
+    /** Whether the group is closed until the user opens it. */
+    readonly collapsed: boolean;
+    readonly fileCount: number;
+    readonly checked: boolean;
+    readonly children: readonly SerializedChangeNode[];
+  }
+  | {
     readonly kind: 'directory';
     readonly id: string;
     readonly label: string;

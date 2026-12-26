@@ -93,6 +93,8 @@ flowchart TD
 | --- | --- |
 | Comparison | The list of changed files, without their contents |
 | Side | The file before or after the change |
+| Group rule | The name of a group, with patterns that decide which files are in it. The first rule that matches a file counts |
+| Group | Changed files that belong together, shown above their folders. Files that match no rule are in the group "Other" |
 | Staging state | Whether a local change is staged, unstaged or untracked. A file with both staged and unstaged changes is listed twice |
 | Reviewed file | A file that the user ticked, remembered by its path and a hash of its content |
 
@@ -162,8 +164,7 @@ In `core/`:
 - **`threadAnchor`**: finds commented lines again, and moves lines along with edits.
 - **`reviewCommentState`**: the stored form of a thread, and the changes that can be made to it.
 - **`diffContent`**: decides what counts as text, and holds the text of open diffs.
-- **`viewConfig`**: turns the text of a view config into rules for groups, or refuses it. Not used by the
-  view yet.
+- **`viewConfig`**: turns the text of a view config into rules for groups, or refuses it.
 
 In `git/`:
 
@@ -186,7 +187,7 @@ In `review/`:
 - **`reviewSession`**: owns the current review of one repository. The only module that decides
   when to load, refresh or fetch, and which result is still wanted.
 - **`reviewTree`**: orders files in folders, and identifies the content that was reviewed.
-- **`reviewGroups`**: divides files into groups with the rules of a view config. Not used by the view yet.
+- **`reviewGroups`**: divides files into groups with the rules of a view config.
 - **`threadPlacement`**: decides in which files a thread is shown, and where.
 
 In `vscode/`:
@@ -231,6 +232,7 @@ sequenceDiagram
 - A branch review is shown first. Then its remote base is fetched, and the review is refreshed.
   If fetching fails, the review stays, with a warning.
 - Files with open comments that are not changed (anymore) are listed separately.
+- Other group rules only change the tree of the current review. Nothing is loaded again.
 
 ### Open a diff
 
@@ -314,7 +316,7 @@ sequenceDiagram
 | Current review and its contents | `reviewSession`, in memory | The next load |
 | Text of open diffs | `reviewDocuments`, in memory | The document is closed |
 | Which review a diff belongs to | The address of its read-only document | The tab is closed |
-| Selected row and closed folders | The view's own state | VS Code discards it |
+| Selected row, and which folders and groups are closed | The view's own state | VS Code discards it |
 
 - Nothing is stored in the repository.
 - Stored data has a version. Data from a newer version is refused, not overwritten.
