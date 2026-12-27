@@ -1,4 +1,4 @@
-const { writeFileSync } = require('node:fs');
+const { mkdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 
 /** Controls the window of VS Code through its debugging port, as a user would. */
@@ -84,6 +84,21 @@ class DevTools {
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
     writeFileSync(file, Buffer.from(previous, 'base64'));
+  }
+
+  /** Saves the whole window as a PNG file, as it is now. Gives up when VS Code does not answer. */
+  async captureNow(file) {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('VS Code did not answer in time.')), 5_000);
+    });
+    try {
+      const { data } = await Promise.race([send(this.window, 'Page.captureScreenshot', { format: 'png' }), timeout]);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, Buffer.from(data, 'base64'));
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   typeText(text) {
