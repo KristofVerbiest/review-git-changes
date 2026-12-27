@@ -41,6 +41,16 @@ change by hand:
 5. In Copilot Chat's agent mode, enable the comment tools. Ask the agent to list
    the comments and reply to one, then check that the reply appears in the diff.
 
+## Update the screenshots
+
+Run `npm run screenshots` after a change to how the extension looks. It opens VS Code with an
+example repository, and replaces the pictures of the README in `docs/images/`. Do not type in
+the window. Look at the new pictures before you commit them: a new version of VS Code can also
+change them.
+
+The steps for each picture are in `scripts/screenshots/suite.cjs`. The scripts share the code
+that controls VS Code with the tests, see [Test tools](docs/testing.md#test-tools).
+
 ## Build and install a VSIX
 
 Do this to use your version in your normal VS Code window, or to check the package

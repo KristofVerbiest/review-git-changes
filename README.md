@@ -23,11 +23,11 @@ It works on the Git repository on your computer: no account or pull request is n
 
 1. Open the **Source Control** view and expand **Review Git Changes**.
 
-   <img src="docs/images/open-view.png" alt="The Review Git Changes view in Source Control" width="343">
+   <img src="docs/images/open-view.png" alt="The Review Git Changes view in Source Control" width="348">
 
 2. Choose **Local changes**, **Branch**, or **Commit**.
 
-   <img src="docs/images/choose-review.png" alt="A branch review with its changed files" width="298">
+   <img src="docs/images/choose-review.png" alt="A branch review with its changed files" width="300">
 
 3. Click a file to open its diff. Changes that are not staged can be edited in the diff
    itself.
@@ -41,7 +41,7 @@ It works on the Git repository on your computer: no account or pull request is n
 
 5. Tick a file or folder when you have reviewed it.
 
-   <img src="docs/images/tick-files.png" alt="Two reviewed files with a tick, and a file with a comment" width="298">
+   <img src="docs/images/tick-files.png" alt="Two reviewed files with a tick, and a file with a comment" width="300">
 
 ## Review a branch of someone else
 
@@ -58,7 +58,7 @@ Not every change matters equally. Divide the changed files into your own groups,
 impact: specs first, then the business logic, and generated code last. You then see at a glance
 what a change is about, and review the most important files first.
 
-<img src="docs/images/groups.png" alt="Changed files in the groups Specs, Business logic, Generated code and Other" width="298">
+<img src="docs/images/groups.png" alt="Changed files in the groups Specs, Business logic, Generated code and Other" width="300">
 
 You define the groups in a **view config**: a small file in your repository that you can share with
 your team. Click the layers icon in the title bar of the view to create one. It starts with an
