@@ -1,3 +1,6 @@
+const { writeFileSync } = require('node:fs');
+const path = require('node:path');
+
 /** Controls the window of VS Code through its debugging port, as a user would. */
 class DevTools {
   constructor(port) {
@@ -55,6 +58,32 @@ class DevTools {
     for (const type of ['mousePressed', 'mouseReleased']) {
       await send(this.window, 'Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, ...position });
     }
+  }
+
+  /** Evaluates an expression in the window itself, outside the view. */
+  evaluateInWindow(expression) {
+    return evaluate(this.window, expression);
+  }
+
+  /** Gives the window a fixed size, whatever the size and scale of the screen. */
+  async resizeWindow(width, height, scale) {
+    await send(this.window, 'Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
+  }
+
+  /** Saves a part of the window as a PNG file, once it no longer changes. */
+  async capture(file, box) {
+    const deadline = Date.now() + 20_000;
+    let previous;
+    for (let same = 0; same < 3;) {
+      if (Date.now() > deadline) {
+        throw new Error(`The window keeps changing, so ${path.basename(file)} was not saved.`);
+      }
+      const { data } = await send(this.window, 'Page.captureScreenshot', { format: 'png', clip: { ...box, scale: 1 } });
+      same = data === previous ? same + 1 : 0;
+      previous = data;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    writeFileSync(file, Buffer.from(previous, 'base64'));
   }
 
   typeText(text) {

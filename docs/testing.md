@@ -79,9 +79,14 @@ In `tests/helpers/`:
 
 In `tests/vscode/`:
 
-- **`run`**: starts VS Code with a new profile and repository.
+- **`run`**: creates the repositories for the tests, and starts them.
 - **`suite`**: the tests, which run inside VS Code.
-- **`devtools`**: clicks and types in the window, because extensions cannot do that.
+- **`launch`**: starts VS Code with a new profile, and runs a suite in it.
+- **`client`**: what a suite uses to act as the user, and to wait for a result.
+- **`devtools`**: clicks, types and takes pictures in the window, because extensions cannot do that.
+
+`scripts/screenshots/` uses the last three to make the pictures of the README. It is not a test:
+nothing compares the pictures.
 
 Conventions:
 

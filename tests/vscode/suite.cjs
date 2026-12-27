@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
+const { choose, openCommentBox, runSteps, user, waitFor, waitForComment } = require('./client.cjs');
 
 const extensionId = 'kristofverbiest.review-git-changes';
 const row = `view.querySelector('.file-row[data-tree-key$="src/a.txt"]')`;
@@ -105,15 +106,9 @@ const tests = {
   },
 
   async 'a remote branch is fetched, picked and reviewed without checking it out'() {
-    const choose = (id, value) => user('evaluateInView', `(() => {
-      const select = view.querySelector('#${id}');
-      select.value = ${value};
-      select.dispatchEvent(new view.defaultView.Event('change', { bubbles: true }));
-      return true;
-    })()`);
     const published = `view.querySelector('.file-row[data-tree-key$="src/published.txt"]')`;
 
-    await choose('mode', `'branch'`);
+    await choose('mode', 'branch');
     await waitFor('the branch is shown', () => user('evaluateInView', `view.querySelector('#target-branch span').textContent === 'main'`));
     await user('evaluateInView', `view.querySelector('#target-branch').click() ?? true`);
     const remoteBranch = `view.querySelector('.branch-row[title^="origin/feature"]')`;
@@ -142,34 +137,6 @@ const tests = {
   },
 };
 
-/** Does something in the window, as a user would. See devtools.cjs. */
-async function user(method, ...args) {
-  const response = await fetch(process.env.REVIEW_TEST_RELAY, {
-    method: 'POST',
-    body: JSON.stringify({ method, args }),
-  });
-  const { result, error } = await response.json();
-  if (error) {
-    throw new Error(error);
-  }
-  return result;
-}
-
-async function openCommentBox() {
-  await waitFor('a comment box has the focus', async () => {
-    // Does nothing until VS Code knows which lines can have comments.
-    await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
-    await vscode.commands.executeCommand('workbench.action.addComment');
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    return typeof await user('getFocusedComment') === 'string';
-  });
-}
-
-async function waitForComment(text) {
-  await waitFor(`the comment box contains ${JSON.stringify(text)}`, async () =>
-    await user('getFocusedComment') === text);
-}
-
 async function getComments() {
   const { content } = await vscode.lm.invokeTool(
     'review-git-changes_get_review_comments',
@@ -178,36 +145,5 @@ async function getComments() {
   return JSON.parse(content[0].value);
 }
 
-async function waitFor(description, check) {
-  const deadline = Date.now() + 20_000;
-  let lastError;
-  while (Date.now() < deadline) {
-    try {
-      const result = await check();
-      if (result) {
-        return result;
-      }
-      lastError = undefined;
-    } catch (error) {
-      lastError = error;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  throw new Error(`Timed out waiting until ${description}.`, { cause: lastError });
-}
-
 /** Called by VS Code. */
-async function run() {
-  await user('focusWindow');
-  for (const [name, test] of Object.entries(tests)) {
-    try {
-      await test();
-      console.log(`✔ ${name}`);
-    } catch (error) {
-      console.error(`✖ ${name}`);
-      throw error;
-    }
-  }
-}
-
-module.exports = { run };
+module.exports = { run: () => runSteps(tests) };
