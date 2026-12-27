@@ -219,7 +219,6 @@ In `vscode/`:
 - **`reviewCommentTools`**: translates between Copilot and the provider.
 - **`viewConfigs`**: reads, creates and opens view configs, remembers which one is active, and notices
   when their files change.
-- **`remoteBranchPicker`**: lets the user pick a remote branch, and fetches to find new ones.
 - **`vscodeRepository`**: the connection to the built-in Git extension.
 - **`webview`** and **`webviewMessages`**: the HTML of the view, and the messages it exchanges.
 
@@ -253,7 +252,7 @@ sequenceDiagram
 - Choosing a target during a load replaces that load, and the old result is ignored.
 - A branch review is shown first. Then the branch and its base are fetched, as far as they are remote,
   and the review is refreshed. If fetching fails, the review stays, with a warning.
-- The list to choose a remote branch from shows the known branches first. Meanwhile it fetches all
+- The list to choose a remote branch or a base from shows the known branches first. Meanwhile it fetches all
   remotes, to add branches that were published since.
 - A file of a remote branch is opened as a read-only document, because the file on disk belongs to the
   branch that is checked out.
@@ -360,8 +359,9 @@ In the same blocks as the [concepts](#concepts), and one for loading.
   files therefore survive new commits on a branch, and choosing another base.
 - **A remote branch is another review than the local branch with the same name.** Their commits can
   differ. It is identified by its full name, because a local branch can also be called `origin/feature`.
-- **Pick remote branches in a separate list.** There can be hundreds, so they need a search box, which
-  the list in the view does not have.
+- **Choose a remote branch or a base in a list inside the view.** There can be hundreds, so they need a
+  search box, which a normal selection list does not have. VS Code's own picker has one, but opens far
+  from the view.
 - **Use a webview instead of a native tree.** The view needs its own layout, such as selection
   lists above the tree. The cost is a separate script and messages, which are type-checked on
   both sides.

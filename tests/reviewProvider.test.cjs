@@ -279,7 +279,7 @@ test('shows an error in the view only, and not also in a message', async (t) => 
 
   // The branches have no commit in common.
   view.send({ type: 'mode', mode: 'branch' });
-  view.pickBase('main');
+  view.send({ type: 'chooseBase', ref: 'refs/heads/main' });
   await view.waitFor(() => /no common history/.test(view.shown.status), 'the error is shown');
   assert.deepEqual(view.errors, []);
 
@@ -548,10 +548,12 @@ async function openClone(t) {
   return { local, remote, view };
 }
 
-async function pickRemoteBranch(view, label) {
-  view.send({ type: 'chooseRemoteBranch' });
-  await view.waitFor(() => view.picker()?.items.some((item) => item.label === label), `${label} is listed`);
-  view.picker().accept(label);
+const listedNames = (view) => view.shown.branchList?.branches.map(({ name }) => name) ?? [];
+
+async function pickRemoteBranch(view, name) {
+  view.send({ type: 'listBranches', purpose: 'review', signIn: false });
+  await view.waitFor(() => listedNames(view).includes(name), `${name} is listed`);
+  view.send({ type: 'target', targetBranch: `refs/remotes/${name}` });
 }
 
 test('reviews a branch that someone else published, without checking it out', async (t) => {
@@ -592,15 +594,27 @@ test('opens a file as it is in the remote branch', async (t) => {
 test('lists known remote branches when fetching fails, and can try again', async (t) => {
   const { local, remote, view } = await openClone(t);
   local.git('remote', 'set-url', 'origin', `${remote.root}-missing`);
-  const retry = '$(warning) Could not fetch. Try again';
-  view.send({ type: 'chooseRemoteBranch' });
-  await view.waitFor(() => view.picker()?.items.length === 2, 'the failure is shown');
-  assert.deepEqual(view.picker().items.map(({ label }) => label), ['origin/main', retry]);
+  view.send({ type: 'listBranches', purpose: 'review', signIn: false });
+  await view.waitFor(() => view.shown.branchList?.error, 'the failure is shown');
+  assert.deepEqual(listedNames(view), ['origin/main']);
+  assert.equal(view.shown.branchList.fetching, false);
+  assert.deepEqual(view.errors, []);
 
   local.git('remote', 'set-url', 'origin', remote.root);
-  view.picker().accept(retry);
-  await view.waitFor(() => view.picker()?.items.some(({ label }) => label === 'origin/feature'), 'the branch is listed');
-  view.picker().hide();
-  await view.waitFor(() => !view.picker(), 'the list is closed');
+  view.send({ type: 'listBranches', purpose: 'review', signIn: true });
+  await view.waitFor(() => listedNames(view).includes('origin/feature'), 'the branch is listed');
+  assert.equal(view.shown.branchList.error, undefined);
   assert.equal(view.shown.controls.targetBranch, 'main');
+});
+
+test('compares with a branch that was just published', async (t) => {
+  const { view } = await openClone(t);
+  view.send({ type: 'listBranches', purpose: 'base', signIn: false });
+  await view.waitFor(() => listedNames(view).includes('origin/feature'), 'the branch is listed');
+  // Not the reviewed branch itself.
+  assert.deepEqual(listedNames(view).sort(), ['origin/feature', 'origin/main']);
+
+  view.send({ type: 'chooseBase', ref: 'refs/remotes/origin/feature' });
+  await view.waitFor(() => view.shown.controls.base?.name === 'origin/feature', 'the base is used');
+  assert.deepEqual(view.errors, []);
 });

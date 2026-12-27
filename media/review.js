@@ -2,7 +2,7 @@
  * @import { RenamedPath } from '../src/git/renames'
  * @import { ComparisonMode, FileChangeStatus, StagingState } from '../src/git/comparison'
  * @import {
- *   SerializedChangeNode, SerializedTreeNode, ViewConfigList, ViewControls, ViewMessage,
+ *   BranchList, BranchPurpose, SerializedChangeNode, SerializedTreeNode, ViewConfigList, ViewControls, ViewMessage,
  *   WebviewMessage,
  * } from '../src/vscode/webviewMessages'
  */
@@ -14,6 +14,11 @@ const branchBase = /** @type {HTMLElement} */ (document.getElementById('branch-b
 const baseName = /** @type {HTMLElement} */ (document.getElementById('base-name'));
 const changeBase = /** @type {HTMLElement} */ (document.getElementById('change-base'));
 const commit = /** @type {HTMLSelectElement} */ (document.getElementById('commit'));
+const branchPicker = /** @type {HTMLElement} */ (document.getElementById('branch-picker'));
+const branchSearch = /** @type {HTMLInputElement} */ (document.getElementById('branch-search'));
+const branchList = /** @type {HTMLElement} */ (document.getElementById('branch-list'));
+const branchStatus = /** @type {HTMLElement} */ (document.getElementById('branch-status'));
+const fetchAgain = /** @type {HTMLElement} */ (document.getElementById('fetch-again'));
 const viewConfigMenu = /** @type {HTMLElement} */ (document.getElementById('view-config-menu'));
 const warning = /** @type {HTMLElement} */ (document.getElementById('warning'));
 const invalidViewConfig = /** @type {HTMLElement} */ (document.getElementById('invalid-view-config'));
@@ -455,13 +460,13 @@ mode.addEventListener('change', () => {
 targetBranch.addEventListener('change', () => {
   if (targetBranch.value === otherRemoteBranch) {
     targetBranch.value = selectedBranch;
-    vscode.postMessage({ type: 'chooseRemoteBranch' });
+    openBranchPicker('review');
     return;
   }
   selectedBranch = targetBranch.value;
   sendTarget();
 });
-changeBase.addEventListener('click', () => vscode.postMessage({ type: 'changeBase' }));
+changeBase.addEventListener('click', () => openBranchPicker('base'));
 commit.addEventListener('change', () => {
   if (commit.value === moreCommits) {
     commit.value = selectedCommit;
@@ -537,6 +542,170 @@ tree.addEventListener('focusout', hideTooltip);
 window.addEventListener('scroll', hideTooltip);
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') hideTooltip();
+});
+
+/** More rows than this are slow to draw, and nobody reads them. */
+const maximumBranchRows = 100;
+/** The value of the row that lets the extension determine the base. Other rows have a full name. */
+const automaticBase = '';
+/** @type {BranchPurpose} */
+let branchPurpose = 'review';
+/** @type {BranchList | undefined} */
+let receivedBranches;
+/**
+ * The full name of what the reviewed branch is compared with.
+ * @type {string | undefined}
+ */
+let currentBase;
+/**
+ * The value of the row that Enter chooses.
+ * @type {string | undefined}
+ */
+let activeBranch;
+/** Signing in can take the focus, which must not close the list. */
+let isSigningIn = false;
+
+/** @param {BranchPurpose} purpose */
+function openBranchPicker(purpose) {
+  branchPurpose = purpose;
+  // Otherwise the last list is shown until the new one arrives.
+  if (receivedBranches?.purpose !== purpose) receivedBranches = undefined;
+  const label = purpose === 'review' ? 'Search remote branches' : 'Search branches to compare with';
+  branchPicker.setAttribute('aria-label', purpose === 'review' ? 'Choose a remote branch' : 'Choose a branch to compare with');
+  branchSearch.setAttribute('aria-label', label);
+  branchSearch.placeholder = label;
+  branchPicker.hidden = false;
+  branchSearch.value = '';
+  activeBranch = undefined;
+  drawBranchRows();
+  branchList.scrollTop = 0;
+  branchSearch.focus();
+  vscode.postMessage({ type: 'listBranches', purpose, signIn: false });
+}
+
+function closeBranchPicker() {
+  branchPicker.hidden = true;
+  isSigningIn = false;
+}
+
+/** Closes the list with the keyboard, and returns to what opened it. */
+function leaveBranchPicker() {
+  closeBranchPicker();
+  (branchPurpose === 'review' ? targetBranch : changeBase).focus();
+}
+
+/** @param {string} value */
+function chooseBranch(value) {
+  leaveBranchPicker();
+  vscode.postMessage(branchPurpose === 'review'
+    ? { type: 'target', targetBranch: value }
+    : { type: 'chooseBase', ref: value === automaticBase ? undefined : value });
+}
+
+/** Lists what can be chosen, with a line of details for each. */
+function getBranchItems() {
+  const branches = (receivedBranches?.branches ?? []).map(({ ref, name, lastAuthor, lastCommitAge }) => {
+    const isCurrent = branchPurpose === 'base' && ref === currentBase;
+    return { value: ref, name, author: lastAuthor, details: [isCurrent && 'Current', lastAuthor, lastCommitAge].filter(Boolean).join(', ') };
+  });
+  return branchPurpose === 'base'
+    ? [{ value: automaticBase, name: 'Automatic', author: '', details: 'Closest main branch' }, ...branches]
+    : branches;
+}
+
+/** Shows the branches with all the words that the user typed. */
+function drawBranchRows() {
+  const words = branchSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const all = getBranchItems();
+  const found = all.filter(({ name, author }) => {
+    const text = (name + ' ' + author).toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  const shown = found.slice(0, maximumBranchRows);
+  const { scrollTop } = branchList;
+  branchList.replaceChildren(...shown.map(({ value, name, details }, index) => {
+    const row = document.createElement('div');
+    row.className = 'branch-row';
+    row.id = 'branch-row-' + index;
+    row.dataset.value = value;
+    row.title = name;
+    row.setAttribute('role', 'option');
+    const label = document.createElement('div');
+    label.textContent = name;
+    const description = document.createElement('div');
+    description.textContent = details;
+    row.append(label, description);
+    return row;
+  }));
+  branchList.scrollTop = scrollTop;
+  setActiveBranch((shown.find(({ value }) => value === activeBranch) ?? shown[0])?.value);
+
+  const { fetching = true, error } = receivedBranches ?? {};
+  const messages = [
+    !found.length && !fetching && (all.length ? 'No matching branches.' : 'No remote branches.'),
+    found.length > shown.length && 'First ' + shown.length + ' of ' + found.length + '. Search to find others.',
+    fetching && 'Fetching…',
+    error !== undefined && '⚠ Could not fetch.',
+  ].filter(Boolean);
+  branchStatus.hidden = !messages.length;
+  branchStatus.title = error ?? '';
+  /** @type {HTMLElement} */ (branchStatus.firstElementChild).textContent = messages.join(' ');
+  fetchAgain.hidden = error === undefined;
+}
+
+/** @param {string | undefined} value */
+function setActiveBranch(value) {
+  activeBranch = value;
+  branchSearch.removeAttribute('aria-activedescendant');
+  for (const row of getBranchRows()) {
+    const isActive = row.dataset.value === value;
+    row.setAttribute('aria-selected', String(isActive));
+    if (isActive) branchSearch.setAttribute('aria-activedescendant', row.id);
+  }
+}
+
+function getBranchRows() {
+  return /** @type {HTMLElement[]} */ ([...branchList.children]);
+}
+
+branchSearch.addEventListener('input', () => {
+  activeBranch = undefined;
+  drawBranchRows();
+  branchList.scrollTop = 0;
+});
+branchList.addEventListener('click', (event) => {
+  const value = findClosest(event.target, '.branch-row')?.dataset.value;
+  if (value !== undefined) chooseBranch(value);
+});
+fetchAgain.addEventListener('click', () => {
+  isSigningIn = true;
+  // The button disappears while fetching.
+  branchSearch.focus();
+  vscode.postMessage({ type: 'listBranches', purpose: branchPurpose, signIn: true });
+});
+branchPicker.addEventListener('focusout', (event) => {
+  const next = /** @type {Node | null} */ (event.relatedTarget);
+  if (branchPicker.contains(next) || (!next && isSigningIn)) return;
+  closeBranchPicker();
+});
+branchPicker.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    leaveBranchPicker();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    const rows = getBranchRows();
+    if (!rows.length) return;
+    const step = event.key === 'ArrowDown' ? 1 : rows.length - 1;
+    const row = rows[(rows.findIndex(({ dataset }) => dataset.value === activeBranch) + step) % rows.length];
+    setActiveBranch(row.dataset.value);
+    row.scrollIntoView({ block: 'nearest' });
+  } else if (event.key === 'Enter' && event.target !== fetchAgain && !event.isComposing) {
+    if (activeBranch !== undefined) chooseBranch(activeBranch);
+  } else {
+    // After a click on the scroll bar, typing still searches.
+    if (event.target === branchList && event.key.length === 1) branchSearch.focus();
+    return;
+  }
+  event.preventDefault();
 });
 
 /** @param {ViewConfigList} list */
@@ -672,9 +841,16 @@ window.addEventListener('message', (event) => {
     mode.value = message.mode;
     updateVisibility();
     showBranches(message);
+    currentBase = message.base?.ref;
     baseName.textContent = message.base ? 'vs ' + message.base.name : '';
     baseName.title = baseName.textContent;
     showCommits(message);
+  } else if (message.type === 'branchList') {
+    // The other list can still arrive after opening this one.
+    if (message.purpose !== branchPurpose) return;
+    receivedBranches = message;
+    isSigningIn &&= message.fetching;
+    drawBranchRows();
   } else if (message.type === 'toggleViewConfigMenu') {
     toggleViewConfigs();
   } else if (message.type === 'viewConfigs') {

@@ -1,3 +1,4 @@
+import type { BranchSummary } from '../git/branchBase';
 import type { ComparisonMode, FileChangeStatus, StagingState } from '../git/comparison';
 import type { getRenameAction, splitRename } from '../git/renames';
 import type { ReviewOptions, ReviewSessionState } from '../review/reviewSession';
@@ -10,6 +11,20 @@ export interface ViewControls extends ReviewTarget, ReviewOptions {
   readonly type: 'controls';
   /** The name of the chosen branch when it is a remote one, which is not in the list of branches. */
   readonly remoteBranchName?: string;
+}
+
+/** What a branch is chosen for: to review it, or to compare the reviewed branch with it. */
+export type BranchPurpose = 'review' | 'base';
+
+/** The branches to choose from. Sent when the user asks for them, and after fetching. */
+export interface BranchList {
+  readonly type: 'branchList';
+  readonly purpose: BranchPurpose;
+  readonly branches: readonly BranchSummary[];
+  /** True while new branches can still be added. */
+  readonly fetching: boolean;
+  /** Says why fetching failed. */
+  readonly error?: string;
 }
 
 export interface ViewNodes {
@@ -38,7 +53,13 @@ export interface ToggleViewConfigMenu {
 }
 
 /** What the extension sends to the view. */
-export type ViewMessage = ToggleViewConfigMenu | ViewControls | ViewConfigList | ViewNodes | ViewStatus;
+export type ViewMessage =
+  | BranchList
+  | ToggleViewConfigMenu
+  | ViewControls
+  | ViewConfigList
+  | ViewNodes
+  | ViewStatus;
 
 /** What the view sends to the extension. */
 export type WebviewMessage =
@@ -49,8 +70,10 @@ export type WebviewMessage =
     readonly targetBranch?: string;
     readonly commit?: string;
   }
-  | { readonly type: 'chooseRemoteBranch' }
-  | { readonly type: 'changeBase' }
+  /** Asks for a list of branches. The user is only asked to sign in when that is allowed. */
+  | { readonly type: 'listBranches'; readonly purpose: BranchPurpose; readonly signIn: boolean }
+  /** Without a full name, the base is determined automatically. */
+  | { readonly type: 'chooseBase'; readonly ref?: string }
   | { readonly type: 'moreCommits' }
   | { readonly type: 'useViewConfig'; readonly name?: string }
   | { readonly type: 'openViewConfig'; readonly name: string }

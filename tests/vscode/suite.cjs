@@ -115,15 +115,16 @@ const tests = {
 
     await choose('mode', `'branch'`);
     await choose('target-branch', 'select.options[select.options.length - 1].value');
-    await waitFor('the list of remote branches is open', () => user('getQuickInput'));
-    await user('typeText', 'feature');
-    await waitFor('the new file is listed', async () => {
-      // Does nothing until the branch is fetched and listed.
-      if (await user('getQuickInput')) {
-        await user('pressEnter');
-      }
-      return user('evaluateInView', `Boolean(${published})`);
-    });
+    const remoteBranch = `view.querySelector('.branch-row[title="origin/feature"]')`;
+    await waitFor('the branch is fetched and listed', () => user('evaluateInView', `Boolean(${remoteBranch})`));
+    // The list lies over the files, inside the view.
+    assert.equal(await user('evaluateInView', `(() => {
+      const box = ${remoteBranch}.getBoundingClientRect();
+      const top = view.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return box.left >= 0 && box.right <= view.defaultView.innerWidth && ${remoteBranch}.contains(top);
+    })()`), true);
+    await user('evaluateInView', `${remoteBranch}.click()`);
+    await waitFor('the new file is listed', () => user('evaluateInView', `Boolean(${published})`));
     assert.equal(
       await user('evaluateInView', `view.querySelector('#target-branch').selectedOptions[0].label`),
       'origin/feature',

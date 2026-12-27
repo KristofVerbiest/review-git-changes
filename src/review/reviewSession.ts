@@ -4,7 +4,7 @@ import {
   getBranchRef,
   isRemoteBranch,
   type BranchBase,
-  type RemoteBranch,
+  type BranchSummary,
 } from '../git/branchBase';
 import { isThreadOnFile } from './threadPlacement';
 import type {
@@ -38,10 +38,9 @@ export type ReviewEngine = Pick<
   | 'findCommitOnBranch'
   | 'getCurrentBranch'
   | 'getLocalChanges'
-  | 'listBranchBases'
+  | 'listAllBranches'
   | 'listCommitsOnBranch'
   | 'listLocalBranches'
-  | 'listRemoteBranches'
   | 'readContents'
   | 'readUnchangedFiles'
 >;
@@ -183,19 +182,23 @@ export class ReviewSession {
   }
 
   /** Lists what a branch can be compared with. */
-  async listBases(branch: string): Promise<BranchBase[]> {
-    return (await this.engine.listBranchBases())
+  async listBases(branch: string): Promise<BranchSummary[]> {
+    return (await this.engine.listAllBranches())
       .filter(({ ref }) => ref !== getBranchRef(branch));
   }
 
   /** Lists the remote branches that can be reviewed, as they were last fetched. */
-  async listRemoteBranches(): Promise<RemoteBranch[]> {
-    return this.engine.listRemoteBranches();
+  async listRemoteBranches(): Promise<BranchSummary[]> {
+    return (await this.engine.listAllBranches()).filter(({ ref }) => isRemoteBranch(ref));
   }
 
-  /** Remembers what a branch is compared with. Without a base, it is determined again. */
-  async chooseBase(branch: string, base: BranchBase | undefined): Promise<void> {
-    await this.storage.saveChosenBase(this.getBranchKey(branch), base?.ref);
+  /**
+   * Remembers what a branch is compared with.
+   *
+   * @param baseRef The full name of the base. Without it, the base is determined again.
+   */
+  async chooseBase(branch: string, baseRef: string | undefined): Promise<void> {
+    await this.storage.saveChosenBase(this.getBranchKey(branch), baseRef);
     await this.select({});
   }
 
@@ -459,7 +462,7 @@ export class ReviewSession {
 
   private async hasBranch(branch: string, localBranches: readonly string[]): Promise<boolean> {
     return isRemoteBranch(branch)
-      ? (await this.engine.listBranchBases()).some(({ ref }) => ref === branch)
+      ? (await this.engine.listAllBranches()).some(({ ref }) => ref === branch)
       : localBranches.includes(branch);
   }
 

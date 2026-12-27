@@ -35,7 +35,7 @@ class EventEmitter {
 }
 
 // Shared by the compiled extension modules, so each test resets it with openView().
-const host = { root: '', repository: undefined, commands: [], errors: [], pick: undefined, answer: undefined, questions: [], textDocuments: [], progressBars: 0 };
+const host = { root: '', repository: undefined, commands: [], errors: [], answer: undefined, questions: [], textDocuments: [], progressBars: 0 };
 const vscode = {
   Disposable: class { dispose() {} },
   EventEmitter,
@@ -81,23 +81,7 @@ const vscode = {
       host.inputs.push(options);
       return host.input === undefined ? options.value : host.input;
     },
-    createQuickPick: () => {
-      const accepted = new EventEmitter();
-      const hidden = new EventEmitter();
-      const picker = {
-        items: [], activeItems: [], selectedItems: [], onDidAccept: accepted.event, onDidHide: hidden.event,
-        show() { host.picker = picker; },
-        dispose() { if (host.picker === picker) host.picker = undefined; },
-        /** Chooses the item with this label, as the user does. */
-        accept(label) {
-          picker.selectedItems = picker.items.filter((item) => item.label === label);
-          accepted.fire();
-        },
-        hide: () => hidden.fire(),
-      };
-      return picker;
-    },
-    showQuickPick: async (items) => items.find(({ label }) => label === host.pick),
+    showQuickPick: async () => undefined,
   },
   workspace: {
     get workspaceFolders() { return [{ name: 'test', uri: Uri.file(host.root) }]; },
@@ -152,7 +136,6 @@ async function openView(t, root, context = createContext()) {
   host.input = undefined;
   host.textDocuments = [];
   host.progressBars = 0;
-  host.picker = undefined;
   host.repository = {
     rootUri: Uri.file(root),
     state: {
@@ -191,7 +174,7 @@ async function openView(t, root, context = createContext()) {
   provider = new ChangeReviewViewProvider(context, comments, storage, documents);
   t.after(() => provider.dispose());
 
-  const shown = { controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined, viewConfigs: undefined };
+  const shown = { branchList: undefined, controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined, viewConfigs: undefined };
   const posted = [];
   let receive;
   provider.resolveWebviewView({
@@ -206,6 +189,7 @@ async function openView(t, root, context = createContext()) {
       postMessage: async (message) => {
         posted.push(message);
         if (message.type === 'controls') shown.controls = message;
+        if (message.type === 'branchList') shown.branchList = message;
         if (message.type === 'viewConfigs') shown.viewConfigs = message;
         if (message.type === 'nodes') shown.nodes = message.nodes;
         if (message.type === 'status') {
@@ -236,10 +220,6 @@ async function openView(t, root, context = createContext()) {
     /** The comment threads that are shown in open documents. */
     threads,
     send: (message) => receive(message),
-    /** Changes the base of the selected branch by picking the item with this label. */
-    pickBase: (label) => { host.pick = label; receive({ type: 'changeBase' }); },
-    /** The list to pick from that is open now. */
-    picker: () => host.picker,
     /** Reads a read-only document, as VS Code does to show it. */
     read: async (uri) => Buffer.from(await documents.readFile(uri)).toString(),
     repositoryChanged: () => notifyRepositoryChanged(),

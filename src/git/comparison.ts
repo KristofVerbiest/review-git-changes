@@ -4,9 +4,8 @@ import {
   getBranchName,
   getBranchRef,
   listBranches,
-  listRemoteBranches,
   type BranchBase,
-  type RemoteBranch,
+  type BranchSummary,
 } from './branchBase';
 import { areContentsSupported } from '../core/diffContent';
 import {
@@ -183,16 +182,10 @@ export class GitComparisonEngine {
     return findBranchBase((args) => this.gitText(repositoryRoot, args), branch, chosenRef);
   }
 
-  /** Lists the local and remote branches that a branch can be compared with. */
-  async listBranchBases(): Promise<BranchBase[]> {
+  /** Lists the local and remote branches, with the latest one first. */
+  async listAllBranches(): Promise<BranchSummary[]> {
     const repositoryRoot = await this.getRepositoryRoot();
     return listBranches((args) => this.gitText(repositoryRoot, args));
-  }
-
-  /** Lists the remote branches that can be reviewed, with the latest one first. */
-  async listRemoteBranches(): Promise<RemoteBranch[]> {
-    const repositoryRoot = await this.getRepositoryRoot();
-    return listRemoteBranches((args) => this.gitText(repositoryRoot, args));
   }
 
   async compareBranches(targetBranch: string, base: BranchBase): Promise<GitComparison> {

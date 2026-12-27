@@ -1,6 +1,6 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { getBranchName, isRemoteBranch, type BranchBase } from '../git/branchBase';
+import { getBranchName, isRemoteBranch } from '../git/branchBase';
 import type { ThreadPlacement } from '../review/threadPlacement';
 import { GitComparisonEngine, type FileChange } from '../git/comparison';
 import { areContentsSupported } from '../core/diffContent';
@@ -10,7 +10,6 @@ import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
 import type { ReviewCommentReport } from './reviewCommentTools';
 import type { ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
-import { pickRemoteBranch } from './remoteBranchPicker';
 import {
   fetchAllBranches,
   fetchRemoteBranch,
@@ -25,6 +24,7 @@ import {
 import { ViewConfigs, type LoadedViewConfigs } from './viewConfigs';
 import { getWebviewHtml } from './webview';
 import type {
+  BranchPurpose,
   SerializedChangeNode,
   SerializedTreeNode,
   ViewMessage,
@@ -63,6 +63,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   private session: ReviewSession | undefined;
   private rootPath = '';
   private fetchAll: (silent: boolean) => Promise<void> = async () => undefined;
+  /** Set while all branches are fetched, so that opening the list again does not fetch twice. */
+  private fetchingAll: Promise<void> | undefined;
   private opening: Promise<void> | undefined;
   /** Shown while there is no session. */
   private openingMessage = '';
@@ -141,19 +143,16 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         });
         return;
       }
-      case 'chooseRemoteBranch': {
-        const targetBranch = await pickRemoteBranch(
-          () => session.listRemoteBranches(),
-          this.fetchAll,
-        );
-        if (targetBranch !== undefined && session === this.session) {
-          await session.select({ targetBranch });
+      case 'listBranches':
+        await this.showBranches(session, message.purpose, message.signIn);
+        return;
+      case 'chooseBase': {
+        const { targetBranch } = session.state.target;
+        if (targetBranch) {
+          await session.chooseBase(targetBranch, message.ref);
         }
         return;
       }
-      case 'changeBase':
-        await this.changeBase(session);
-        return;
       case 'useViewConfig':
         await this.viewConfigs.use(this.rootPath, message.name);
         await this.loadViewConfigs(session);
@@ -206,26 +205,31 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
   }
 
-  /** Lets the user pick what the selected branch is compared with. */
-  private async changeBase(session: ReviewSession): Promise<void> {
-    const { target: { targetBranch }, options: { base } } = session.state;
-    if (!targetBranch) {
-      return;
-    }
-    const items: (vscode.QuickPickItem & { readonly base?: BranchBase })[] = [
-      { label: 'Automatic', description: 'Closest main branch' },
-      ...(await session.listBases(targetBranch)).map((candidate) => ({
-        label: candidate.name,
-        description: candidate.ref === base?.ref ? 'Current' : undefined,
-        base: candidate,
-      })),
-    ];
-    const picked = await vscode.window.showQuickPick(items, {
-      placeHolder: `Compare ${getBranchName(targetBranch)} with`,
+  /** Sends the known branches to the view, and sends them again after fetching. */
+  private async showBranches(
+    session: ReviewSession,
+    purpose: BranchPurpose,
+    signIn: boolean,
+  ): Promise<void> {
+    const show = async (fetching: boolean, error?: string): Promise<void> => {
+      const branches = purpose === 'review'
+        ? await session.listRemoteBranches()
+        : await session.listBases(session.state.target.targetBranch ?? '');
+      if (session === this.session) {
+        this.post({ type: 'branchList', purpose, branches, fetching, error });
+      }
+    };
+    await show(true);
+    this.fetchingAll ??= this.fetchAll(!signIn).finally(() => {
+      this.fetchingAll = undefined;
     });
-    if (picked && session === this.session) {
-      await session.chooseBase(targetBranch, picked.base);
+    let fetchError: string | undefined;
+    try {
+      await this.fetchingAll;
+    } catch (error) {
+      fetchError = error instanceof Error ? error.message : String(error);
     }
+    await show(false, fetchError);
   }
 
   private getFile(session: ReviewSession, id: string): FileNode {
@@ -276,7 +280,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     );
     this.applyViewConfigs(session, await this.viewConfigs.load(selected.rootPath));
     this.rootPath = selected.rootPath;
-    this.fetchAll = (silent) => fetchAllBranches(selected, silent);
+    this.fetchAll = (silent) => showProgress(() => fetchAllBranches(selected, silent));
     this.session = session;
     this.watchRepository(selected, session);
     this.viewConfigSubscription?.dispose();
