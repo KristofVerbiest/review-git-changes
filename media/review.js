@@ -303,7 +303,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
         const stagingState = document.createElement('span');
         stagingState.className = 'staging-badge';
         stagingState.textContent = node.stagingState === 'staged' ? 'staged' : 'unstaged';
-        detail.append(stagingState);
+        detail.append(createOptional(stagingState));
       }
       const statuses = [createStatusBadge(
         node.status,
@@ -331,7 +331,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       }
       appendCommentCount(detail, node.unresolvedComments, 'unresolved');
       appendCommentCount(detail, node.resolvedComments, 'resolved');
-      detail.append(counts, ...statuses);
+      detail.append(createOptional(counts), ...statuses);
       row.append(button);
       if (node.canOpenFile) {
         const openFile = document.createElement('button');
@@ -422,7 +422,19 @@ function appendCommentCount(container, count, state) {
   const value = document.createElement('span');
   value.textContent = String(count);
   badge.append(icon, value);
-  container.append(badge);
+  container.append(createOptional(badge));
+}
+
+/**
+ * Wraps a detail of a file that disappears as a whole when its row is too narrow. The styles
+ * decide which one disappears first.
+ * @param {HTMLElement} detail
+ */
+function createOptional(detail) {
+  const wrapper = document.createElement('span');
+  wrapper.className = 'optional';
+  wrapper.append(detail);
+  return wrapper;
 }
 
 /**

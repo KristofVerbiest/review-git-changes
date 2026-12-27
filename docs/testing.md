@@ -10,23 +10,11 @@ What is tested where, and why. For the commands and the manual check, see
   prove little.
 - **Test behavior, not structure.** Tests of the view send the messages that a user causes, and
   check what is shown.
-- **Fake only what is slow, or cannot be controlled:** VS Code, and the timing of Git.
+- **Fake only what is slow, or cannot be controlled:** VS Code, the browser, and the timing of Git.
 
 ## Levels
 
-```mermaid
-flowchart TD
-  manual["Manual check with F5<br/>look and feel, Copilot"]
-  real["Real VS Code<br/>a few main steps"]
-  stub["Extension with a VS Code stub<br/>real Git, view, diffs, comments"]
-  parts["Parts<br/>Git with real repositories, session with a fake engine"]
-  pure["Pure logic<br/>no Git, no files"]
-  static["Static checks<br/>types, messages, layers"]
-
-  manual --- real --- stub --- parts --- pure --- static
-```
-
-Higher levels are more realistic, but slower. They have fewer tests.
+From fast and isolated to slow and realistic:
 
 | Level | Proves | Real | Fake | Tests |
 | --- | --- | --- | --- | --- |
@@ -39,13 +27,16 @@ Higher levels are more realistic, but slower. They have fewer tests.
 | Extension | The parts work together, from message to view, diff and storage | Git, files | VS Code | `reviewProvider`, `reviewDocuments`, `reviewPersistence` |
 | Package | The VSIX has every file that it needs, and nothing extra | The files that vsce packages | VS Code | `package` |
 | Real VS Code | The extension starts, and VS Code behaves as the stub assumes | Everything | | `vscode/suite` |
+| Preview | Difficult cases fit in the view, also when it is narrow or has another theme | VS Code, the view | The tree of files | `npm run preview`, and someone who looks at the pictures |
+| Manual check | Look and feel, and Copilot | Everything | | [Steps in CONTRIBUTING.md](../CONTRIBUTING.md#test) |
 
-- All levels but the last run with `npm test`. The last one runs with
-  `npm run test:vscode`.
+- `npm test` runs all levels up to the package. `npm run test:vscode` runs the tests in a real VS Code.
+- The preview is not a test: it reports whether the view scrolls horizontally, but does not fail when it
+  does.
 - `reviewSession` uses a fake Git engine, because a test can then hold back a result and decide
   what happens first. Real Git cannot be controlled like that.
 
-## Where to add a test
+## Adding a test
 
 ```mermaid
 flowchart TD
@@ -62,10 +53,20 @@ flowchart TD
   stub -->|no| suite[vscode/suite,<br/>and a manual check]
 ```
 
-- For a bug, first write a test that fails because of it.
+Choosing the place:
+
 - `reviewPersistence` is for what must survive a refresh, a commit or a restart.
 - Add to `vscode/suite` only what depends on VS Code itself, such as focus, shortcuts and
   styles. These tests are slow, and build on each other.
+- Add a case to `scripts/preview/tree.cjs` when a layout problem is not visible in the preview yet.
+
+Writing it:
+
+- For a bug, first write a test that fails because of it.
+- Load the code of the extension from `out/`, so that the test checks what is shipped. The scripts in
+  `media/` and `scripts/` are not compiled, so load those directly.
+- Wait for a visible result, not for a fixed time.
+- When the stub differs from VS Code, correct the stub and consider a test in `vscode/suite`.
 
 ## Test tools
 
@@ -88,29 +89,29 @@ In `tests/vscode/`:
 - **`client`**: what a suite uses to act as the user, and to wait for a result.
 - **`devtools`**: clicks, types and takes pictures in the window, because extensions cannot do that.
 
-`scripts/screenshots/` uses the last three to make the pictures of the README. It is not a test:
-nothing compares the pictures.
+### Controlling VS Code
 
-## When a test in VS Code fails
+The tests in a real VS Code, `npm run preview` and `npm run screenshots` share `launch`, `client` and
+`devtools`, and work in the same way:
 
-The first step that fails stops the run, and a picture of the whole window is saved in
-`out/test-failures/`, with the name of the step. Look at it before changing the test: it often shows
-the cause, such as a notification or a menu that has the focus. The output says where the picture is.
+```mermaid
+flowchart LR
+  runner["Runner<br/>Node.js"]
+  suite["Suite<br/>inside VS Code"]
+  window["Window of VS Code"]
+  pictures["Pictures"]
 
-- In continuous integration, download it from the artifacts of the run, on its summary page. There is
-  one artifact for each combination of system and version, such as
-  `test-failures-ubuntu-latest-stable`.
-- The next compile deletes the pictures, so copy one that you want to keep.
-- The picture is taken after the `finally` blocks of the step, so what they clean up is not visible.
-- There is no picture when VS Code does not start, or its window is not found.
+  runner -->|"1. creates a repository,<br/>and starts VS Code with it"| suite
+  suite -->|"2. asks to click, type<br/>or take a picture"| runner
+  runner -->|"3. does it, through<br/>the debugging port"| window
+  runner -->|"4. saves the picture"| pictures
+```
 
-This also works for `npm run screenshots`, which uses the same code.
+The suite decides what happens, because it runs as an extension and can call commands. But an extension
+cannot click, type or take pictures in the window, so it asks the runner to do that through the debugging
+port of VS Code. Browser tests use the same technique.
 
-## Conventions
-
-- Tests load the compiled files from `out/`, so they check the code that is shipped.
-- Wait for a visible result, not for a fixed time.
-- When the stub differs from VS Code, correct the stub and consider a test in `vscode/suite`.
+VS Code starts with a new, empty profile, so your own settings, theme and extensions have no influence.
 
 ## Continuous integration
 
@@ -126,12 +127,12 @@ Runs on every push to `master` and for every pull request:
 
 Check these by hand after a change that affects them:
 
-- **Layout of the view:** jsdom does not lay out the page, so the position of the tooltip and
-  what fits in a row are not tested.
+- **Appearance:** colors, themes, layout and accessibility. jsdom does not lay out the page, so the position
+  of the tooltip and what fits in a row are not tested. `npm run preview` shows the rows and themes, but
+  someone has to look.
 - **Copilot:** the tests call the tools or the provider directly. Whether an agent uses them
   well is not tested.
 - **Restart:** restoring diffs is only tested with the stub.
 - **Fetching:** the stub fetches with Git. The built-in Git extension is only tested with a remote on
   disk, so signing in is not tested.
-- **Appearance:** colors, themes, layout and accessibility.
 - **macOS:** not part of continuous integration.

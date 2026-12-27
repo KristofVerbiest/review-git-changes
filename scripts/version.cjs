@@ -1,6 +1,6 @@
 'use strict';
 
-/** Returns the next version for a channel. See "Version policy" in CONTRIBUTING.md. */
+/** Returns the next version for a channel. See "Version policy" in docs/releasing.md. */
 function getNextVersion(current, channel) {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(current);
   if (!match) {

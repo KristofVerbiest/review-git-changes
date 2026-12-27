@@ -106,29 +106,39 @@ details:not([open]) > summary.group::after { border-radius: 5px; }
 .group.empty { padding-left: 22px; }
 .file-row { box-sizing: border-box; display: flex; align-items: center; width: 100%; height: 22px; }
 /* File names line up with the names of folders, which have a chevron. */
-.file { box-sizing: border-box; height: 100%; display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 0 0 0 22px; cursor: pointer; font: inherit; }
+.file { box-sizing: border-box; height: 100%; display: flex; flex: 1; align-items: center; gap: 8px; min-width: calc(22px + 3em); width: 100%; text-align: left; color: var(--vscode-foreground); background: transparent; border: 0; padding: 0 0 0 22px; cursor: pointer; font: inherit; }
 .open-file { display: none; flex: 0 0 24px; align-items: center; justify-content: center; height: 22px; padding: 2px; color: var(--vscode-icon-foreground, var(--vscode-foreground)); background: transparent; border: 0; border-radius: 3px; cursor: pointer; }
 .file-row:hover .open-file, .file-row.selected .open-file, .file-row:focus-within .open-file { display: inline-flex; }
 .open-file:hover { background: var(--vscode-toolbar-hoverBackground); }
 .open-file .codicon { font-size: 16px; }
 .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file:has(> .unsupported-warning) { min-width: calc(22px + 5em); }
 /* The old name only gets the space that the file name leaves, so it is cut off first. */
 .file-name:has(+ .old-name) { flex: 0 1 auto; }
 .old-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
 .file-row[data-status="deleted"] .file-name { text-decoration: line-through; }
 .unsupported-warning { flex: 0 0 auto; color: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground)); cursor: help; }
-.detail { display: flex; align-items: center; gap: 8px; padding-left: 4px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
-.staging-badge { padding: 0 5px; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); border-radius: 8px; font-size: 0.85em; }
-.status { min-width: 12px; margin-right: 12px; text-align: center; font-size: 0.9em; font-weight: 600; opacity: 0.75; }
+.detail { display: flex; align-items: center; min-width: 0; padding-left: 4px; color: var(--vscode-descriptionForeground); white-space: nowrap; }
+/* Shows its content completely or not at all: what does not fit moves to a second line, which is
+   not visible. The empty first item makes that possible, because a first item never moves. */
+.optional { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-content: flex-start; align-items: center; min-width: 0; height: 22px; overflow: hidden; }
+.optional::before { content: ""; width: 0; height: 22px; }
+.optional > * { flex: 0 0 auto; }
+/* What shrinks most disappears first: line counts, resolved comments, the staging state, open comments. */
+.optional:has(> .line-counts) { flex-shrink: 1000000000; }
+.optional:has(> .comment-count.resolved) { flex-shrink: 1000000; }
+.optional:has(> .staging-badge) { flex-shrink: 1000; }
+.staging-badge { margin-right: 8px; padding: 0 5px; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); border-radius: 8px; font-size: 0.85em; }
+.status { flex: 0 0 auto; min-width: 12px; margin-right: 12px; text-align: center; font-size: 0.9em; font-weight: 600; opacity: 0.75; }
 /* A renamed file that was also edited has two badges. */
-.status:has(+ .status) { margin-right: -4px; }
+.status:has(+ .status) { margin-right: 4px; }
 .status[data-status="added"], .status[data-staging-state="untracked"] { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
 .status[data-status="deleted"] { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-foreground)); }
 .status[data-status="modified"] { color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-foreground)); }
 .status[data-status="renamed"] { color: var(--vscode-gitDecoration-renamedResourceForeground, var(--vscode-foreground)); }
-.line-counts { display: flex; gap: 6px; margin-left: auto; font-size: 0.9em; }
+.line-counts { display: flex; gap: 6px; margin-right: 8px; font-size: 0.9em; }
 .line-count { white-space: nowrap; }
-.comment-count { display: inline-flex; align-items: center; gap: 2px; margin-right: -4px; font-size: 0.9em; }
+.comment-count { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; font-size: 0.9em; }
 .comment-count.unresolved { color: var(--vscode-editorWarning-foreground, var(--vscode-editorInfo-foreground, var(--vscode-descriptionForeground))); }
 .comment-count.resolved { color: var(--vscode-testing-iconPassed, var(--vscode-descriptionForeground)); }
 .line-count.added { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
