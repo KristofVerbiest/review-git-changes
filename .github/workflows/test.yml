@@ -47,7 +47,7 @@ jobs:
       # VS Code needs a screen, which Linux does not have here.
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:vscode -- ${{ matrix.version }}
         shell: bash
-      # Shows what the window looked like, see docs/testing.md.
+      # Shows what the window looked like, see CONTRIBUTING.md.
       - if: failure()
         uses: actions/upload-artifact@v7
         with:

@@ -27,9 +27,7 @@ diff, adding a comment, and creating a view config. This downloads VS Code to th
 and opens a window for a few seconds. Do not type in it. To test the oldest supported
 version, run `npm run test:vscode -- 1.100.0`.
 
-When one of these tests fails, look at the picture of the window in `out/test-failures/`, or in the
-artifacts of the run on GitHub. See
-[When a test in VS Code fails](docs/testing.md#when-a-test-in-vs-code-fails).
+When one of these tests fails, see [When a test in VS Code fails](#when-a-test-in-vs-code-fails).
 
 GitHub runs both on every push to `master` and for every pull request.
 
@@ -45,11 +43,30 @@ change by hand:
 5. In Copilot Chat's agent mode, enable the comment tools. Ask the agent to list
    the comments and reply to one, then check that the reply appears in the diff.
 
+### When a test in VS Code fails
+
+The first step that fails stops the run, and a picture of the whole window is saved in
+`out/test-failures/`, with the name of the step. Look at it before changing the test: it often shows
+the cause, such as a notification or a menu that has the focus. The output says where the picture is.
+
+- In continuous integration, download it from the artifacts of the run, on its summary page. There is
+  one artifact for each combination of system and version, such as
+  `test-failures-ubuntu-latest-stable`.
+- The next compile deletes the pictures, so copy one that you want to keep.
+- The picture is taken after the `finally` blocks of the step, so what they clean up is not visible.
+- There is no picture when VS Code does not start, or its window is not found.
+
+This also works for `npm run preview` and `npm run screenshots`, which use the same code.
+
 ## Preview the view
 
 Run `npm run preview` after a change to the script or styles in `media/`. It opens VS Code with made-up
-files, and saves pictures of the view in `out/preview/`. Do not type in the window. The next compile
-deletes the pictures, so copy them first when you want to compare.
+files, and saves pictures of the view in `out/preview/`: in a narrow side bar, and in a dark, a light and
+a high contrast theme. Do not type in the window. The next compile deletes the pictures, so copy them
+first when you want to compare.
+
+The output says whether the view scrolls horizontally, which it should not. To show another difficult
+case, add it to `scripts/preview/tree.cjs`.
 
 ## Update the screenshots
 
