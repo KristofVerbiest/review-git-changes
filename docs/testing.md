@@ -37,6 +37,7 @@ Higher levels are more realistic, but slower. They have fewer tests.
 | Git | Git's output is understood correctly | Git, files | | `branchBase`, `comparison`, `lineChanges` |
 | Session | Loads, refreshes and fetches that overlap | | Git engine, storage | `reviewSession` |
 | Extension | The parts work together, from message to view, diff and storage | Git, files | VS Code | `reviewProvider`, `reviewDocuments`, `reviewPersistence` |
+| Package | The VSIX has every file that it needs, and nothing extra | The files that vsce packages | VS Code | `package` |
 | Real VS Code | The extension starts, and VS Code behaves as the stub assumes | Everything | | `vscode/suite` |
 
 - All levels but the last run with `npm test`. The last one runs with
@@ -71,7 +72,9 @@ flowchart TD
 In `tests/helpers/`:
 
 - **`gitRepository`**: makes a temporary repository, and removes it after the test.
-- **`vscodeStub`**: replaces the `vscode` module, opens the view, and acts as the user, the
+- **`vscodeModule`**: replaces the `vscode` module. It does not load the extension, so that
+  `package` can load a copy of it.
+- **`vscodeStub`**: uses `vscodeModule`, opens the view, and acts as the user, the
   editor and the Git extension.
 - **`webviewPage`**: runs the real script and HTML of the view in jsdom, and records the messages
   that it sends.
