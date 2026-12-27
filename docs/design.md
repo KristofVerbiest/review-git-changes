@@ -92,6 +92,7 @@ flowchart TD
 | --- | --- |
 | Mode | The kind of review: local changes, a branch or a commit |
 | Review target | What the user chose to review: the mode, with the branch or commit. Enough to open the same review again |
+| Remote branch | A branch as it was last fetched from a remote. It can be reviewed without checking it out |
 | Base | The branch that a branch is compared with |
 
 #### 2 Reviewing the changes
@@ -203,7 +204,7 @@ In `storage/`:
 In `review/`:
 
 - **`reviewSession`**: owns the current review of one repository. The only module that decides
-  when to load, refresh or fetch, and which result is still wanted.
+  when to load, refresh or fetch it, and which result is still wanted.
 - **`reviewTree`**: orders files in folders, and identifies the content that was reviewed.
 - **`reviewGroups`**: divides files into groups with the rules of a view config.
 - **`threadPlacement`**: decides in which files a thread is shown, and where.
@@ -249,8 +250,12 @@ sequenceDiagram
   new one is ready.
 - A change during a refresh does not restart it, but causes one more refresh afterwards.
 - Choosing a target during a load replaces that load, and the old result is ignored.
-- A branch review is shown first. Then its remote base is fetched, and the review is refreshed.
-  If fetching fails, the review stays, with a warning.
+- A branch review is shown first. Then the branch and its base are fetched, as far as they are remote,
+  and the review is refreshed. If fetching fails, the review stays, with a warning.
+- The list to choose a branch or a base from shows the known branches first. Meanwhile it fetches all
+  remotes, to add branches that were published since.
+- A file of a remote branch is opened as a read-only document, because the file on disk belongs to the
+  branch that is checked out.
 - Files with open comments that are not changed (anymore) are listed separately.
 - Choosing or editing a view config only changes the tree of the current review. Nothing is loaded again.
 - The file of the active view config is read again when it is saved, and at every refresh. When it is
@@ -352,6 +357,10 @@ In the same blocks as the [concepts](#concepts), and one for loading.
 
 - **A review key does not depend on commits or the base.** Comment threads and reviewed
   files therefore survive new commits on a branch, and choosing another base.
+- **A remote branch is another review than the local branch with the same name.** Their commits can
+  differ. It is identified by its full name, because a local branch can also be called `origin/feature`.
+- **Choose a branch or a base in our own list inside the view.** There can be hundreds, so they need a
+  search box and folders, which a normal selection list does not have.
 - **Use a webview instead of a native tree.** The view needs its own layout, such as selection
   lists above the tree. The cost is a separate script and messages, which are type-checked on
   both sides.

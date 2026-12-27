@@ -279,7 +279,7 @@ test('shows an error in the view only, and not also in a message', async (t) => 
 
   // The branches have no commit in common.
   view.send({ type: 'mode', mode: 'branch' });
-  view.pickBase('main');
+  view.send({ type: 'chooseBase', ref: 'refs/heads/main' });
   await view.waitFor(() => /no common history/.test(view.shown.status), 'the error is shown');
   assert.deepEqual(view.errors, []);
 
@@ -529,4 +529,92 @@ test('follows the file of the active view config, and shows folders when it is i
   await view.waitFor(() => rows(view) === 'directory All changes', 'the folders are shown again');
   assert.equal(view.shown.invalidViewConfig, undefined);
   assert.deepEqual(view.shown.viewConfigs, { type: 'viewConfigs', names: [], active: undefined });
+});
+
+/** Creates a clone, after which someone else publishes `feature` with a changed and a new file. */
+async function openClone(t) {
+  const remote = createCommittedRepository(t);
+  const local = createRepository(t);
+  local.git('remote', 'add', 'origin', remote.root);
+  local.git('fetch', 'origin');
+  local.git('reset', '--hard', 'origin/main');
+  remote.git('switch', '-c', 'feature');
+  remote.write('a.txt', 'one\nby someone else\n');
+  remote.write('new.txt', 'new\n');
+  remote.commitAll('Feature');
+  const view = await openView(t, local.root);
+  view.send({ type: 'mode', mode: 'branch' });
+  await view.waitFor(() => view.shown.controls.mode === 'branch' && view.shown.controls.base, 'the branch is shown');
+  return { local, remote, view };
+}
+
+const listedNames = (view) => view.shown.branchList?.branches.map(({ name }) => name) ?? [];
+
+async function pickRemoteBranch(view, name) {
+  view.send({ type: 'listBranches', purpose: 'review', signIn: false });
+  await view.waitFor(() => listedNames(view).includes(name), `${name} is listed`);
+  view.send({ type: 'target', targetBranch: `refs/remotes/${name}` });
+}
+
+test('reviews a branch that someone else published, without checking it out', async (t) => {
+  const { local, remote, view } = await openClone(t);
+  await pickRemoteBranch(view, 'origin/feature');
+  await view.waitFor(() => view.paths().length === 2, 'the review is shown');
+  assert.deepEqual(view.paths(), ['a.txt', 'new.txt']);
+  assert.equal(view.shown.controls.targetBranchName, 'origin/feature');
+  assert.equal(view.shown.controls.base.name, 'origin/main');
+  assert.equal(local.git('branch', '--show-current'), 'main');
+  assert.equal(local.git('status', '--porcelain'), '');
+
+  await view.addComment(view.files()[0], 1);
+  const { after } = await view.open(view.files()[0]);
+  assert.equal(await view.read(after), 'one\nby someone else\n');
+
+  // The author replaces the commit, as after a rebase.
+  remote.write('late.txt', 'late\n');
+  remote.git('add', '--all');
+  remote.git('commit', '--amend', '-m', 'Feature again');
+  await view.provider.refresh();
+  await view.waitFor(() => view.paths().includes('late.txt'), 'the new commit is shown');
+  assert.equal(view.files().find(({ path: name }) => name === 'a.txt').unresolvedComments, 1);
+  assert.deepEqual(view.errors, []);
+});
+
+test('opens a file as it is in the remote branch', async (t) => {
+  const { view } = await openClone(t);
+  await pickRemoteBranch(view, 'origin/feature');
+  await view.waitFor(() => view.paths().length === 2, 'the review is shown');
+
+  const find = () => view.commands.find(([command]) => command === 'vscode.open');
+  view.send({ type: 'openFile', id: view.files().find(({ path: name }) => name === 'new.txt').id });
+  await view.waitFor(find, 'the file is opened');
+  assert.equal(await view.read(find()[1]), 'new\n');
+});
+
+test('lists known remote branches when fetching fails, and can try again', async (t) => {
+  const { local, remote, view } = await openClone(t);
+  local.git('remote', 'set-url', 'origin', `${remote.root}-missing`);
+  view.send({ type: 'listBranches', purpose: 'review', signIn: false });
+  await view.waitFor(() => view.shown.branchList?.error, 'the failure is shown');
+  assert.deepEqual(listedNames(view), ['main', 'origin/main']);
+  assert.equal(view.shown.branchList.fetching, false);
+  assert.deepEqual(view.errors, []);
+
+  local.git('remote', 'set-url', 'origin', remote.root);
+  view.send({ type: 'listBranches', purpose: 'review', signIn: true });
+  await view.waitFor(() => listedNames(view).includes('origin/feature'), 'the branch is listed');
+  assert.equal(view.shown.branchList.error, undefined);
+  assert.equal(view.shown.controls.targetBranch, 'main');
+});
+
+test('compares with a branch that was just published', async (t) => {
+  const { view } = await openClone(t);
+  view.send({ type: 'listBranches', purpose: 'base', signIn: false });
+  await view.waitFor(() => listedNames(view).includes('origin/feature'), 'the branch is listed');
+  // Not the reviewed branch itself.
+  assert.deepEqual(listedNames(view).sort(), ['origin/feature', 'origin/main']);
+
+  view.send({ type: 'chooseBase', ref: 'refs/remotes/origin/feature' });
+  await view.waitFor(() => view.shown.controls.base?.name === 'origin/feature', 'the base is used');
+  assert.deepEqual(view.errors, []);
 });

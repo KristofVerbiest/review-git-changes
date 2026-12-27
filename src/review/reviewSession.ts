@@ -1,5 +1,11 @@
 import type { GroupRule } from '../core/viewConfig';
-import type { BranchBase } from '../git/branchBase';
+import {
+  getBranchName,
+  getBranchRef,
+  isRemoteBranch,
+  type BranchBase,
+  type BranchSummary,
+} from '../git/branchBase';
 import { isThreadOnFile } from './threadPlacement';
 import type {
   CommitSummary,
@@ -32,7 +38,7 @@ export type ReviewEngine = Pick<
   | 'findCommitOnBranch'
   | 'getCurrentBranch'
   | 'getLocalChanges'
-  | 'listBranchBases'
+  | 'listAllBranches'
   | 'listCommitsOnBranch'
   | 'listLocalBranches'
   | 'readContents'
@@ -41,6 +47,7 @@ export type ReviewEngine = Pick<
 
 /** What the user can choose from, and what the chosen branch is compared with. */
 export interface ReviewOptions {
+  /** The local branches. The remote ones are only listed on request. */
   readonly branches: readonly string[];
   readonly commits: readonly CommitSummary[];
   /** True when there are older commits that are not listed yet. */
@@ -131,17 +138,16 @@ export class ReviewSession {
   ) {}
 
   get state(): ReviewSessionState {
-    const { target, options: { base } } = this.currentState;
-    const error = target.mode === 'branch' && base ? this.fetches.get(base.ref)?.error : undefined;
-    return base && error !== undefined
-      ? {
-        ...this.currentState,
-        warning: {
-          text: `Could not fetch ${base.name}`,
-          details: error,
-        },
+    for (const ref of this.getRemoteRefs()) {
+      const error = this.fetches.get(ref)?.error;
+      if (error !== undefined) {
+        return {
+          ...this.currentState,
+          warning: { text: `Could not fetch ${getBranchName(ref)}`, details: error },
+        };
       }
-      : this.currentState;
+    }
+    return this.currentState;
   }
 
   /** Changes what is reviewed and loads it. Rejects when it cannot be loaded. */
@@ -157,7 +163,7 @@ export class ReviewSession {
       loading: true,
     });
     await this.load();
-    void this.fetchBase(fetchIntervalMilliseconds, true);
+    void this.fetchBranches(fetchIntervalMilliseconds, true);
   }
 
   /** Divides the changed files into groups, or stops doing so without rules. Does not load anything. */
@@ -176,14 +182,23 @@ export class ReviewSession {
   }
 
   /** Lists what a branch can be compared with. */
-  async listBases(branch: string): Promise<BranchBase[]> {
-    return (await this.engine.listBranchBases())
-      .filter(({ ref }) => ref !== `refs/heads/${branch}`);
+  async listBases(branch: string): Promise<BranchSummary[]> {
+    return (await this.engine.listAllBranches())
+      .filter(({ ref }) => ref !== getBranchRef(branch));
   }
 
-  /** Remembers what a branch is compared with. Without a base, it is determined again. */
-  async chooseBase(branch: string, base: BranchBase | undefined): Promise<void> {
-    await this.storage.saveChosenBase(this.getBranchKey(branch), base?.ref);
+  /** Lists the branches that can be reviewed. The remote ones are as they were last fetched. */
+  async listBranches(): Promise<BranchSummary[]> {
+    return this.engine.listAllBranches();
+  }
+
+  /**
+   * Remembers what a branch is compared with.
+   *
+   * @param baseRef The full name of the base. Without it, the base is determined again.
+   */
+  async chooseBase(branch: string, baseRef: string | undefined): Promise<void> {
+    await this.storage.saveChosenBase(this.getBranchKey(branch), baseRef);
     await this.select({});
   }
 
@@ -199,15 +214,15 @@ export class ReviewSession {
       return;
     }
     await this.load().catch(() => undefined);
-    // Only fetch when the base is now another branch, not on every repository change.
-    void this.fetchBase(Infinity, true);
+    // Only fetch when there is now another branch to fetch, not on every repository change.
+    void this.fetchBranches(Infinity, true);
   }
 
-  /** Reloads because the user asks for it, and fetches the base of a branch review. */
+  /** Reloads because the user asks for it, and fetches the branches of a branch review. */
   async update(): Promise<void> {
     await this.refresh();
     await this.settled();
-    await this.fetchBase(0, false);
+    await this.fetchBranches(0, false);
   }
 
   /** Waits until no load is running. */
@@ -296,34 +311,43 @@ export class ReviewSession {
     this.refreshQueued = false;
   }
 
-  /**
-   * Fetches what the branch is compared with, and refreshes the review. Does nothing if
-   * that was already done less than the given time ago. Failures are shown in the state.
-   */
-  private async fetchBase(maximumAge: number, silent: boolean): Promise<void> {
-    const { target, options: { base } } = this.currentState;
-    if (this.disposed || target.mode !== 'branch' || !base?.ref.startsWith('refs/remotes/')) {
-      return;
-    }
-    const startedAt = Date.now();
-    const last = this.fetches.get(base.ref);
-    if (last && (last.running || startedAt - last.startedAt < maximumAge)) {
-      return;
-    }
+  /** Returns the remote branches in a branch review: the branch itself, and its base. */
+  private getRemoteRefs(): string[] {
+    const { target: { mode, targetBranch }, options: { base } } = this.currentState;
+    return mode === 'branch'
+      ? [targetBranch, base?.ref].filter((ref) => ref !== undefined).filter(isRemoteBranch)
+      : [];
+  }
 
-    this.fetches.set(base.ref, { startedAt, running: true, error: last?.error });
-    let error: string | undefined;
-    try {
-      await this.fetchBranch(base.ref, silent);
-    } catch (reason) {
-      error = reason instanceof Error ? reason.message : String(reason);
+  /**
+   * Fetches the remote branches of the review, and refreshes it. Skips a branch that was
+   * already fetched less than the given time ago. Failures are shown in the state.
+   */
+  private async fetchBranches(maximumAge: number, silent: boolean): Promise<void> {
+    let fetched = false;
+    // One by one, so that they do not get in each other's way or ask to sign in twice.
+    for (const ref of this.getRemoteRefs()) {
+      const startedAt = Date.now();
+      const last = this.fetches.get(ref);
+      if (this.disposed || last && (last.running || startedAt - last.startedAt < maximumAge)) {
+        continue;
+      }
+
+      this.fetches.set(ref, { startedAt, running: true, error: last?.error });
+      let error: string | undefined;
+      try {
+        await this.fetchBranch(ref, silent);
+      } catch (reason) {
+        error = reason instanceof Error ? reason.message : String(reason);
+      }
+      this.fetches.set(ref, { startedAt, running: false, error });
+      if (this.disposed) {
+        return;
+      }
+      this.onDidChange();
+      fetched ||= error === undefined;
     }
-    this.fetches.set(base.ref, { startedAt, running: false, error });
-    if (this.disposed) {
-      return;
-    }
-    this.onDidChange();
-    if (error === undefined) {
+    if (fetched) {
       await this.refresh();
     }
   }
@@ -415,7 +439,7 @@ export class ReviewSession {
       : undefined;
     const commits = older ? [...listed.commits, older] : listed.commits;
 
-    const targetBranch = target.targetBranch && branches.includes(target.targetBranch)
+    const targetBranch = target.targetBranch && await this.hasBranch(target.targetBranch, branches)
       ? target.targetBranch
       : currentBranch;
     return {
@@ -434,6 +458,12 @@ export class ReviewSession {
         base: targetBranch === target.targetBranch ? options.base : undefined,
       },
     };
+  }
+
+  private async hasBranch(branch: string, localBranches: readonly string[]): Promise<boolean> {
+    return isRemoteBranch(branch)
+      ? (await this.engine.listAllBranches()).some(({ ref }) => ref === branch)
+      : localBranches.includes(branch);
   }
 
   /** Returns undefined when there is nothing to compare, such as without a base. */
@@ -615,7 +645,7 @@ function withoutOtherModes(target: ReviewTarget): ReviewTarget {
 function getShortTitle(comparison: GitComparison): string {
   switch (comparison.mode) {
     case 'branch':
-      return comparison.targetBranch ?? '';
+      return getBranchName(comparison.targetBranch ?? '');
     case 'commit':
       return comparison.commit?.slice(0, 8) ?? '';
     case 'local':
@@ -626,7 +656,7 @@ function getShortTitle(comparison: GitComparison): string {
 function getComparisonTitle(comparison: GitComparison): string {
   switch (comparison.mode) {
     case 'branch':
-      return `${comparison.targetBranch} vs ${comparison.baseBranch}`;
+      return `${getBranchName(comparison.targetBranch ?? '')} vs ${comparison.baseBranch}`;
     case 'commit':
       return `Commit ${comparison.commit?.slice(0, 8)} ${
         comparison.baseRevision ? 'vs first parent' : '(first commit)'}`;

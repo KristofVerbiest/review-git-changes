@@ -154,11 +154,11 @@ test('a branch review keeps its comments when the base changes', async (t) => {
   await refresh(view, () => view.shown.controls.base?.name === 'origin/main', 'the remote is used');
   await view.waitFor(() => view.files()[0]?.unresolvedComments === 1, 'the comment is shown');
 
-  view.pickBase('main');
+  view.send({ type: 'chooseBase', ref: 'refs/heads/main' });
   await view.waitFor(() => view.shown.controls.base?.name === 'main', 'the chosen base is used');
   await view.waitFor(() => view.files()[0]?.unresolvedComments === 1, 'the comment is shown');
 
-  view.pickBase('Automatic');
+  view.send({ type: 'chooseBase' });
   await view.waitFor(() => view.shown.controls.base?.name === 'origin/main', 'the choice is undone');
   assert.deepEqual(view.errors, []);
 });

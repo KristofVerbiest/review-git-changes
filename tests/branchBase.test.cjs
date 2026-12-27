@@ -191,3 +191,62 @@ test('returns nothing when there is nothing to compare with', async (t) => {
   assert.equal(await findBase('main'), undefined);
   assert.equal(await findBase('missing'), undefined);
 });
+
+test('finds the base of a remote branch without a local version', async (t) => {
+  const { git, commit, setRemoteBranch, findBase } = createProjectWithRemote(t);
+  git('switch', '-c', 'temporary');
+  commit('feature');
+  setRemoteBranch('origin/team/feature');
+  git('switch', 'main');
+  git('branch', '-D', 'temporary');
+
+  assert.equal(await findBase('refs/remotes/origin/team/feature'), 'origin/develop');
+  assert.equal(await findBase('refs/remotes/origin/team/feature', 'refs/heads/main'), 'main');
+  assert.equal(await findBase('refs/remotes/origin/missing'), undefined);
+});
+
+test('does not compare a remote main branch with itself', async (t) => {
+  const { git, commit, findBase, setRemoteBranch } = createProjectWithRemote(t);
+  assert.equal(await findBase('refs/remotes/origin/develop'), 'origin/main');
+
+  git('update-ref', '-d', 'refs/remotes/origin/develop');
+  git('branch', '-m', 'develop', 'other');
+  commit('pushed by someone else');
+  setRemoteBranch('origin/main');
+  assert.equal(await findBase('refs/remotes/origin/main'), 'main');
+});
+
+test('compares a branch in a fork with the closest main branch of both remotes', async (t) => {
+  const { git, commit, addRemote, setRemoteBranch, findBase } = createProjectWithRemote(t);
+  addRemote('fork');
+  setRemoteBranch('fork/main', 'main');
+  commit('more on develop');
+  setRemoteBranch('origin/develop');
+  git('switch', '-c', 'feature');
+  commit('feature');
+  setRemoteBranch('fork/feature');
+  assert.equal(await findBase('refs/remotes/fork/feature'), 'origin/develop');
+
+  commit('only in the fork');
+  setRemoteBranch('fork/develop');
+  commit('feature 2');
+  setRemoteBranch('fork/feature-2');
+  assert.equal(await findBase('refs/remotes/fork/feature-2'), 'fork/develop');
+});
+
+test('lists local and remote branches with their last commit', async (t) => {
+  const { git, addRemote, setRemoteBranch, setDefaultBranch, engine } = createProject(t);
+  addRemote();
+  setRemoteBranch('origin/main');
+  setDefaultBranch('main');
+  git('branch', 'team/feature');
+
+  const branches = await engine.listAllBranches();
+  assert.deepEqual(branches.map(({ ref, name, isRemote }) => [ref, name, isRemote]), [
+    ['refs/heads/main', 'main', false],
+    ['refs/heads/team/feature', 'team/feature', false],
+    ['refs/remotes/origin/main', 'origin/main', true],
+  ]);
+  assert.equal(branches[0].lastAuthor, 'Test');
+  assert.match(branches[0].lastCommitAge, / ago$/);
+});

@@ -37,7 +37,7 @@ function createSession(overrides = {}, fetchBranch = async () => {}) {
     }])),
     getLocalChanges: async () => { calls.local++; return comparison('local', 'local.txt'); },
     findBranchBase: async (branch, chosenRef) => bases.find(({ ref }) => ref === (chosenRef ?? 'refs/heads/main')),
-    listBranchBases: async () => bases,
+    listAllBranches: async () => bases,
     compareBranches: async (targetBranch, base) => ({ ...comparison('branch', 'branch.txt'), targetBranch, baseBranch: base.name }),
     readUnchangedFiles: async (filePaths) => filePaths.map((path) => ({ ...change(path), status: 'unchanged' })),
     compareCommit: async (commit) => ({ ...comparison('commit', 'commit.txt'), commit }),
@@ -172,7 +172,7 @@ test('remembers a chosen base per branch, and keeps the ticks', async () => {
     ['main', 'release/1'],
   );
 
-  await session.chooseBase('feature', bases[2]);
+  await session.chooseBase('feature', bases[2].ref);
   assert.equal(session.state.review.title, 'feature vs release/1');
   assert.equal(session.state.review.reviewedFiles.size, 1);
 
@@ -260,6 +260,54 @@ test('keeps the review and warns while fetching fails', async () => {
   online = true;
   await session.update();
   assert.equal(session.state.warning, undefined);
+});
+
+const remoteFeature = { ref: 'refs/remotes/origin/feature', name: 'origin/feature' };
+
+test('fetches a remote branch and its base, and updates the review once', async () => {
+  const fetched = [];
+  const { session, engine } = createRemoteSession(async (ref) => { fetched.push(ref); });
+  engine.listAllBranches = async () => [...bases, remoteFeature];
+  let loads = 0;
+  const { compareBranches } = engine;
+  engine.compareBranches = (...args) => { loads++; return compareBranches(...args); };
+
+  await session.select({ mode: 'branch', targetBranch: remoteFeature.ref });
+  assert.equal(session.state.review.title, 'origin/feature vs origin/main');
+  assert.equal(session.state.review.shortTitle, 'origin/feature');
+  await nextTurn();
+  await session.settled();
+  assert.deepEqual(fetched, [remoteFeature.ref, 'refs/remotes/origin/main']);
+  assert.equal(loads, 2);
+});
+
+test('still fetches the base when the remote branch cannot be fetched', async () => {
+  const fetched = [];
+  const { session, engine } = createRemoteSession(async (ref) => {
+    fetched.push(ref);
+    if (ref === remoteFeature.ref) throw new Error('Deleted.');
+  });
+  engine.listAllBranches = async () => [...bases, remoteFeature];
+  await session.select({ mode: 'branch', targetBranch: remoteFeature.ref });
+  await nextTurn();
+  await session.settled();
+
+  assert.equal(fetched.length, 2);
+  assert.deepEqual(paths(session), ['branch.txt']);
+  assert.deepEqual(session.state.warning, { text: 'Could not fetch origin/feature', details: 'Deleted.' });
+});
+
+test('a remote branch that no longer exists is replaced', async () => {
+  const { session, engine } = createSession();
+  engine.listAllBranches = async () => [...bases, remoteFeature];
+  await session.select({ mode: 'branch', targetBranch: remoteFeature.ref });
+  assert.equal(session.state.target.targetBranch, remoteFeature.ref);
+
+  engine.listAllBranches = async () => bases;
+  await session.refresh();
+  // The fetch can have started a refresh too.
+  await session.settled();
+  assert.equal(session.state.target.targetBranch, 'feature');
 });
 
 test('does not fetch a local base', async () => {

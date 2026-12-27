@@ -103,6 +103,43 @@ const tests = {
     writeFileSync(file, '{ "groups": [{ "name": "Source", "include": ["src/**"] }] }');
     await waitFor('the groups follow the file', async () => await groups() === 'Source');
   },
+
+  async 'a remote branch is fetched, picked and reviewed without checking it out'() {
+    const choose = (id, value) => user('evaluateInView', `(() => {
+      const select = view.querySelector('#${id}');
+      select.value = ${value};
+      select.dispatchEvent(new view.defaultView.Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    const published = `view.querySelector('.file-row[data-tree-key$="src/published.txt"]')`;
+
+    await choose('mode', `'branch'`);
+    await waitFor('the branch is shown', () => user('evaluateInView', `view.querySelector('#target-branch span').textContent === 'main'`));
+    await user('evaluateInView', `view.querySelector('#target-branch').click() ?? true`);
+    const remoteBranch = `view.querySelector('.branch-row[title^="origin/feature"]')`;
+    await waitFor('the branch is fetched and listed', () => user('evaluateInView', `Boolean(${remoteBranch})`));
+    // The list lies over the files, inside the view. Its rows can be scrolled when the view is short.
+    assert.equal(await user('evaluateInView', `(() => {
+      const list = view.querySelector('#branch-list');
+      list.scrollTop = list.scrollHeight;
+      const box = ${remoteBranch}.getBoundingClientRect();
+      const top = view.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return box.left >= 0 && box.right <= view.defaultView.innerWidth && ${remoteBranch}.contains(top);
+    })()`), true);
+    await user('evaluateInView', `${remoteBranch}.click()`);
+    await waitFor('the new file is listed', () => user('evaluateInView', `Boolean(${published})`));
+    assert.equal(
+      await user('evaluateInView', `view.querySelector('#target-branch span').textContent`),
+      'origin/feature',
+    );
+
+    await user('evaluateInView', `${published}.querySelector('.file').click()`);
+    const input = await waitFor('the diff is open', () => {
+      const active = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+      return active instanceof vscode.TabInputTextDiff && active.modified.path.endsWith('published.txt') && active;
+    });
+    assert.equal((await vscode.workspace.openTextDocument(input.modified)).getText(), 'published\n');
+  },
 };
 
 /** Does something in the window, as a user would. See devtools.cjs. */

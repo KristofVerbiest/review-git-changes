@@ -8,6 +8,7 @@ It adds these features to VS Code:
 
 - **Review a whole branch:** see everything that changed in a branch, just like your local
   changes or a single commit.
+- **Review the work of others:** review a branch that someone else pushed, without having to check it out.
 - **Track your progress:** tick off files and folders as you review them. When a file changes
   again, its tick disappears.
 - **Comment on lines:** leave comments in the diff, and reply to, resolve or reopen them.
@@ -41,6 +42,15 @@ It works on the Git repository on your computer: no account or pull request is n
 5. Tick a file or folder when you have reviewed it.
 
    <img src="docs/images/tick-files.png" alt="Two reviewed files with a tick, and a file with a comment" width="298">
+
+## Review a branch of someone else
+
+Choose **Branch**, and click the name of the branch to choose another one. The list shows your local
+branches first, and then the remote ones. Opening it fetches the latest branches. Type any part of a
+name to search. Your own branch and files stay as they are.
+
+Refresh the view to get new commits. Your comments and ticks stay, except the ticks of files that
+changed. Comments are only for you and Copilot: the author of the branch does not see them.
 
 ## Group the changed files
 

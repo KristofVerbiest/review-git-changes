@@ -1,5 +1,12 @@
 import path from 'node:path';
-import { findBranchBase, listBranches, type BranchBase } from './branchBase';
+import {
+  findBranchBase,
+  getBranchName,
+  getBranchRef,
+  listBranches,
+  type BranchBase,
+  type BranchSummary,
+} from './branchBase';
 import { areContentsSupported } from '../core/diffContent';
 import {
   countLines,
@@ -60,6 +67,7 @@ export interface GitComparison {
   readonly baseRevision?: string;
   readonly targetRevision?: string;
   readonly baseBranch?: string;
+  /** A local branch, or the full name of a remote one. */
   readonly targetBranch?: string;
   readonly commit?: string;
   readonly files: readonly FileChange[];
@@ -134,7 +142,7 @@ export class GitComparisonEngine {
     branch: string | undefined,
   ): Promise<CommitSummary | undefined> {
     const repositoryRoot = await this.getRepositoryRoot();
-    const tip = branch ? `refs/heads/${branch}` : 'HEAD';
+    const tip = branch ? getBranchRef(branch) : 'HEAD';
     try {
       await this.git(repositoryRoot, ['merge-base', '--is-ancestor', revision, tip]);
       return (await this.readCommits(repositoryRoot, revision, 1))[0];
@@ -168,14 +176,14 @@ export class GitComparisonEngine {
     });
   }
 
-  /** Determines what a local branch should be compared with. See {@link findBranchBase}. */
+  /** Determines what a branch should be compared with. See {@link findBranchBase}. */
   async findBranchBase(branch: string, chosenRef?: string): Promise<BranchBase | undefined> {
     const repositoryRoot = await this.getRepositoryRoot();
     return findBranchBase((args) => this.gitText(repositoryRoot, args), branch, chosenRef);
   }
 
-  /** Lists the local and remote branches that a branch can be compared with. */
-  async listBranchBases(): Promise<BranchBase[]> {
+  /** Lists the local and remote branches. */
+  async listAllBranches(): Promise<BranchSummary[]> {
     const repositoryRoot = await this.getRepositoryRoot();
     return listBranches((args) => this.gitText(repositoryRoot, args));
   }
@@ -188,7 +196,7 @@ export class GitComparisonEngine {
     if (!mergeBase) {
       throw new ComparisonError(
         'no-merge-base',
-        `"${targetBranch}" and "${base.name}" have no common history`,
+        `"${getBranchName(targetBranch)}" and "${base.name}" have no common history`,
       );
     }
 
@@ -321,7 +329,7 @@ export class GitComparisonEngine {
   }
 
   private async resolveBranch(repositoryRoot: string, branch: string): Promise<string> {
-    return this.resolveRef(repositoryRoot, `refs/heads/${branch}`, branch);
+    return this.resolveRef(repositoryRoot, getBranchRef(branch), getBranchName(branch));
   }
 
   private async resolveRef(repositoryRoot: string, ref: string, name: string): Promise<string> {

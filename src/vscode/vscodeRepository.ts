@@ -10,8 +10,10 @@ interface GitRepository {
     readonly onDidChange: vscode.Event<void>;
   };
   fetch(options: {
-    readonly remote: string;
-    readonly ref: string;
+    readonly remote?: string;
+    readonly ref?: string;
+    /** Fetches from all remotes. */
+    readonly all?: boolean;
     /** Not in the public API. Versions that do not know it may ask to sign in. */
     readonly silent?: boolean;
   }): Promise<void>;
@@ -111,8 +113,23 @@ export async function fetchRemoteBranch(
     throw new Error(`No remote for "${ref}"`);
   }
   const branch = ref.slice(`refs/remotes/${remote}/`.length);
+  await runFetch(repository, { remote, ref: `+refs/heads/${branch}:${ref}`, silent });
+}
+
+/** Fetches all branches of all remotes, to find out which ones there are. */
+export async function fetchAllBranches(
+  { repository }: SelectedRepository,
+  silent: boolean,
+): Promise<void> {
+  await runFetch(repository, { all: true, silent });
+}
+
+async function runFetch(
+  repository: GitRepository,
+  options: Parameters<GitRepository['fetch']>[0],
+): Promise<void> {
   try {
-    await repository.fetch({ remote, ref: `+refs/heads/${branch}:${ref}`, silent });
+    await repository.fetch(options);
   } catch (error) {
     const { stderr } = error as { readonly stderr?: unknown };
     throw typeof stderr === 'string' && stderr.trim()

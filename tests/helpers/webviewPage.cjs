@@ -21,6 +21,8 @@ function openPage(t, savedState) {
     getState: () => state,
     setState: (value) => { state = JSON.parse(JSON.stringify(value)); },
   });
+  // Not in jsdom, because it does not lay out the page.
+  window.Element.prototype.scrollIntoView = () => {};
   window.eval(script);
 
   const find = (selector) => {
