@@ -81,6 +81,22 @@ const vscode = {
       host.inputs.push(options);
       return host.input === undefined ? options.value : host.input;
     },
+    createQuickPick: () => {
+      const accepted = new EventEmitter();
+      const hidden = new EventEmitter();
+      const picker = {
+        items: [], activeItems: [], selectedItems: [], onDidAccept: accepted.event, onDidHide: hidden.event,
+        show() { host.picker = picker; },
+        dispose() { if (host.picker === picker) host.picker = undefined; },
+        /** Chooses the item with this label, as the user does. */
+        accept(label) {
+          picker.selectedItems = picker.items.filter((item) => item.label === label);
+          accepted.fire();
+        },
+        hide: () => hidden.fire(),
+      };
+      return picker;
+    },
     showQuickPick: async (items) => items.find(({ label }) => label === host.pick),
   },
   workspace: {
@@ -136,6 +152,7 @@ async function openView(t, root, context = createContext()) {
   host.input = undefined;
   host.textDocuments = [];
   host.progressBars = 0;
+  host.picker = undefined;
   host.repository = {
     rootUri: Uri.file(root),
     state: {
@@ -148,8 +165,8 @@ async function openView(t, root, context = createContext()) {
     },
   };
 
-  host.repository.fetch = async ({ remote, ref }) => {
-    await promisify(execFile)('git', ['fetch', remote, ref], { cwd: root });
+  host.repository.fetch = async ({ remote, ref, all }) => {
+    await promisify(execFile)('git', ['fetch', ...all ? ['--all'] : [remote, ref]], { cwd: root });
   };
 
   const threads = [];
@@ -221,6 +238,8 @@ async function openView(t, root, context = createContext()) {
     send: (message) => receive(message),
     /** Changes the base of the selected branch by picking the item with this label. */
     pickBase: (label) => { host.pick = label; receive({ type: 'changeBase' }); },
+    /** The list to pick from that is open now. */
+    picker: () => host.picker,
     /** Reads a read-only document, as VS Code does to show it. */
     read: async (uri) => Buffer.from(await documents.readFile(uri)).toString(),
     repositoryChanged: () => notifyRepositoryChanged(),

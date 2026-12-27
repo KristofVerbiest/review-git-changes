@@ -108,7 +108,7 @@ Check these by hand after a change that affects them:
 - **Copilot:** the tests call the tools or the provider directly. Whether an agent uses them
   well is not tested.
 - **Restart:** restoring diffs is only tested with the stub.
-- **Fetching:** the stub fetches with Git. The built-in Git extension and signing in are not
-  tested.
+- **Fetching:** the stub fetches with Git. The built-in Git extension is only tested with a remote on
+  disk, so signing in is not tested.
 - **Appearance:** colors, themes, layout and accessibility.
 - **macOS:** not part of continuous integration.

@@ -91,6 +91,31 @@ test('reports what is chosen', (t) => {
   ]);
 });
 
+test('a remote branch is chosen outside the view, and then shown in the list', (t) => {
+  const page = openPage(t);
+  const select = () => page.find('#target-branch');
+  const labels = () => [...select().options].map(({ textContent }) => textContent);
+  page.receive({ ...controls, mode: 'branch' });
+  page.takeSent();
+  assert.deepEqual(labels(), ['feature', 'main', 'Remote branch…']);
+
+  page.choose('#target-branch', select().options[2].value);
+  assert.deepEqual(page.takeSent(), [{ type: 'chooseRemoteBranch' }]);
+  assert.equal(select().value, 'feature');
+
+  const targetBranch = 'refs/remotes/origin/feature';
+  page.receive({ ...controls, mode: 'branch', targetBranch, remoteBranchName: 'origin/feature' });
+  assert.equal(select().value, targetBranch);
+  assert.deepEqual(labels(), ['feature', 'main', 'origin/feature', 'Remote branch…']);
+});
+
+test('a remote branch can be chosen when there are no local ones', (t) => {
+  const page = openPage(t);
+  page.receive({ ...controls, mode: 'branch', branches: [], targetBranch: undefined });
+  assert.equal(page.find('#target-branch').value, '');
+  assert.equal(page.find('#target-branch').options.length, 2);
+});
+
 test('loading more commits keeps the selected one', (t) => {
   const page = openPage(t);
   page.receive({ ...controls, mode: 'commit' });

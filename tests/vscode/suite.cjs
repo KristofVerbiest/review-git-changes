@@ -103,6 +103,39 @@ const tests = {
     writeFileSync(file, '{ "groups": [{ "name": "Source", "include": ["src/**"] }] }');
     await waitFor('the groups follow the file', async () => await groups() === 'Source');
   },
+
+  async 'a remote branch is fetched, picked and reviewed without checking it out'() {
+    const choose = (id, value) => user('evaluateInView', `(() => {
+      const select = view.querySelector('#${id}');
+      select.value = ${value};
+      select.dispatchEvent(new view.defaultView.Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    const published = `view.querySelector('.file-row[data-tree-key$="src/published.txt"]')`;
+
+    await choose('mode', `'branch'`);
+    await choose('target-branch', 'select.options[select.options.length - 1].value');
+    await waitFor('the list of remote branches is open', () => user('getQuickInput'));
+    await user('typeText', 'feature');
+    await waitFor('the new file is listed', async () => {
+      // Does nothing until the branch is fetched and listed.
+      if (await user('getQuickInput')) {
+        await user('pressEnter');
+      }
+      return user('evaluateInView', `Boolean(${published})`);
+    });
+    assert.equal(
+      await user('evaluateInView', `view.querySelector('#target-branch').selectedOptions[0].label`),
+      'origin/feature',
+    );
+
+    await user('evaluateInView', `${published}.querySelector('.file').click()`);
+    const input = await waitFor('the diff is open', () => {
+      const active = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+      return active instanceof vscode.TabInputTextDiff && active.modified.path.endsWith('published.txt') && active;
+    });
+    assert.equal((await vscode.workspace.openTextDocument(input.modified)).getText(), 'published\n');
+  },
 };
 
 /** Does something in the window, as a user would. See devtools.cjs. */

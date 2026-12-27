@@ -8,6 +8,8 @@ import type { ReviewTarget } from '../storage/reviewIdentity';
 
 export interface ViewControls extends ReviewTarget, ReviewOptions {
   readonly type: 'controls';
+  /** The name of the chosen branch when it is a remote one, which is not in the list of branches. */
+  readonly remoteBranchName?: string;
 }
 
 export interface ViewNodes {
@@ -47,6 +49,7 @@ export type WebviewMessage =
     readonly targetBranch?: string;
     readonly commit?: string;
   }
+  | { readonly type: 'chooseRemoteBranch' }
   | { readonly type: 'changeBase' }
   | { readonly type: 'moreCommits' }
   | { readonly type: 'useViewConfig'; readonly name?: string }

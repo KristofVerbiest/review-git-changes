@@ -6,6 +6,13 @@ export interface BranchBase {
   readonly name: string;
 }
 
+/** A branch as it was last fetched from a remote. */
+export interface RemoteBranch extends BranchBase {
+  readonly lastAuthor: string;
+  /** How long ago the last commit was made, such as `2 days ago`. */
+  readonly lastCommitAge: string;
+}
+
 /** Runs Git in the repository and returns its trimmed output. */
 export type GitRunner = (args: readonly string[]) => Promise<string>;
 
@@ -14,16 +21,49 @@ export async function listBranches(git: GitRunner): Promise<BranchBase[]> {
   return [...(await readRefs(git)).refs].map(toBase);
 }
 
+/** Lists the branches of all remotes, starting with the one that has the latest commit. */
+export async function listRemoteBranches(git: GitRunner): Promise<RemoteBranch[]> {
+  const output = await git([
+    'for-each-ref',
+    '--sort=-committerdate',
+    '--format=%(refname)%09%(symref)%09%(committerdate:relative)%09%(authorname)',
+    remotePrefix,
+  ]);
+  return output.split(/\r?\n/).filter(Boolean).flatMap((line) => {
+    const [ref, target, lastCommitAge = '', lastAuthor = ''] = line.split('\t');
+    return target ? [] : [{ ...toBase(ref), lastAuthor, lastCommitAge }];
+  });
+}
+
 const localPrefix = 'refs/heads/';
 const remotePrefix = 'refs/remotes/';
 const mainBranches = ['develop', 'main', 'master'];
 
 /**
- * Determines what a local branch should be compared with, to show what happened in it.
+ * Tells whether a branch to review is a remote one. Those are identified by their full name,
+ * such as `refs/remotes/origin/feature`, and local branches by their short name.
+ */
+export function isRemoteBranch(branch: string): boolean {
+  return branch.startsWith(remotePrefix);
+}
+
+/** Returns the full name of a branch to review. */
+export function getBranchRef(branch: string): string {
+  return isRemoteBranch(branch) ? branch : localPrefix + branch;
+}
+
+/** Returns the name to show for a branch to review. */
+export function getBranchName(branch: string): string {
+  return toBase(getBranchRef(branch)).name;
+}
+
+/**
+ * Determines what a branch should be compared with, to show what happened in it.
  *
  * Git does not record the parent of a branch. This only looks for main branches, because
  * the commits do not show which of two feature branches is the parent of the other.
  *
+ * @param branch A local branch, or the full name of a remote one.
  * @param chosenRef The full name of the base that the user chose for this branch.
  * @returns Undefined when there is nothing to compare with.
  */
@@ -33,7 +73,7 @@ export async function findBranchBase(
   chosenRef?: string,
 ): Promise<BranchBase | undefined> {
   const { refs, defaultRefs } = await readRefs(git);
-  const branchRef = localPrefix + branch;
+  const branchRef = getBranchRef(branch);
   if (!refs.has(branchRef)) {
     return undefined;
   }
@@ -41,7 +81,20 @@ export async function findBranchBase(
     return toBase(chosenRef);
   }
 
-  const remote = await findRemote(git, refs);
+  const remotes = await listRemotes(git, refs);
+  // Prefer `origin`.
+  const remote = remotes.includes('origin') ? 'origin' : remotes[0];
+  if (isRemoteBranch(branch)) {
+    // The branch can be in a fork, whose main branches are often behind.
+    const ownRemote = remotes
+      .filter((name) => branch.startsWith(`${remotePrefix}${name}/`))
+      .sort((left, right) => right.length - left.length)[0];
+    const mainRefs = [remote, ownRemote].flatMap((name) => (name
+      ? listMainRefs(refs, `${remotePrefix}${name}/`, defaultRefs.get(`${remotePrefix}${name}/HEAD`))
+      : []));
+    return findClosestMain(git, branchRef, mainRefs, refs);
+  }
+
   const ownRemoteRef = remote && `${remotePrefix}${remote}/${branch}`;
   const defaultRef = remote && defaultRefs.get(`${remotePrefix}${remote}/HEAD`);
 
@@ -63,9 +116,21 @@ export async function findBranchBase(
   const remoteCandidates = remote
     ? listMainRefs(refs, `${remotePrefix}${remote}/`, defaultRef)
     : [];
+  return findClosestMain(git, branchRef, remoteCandidates, refs);
+}
+
+/** Finds the closest remote main branch, or else the closest local one. */
+async function findClosestMain(
+  git: GitRunner,
+  branchRef: string,
+  remoteMainRefs: readonly string[],
+  refs: ReadonlySet<string>,
+): Promise<BranchBase | undefined> {
+  const isOther = (ref: string): boolean => ref !== branchRef;
+  const remoteCandidates = [...new Set(remoteMainRefs)].filter(isOther);
   const candidates = remoteCandidates.length > 0
     ? remoteCandidates
-    : listMainRefs(refs, localPrefix).filter((ref) => ref !== branchRef);
+    : listMainRefs(refs, localPrefix).filter(isOther);
   const closest = await findClosest(git, branchRef, candidates);
   return closest === undefined ? undefined : toBase(closest);
 }
@@ -94,14 +159,10 @@ async function readRefs(git: GitRunner): Promise<{
   return { refs, defaultRefs };
 }
 
-/** Prefers `origin`, and ignores remotes that were never fetched. */
-async function findRemote(
-  git: GitRunner,
-  refs: ReadonlySet<string>,
-): Promise<string | undefined> {
-  const remotes = (await git(['remote'])).split(/\r?\n/).filter((remote) =>
+/** Leaves out remotes that were never fetched. */
+async function listRemotes(git: GitRunner, refs: ReadonlySet<string>): Promise<string[]> {
+  return (await git(['remote'])).split(/\r?\n/).filter((remote) =>
     remote && [...refs].some((ref) => ref.startsWith(`${remotePrefix}${remote}/`)));
-  return remotes.includes('origin') ? 'origin' : remotes[0];
 }
 
 async function readRecordedBase(git: GitRunner, branch: string): Promise<string | undefined> {

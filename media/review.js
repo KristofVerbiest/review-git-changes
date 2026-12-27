@@ -50,6 +50,22 @@ function updateVisibility() {
   commit.hidden = mode.value !== 'commit';
 }
 
+/** The value of the last item in the list of branches. Branch names cannot contain a space. */
+const otherRemoteBranch = 'remote branch';
+let selectedBranch = '';
+
+/** @param {ViewControls} controls */
+function showBranches({ branches, targetBranch: selected, remoteBranchName }) {
+  const items = branches.map((name) => ({ value: name, label: name }));
+  if (selected && remoteBranchName) items.push({ value: selected, label: remoteBranchName });
+  // Without this, the last item would be selected already, and could not be chosen.
+  if (!items.length) items.push({ value: '', label: 'Choose a branch' });
+  setOptions(targetBranch, items, selected, (item) => item.value, (item) => item.label);
+  selectedBranch = targetBranch.value;
+  targetBranch.title = targetBranch.selectedOptions[0].label;
+  targetBranch.append(new Option('Remote branch…', otherRemoteBranch));
+}
+
 /** The value of the last item in the list of commits, which lists more of them. */
 const moreCommits = 'more';
 let selectedCommit = '';
@@ -436,7 +452,15 @@ mode.addEventListener('change', () => {
   updateVisibility();
   vscode.postMessage({ type: 'mode', mode: /** @type {ComparisonMode} */ (mode.value) });
 });
-targetBranch.addEventListener('change', sendTarget);
+targetBranch.addEventListener('change', () => {
+  if (targetBranch.value === otherRemoteBranch) {
+    targetBranch.value = selectedBranch;
+    vscode.postMessage({ type: 'chooseRemoteBranch' });
+    return;
+  }
+  selectedBranch = targetBranch.value;
+  sendTarget();
+});
 changeBase.addEventListener('click', () => vscode.postMessage({ type: 'changeBase' }));
 commit.addEventListener('change', () => {
   if (commit.value === moreCommits) {
@@ -647,8 +671,7 @@ window.addEventListener('message', (event) => {
   if (message.type === 'controls') {
     mode.value = message.mode;
     updateVisibility();
-    setOptions(targetBranch, message.branches, message.targetBranch, (value) => value, (value) => value);
-    targetBranch.title = targetBranch.value;
+    showBranches(message);
     baseName.textContent = message.base ? 'vs ' + message.base.name : '';
     baseName.title = baseName.textContent;
     showCommits(message);

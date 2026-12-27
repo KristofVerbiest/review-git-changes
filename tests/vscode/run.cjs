@@ -24,6 +24,13 @@ async function main() {
     repository.write('src/a.txt', 'one\ntwo\nthree\n');
     repository.write('unchanged.txt', 'text\n');
     repository.commitAll('First');
+    // Someone else published a branch that was not fetched yet.
+    const remote = createRepository({ after: (cleanup) => cleanups.push(cleanup) });
+    remote.git('fetch', repository.root, 'main');
+    remote.git('switch', '-c', 'feature', 'FETCH_HEAD');
+    remote.write('src/published.txt', 'published\n');
+    remote.commitAll('Published');
+    repository.git('remote', 'add', 'origin', remote.root);
     repository.write('src/a.txt', 'one\nchanged\nthree\n');
 
     mkdirSync(path.join(profile, 'User'));

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
-import type { BranchBase } from '../git/branchBase';
+import { getBranchName, isRemoteBranch, type BranchBase } from '../git/branchBase';
 import type { ThreadPlacement } from '../review/threadPlacement';
 import { GitComparisonEngine, type FileChange } from '../git/comparison';
 import { areContentsSupported } from '../core/diffContent';
@@ -10,7 +10,9 @@ import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
 import type { ReviewCommentReport } from './reviewCommentTools';
 import type { ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
+import { pickRemoteBranch } from './remoteBranchPicker';
 import {
+  fetchAllBranches,
   fetchRemoteBranch,
   selectGitRepository as selectRepository,
   type SelectedRepository,
@@ -60,6 +62,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   private view: vscode.WebviewView | undefined;
   private session: ReviewSession | undefined;
   private rootPath = '';
+  private fetchAll: (silent: boolean) => Promise<void> = async () => undefined;
   private opening: Promise<void> | undefined;
   /** Shown while there is no session. */
   private openingMessage = '';
@@ -138,6 +141,16 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         });
         return;
       }
+      case 'chooseRemoteBranch': {
+        const targetBranch = await pickRemoteBranch(
+          () => session.listRemoteBranches(),
+          this.fetchAll,
+        );
+        if (targetBranch !== undefined && session === this.session) {
+          await session.select({ targetBranch });
+        }
+        return;
+      }
       case 'changeBase':
         await this.changeBase(session);
         return;
@@ -164,7 +177,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         return;
       case 'openFile': {
         const node = this.getFile(session, message.id);
-        if (canOpenFile(node.change)) {
+        const { mode, targetBranch } = session.state.target;
+        if (!canOpenFile(node.change)) {
+          return;
+        }
+        if (mode === 'branch' && targetBranch && isRemoteBranch(targetBranch)) {
+          await this.openRemoteFile(session, message.id);
+        } else {
           await vscode.commands.executeCommand(
             'vscode.open',
             vscode.Uri.file(path.join(this.rootPath, node.path)),
@@ -202,7 +221,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       })),
     ];
     const picked = await vscode.window.showQuickPick(items, {
-      placeHolder: `Compare ${targetBranch} with`,
+      placeHolder: `Compare ${getBranchName(targetBranch)} with`,
     });
     if (picked && session === this.session) {
       await session.chooseBase(targetBranch, picked.base);
@@ -257,6 +276,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     );
     this.applyViewConfigs(session, await this.viewConfigs.load(selected.rootPath));
     this.rootPath = selected.rootPath;
+    this.fetchAll = (silent) => fetchAllBranches(selected, silent);
     this.session = session;
     this.watchRepository(selected, session);
     this.viewConfigSubscription?.dispose();
@@ -432,6 +452,37 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
   }
 
+  /**
+   * Opens a file as it is in the remote branch. The file on disk belongs to the branch that is
+   * checked out, so it can be different or missing.
+   */
+  private async openRemoteFile(session: ReviewSession, id: string): Promise<void> {
+    const { review, changes: [change] } = await this.loadFiles(
+      session,
+      () => [this.getFile(session, id)],
+    );
+    this.checkText(review, change);
+    const { after } = this.documents.addDiff(review, change, this.rootPath);
+    this.documents.refresh(review);
+    await vscode.commands.executeCommand(
+      'vscode.open',
+      after,
+      {},
+      `${path.posix.basename(change.path)} (${review.shortTitle})`,
+    );
+  }
+
+  /** Throws when the content of a file cannot be shown as text. */
+  private checkText(review: Review, change: FileChange): void {
+    const contents = review.contents.get(change);
+    if (!contents) {
+      throw new Error(`Cannot read "${change.path}"`);
+    }
+    if (!areContentsSupported(contents)) {
+      throw new Error(`"${change.path}" is not UTF-8 text`);
+    }
+  }
+
   /** Opens a diff in the preview tab, or in a tab of its own when pinned. */
   private async openDiff(session: ReviewSession, id: string, pinned: boolean): Promise<void> {
     const { review, changes: [change] } = await this.loadFiles(
@@ -441,13 +492,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     if (change.problem || change.unsupported) {
       return;
     }
-    const contents = review.contents.get(change);
-    if (!contents) {
-      throw new Error(`Cannot read "${change.path}"`);
-    }
-    if (!areContentsSupported(contents)) {
-      throw new Error(`"${change.path}" is not UTF-8 text`);
-    }
+    this.checkText(review, change);
     const { before, after } = this.documents.addDiff(review, change, this.rootPath);
     this.documents.refresh(review);
     const name = path.posix.basename(change.path);
@@ -620,7 +665,15 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     const { names, active, isInvalid } = this.loadedViewConfigs;
     const state: ReviewSessionState | undefined = this.session?.state;
     if (state) {
-      this.post({ type: 'controls', ...state.target, ...state.options });
+      const { targetBranch } = state.target;
+      this.post({
+        type: 'controls',
+        ...state.target,
+        ...state.options,
+        remoteBranchName: targetBranch && isRemoteBranch(targetBranch)
+          ? getBranchName(targetBranch)
+          : undefined,
+      });
       this.post({ type: 'viewConfigs', names, active });
     }
     if (state?.review) {

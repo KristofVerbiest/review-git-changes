@@ -5,6 +5,7 @@ import type { ComparisonMode, GitComparison } from '../git/comparison';
 /** What the user chose to review. This is enough to open the same review again. */
 export interface ReviewTarget {
   readonly mode: ComparisonMode;
+  /** A local branch, or the full name of a remote one, such as `refs/remotes/origin/feature`. */
   readonly targetBranch?: string;
   readonly selectedCommit?: string;
 }
