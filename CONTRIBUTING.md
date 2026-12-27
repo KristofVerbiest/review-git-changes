@@ -48,8 +48,7 @@ example repository, and replaces the pictures of the README in `docs/images/`. D
 the window. Look at the new pictures before you commit them: a new version of VS Code can also
 change them.
 
-The steps for each picture are in `scripts/screenshots/suite.cjs`. The scripts share the code
-that controls VS Code with the tests, see [Test tools](docs/testing.md#test-tools).
+To change the pictures, see [How the screenshots are made](scripts/screenshots/README.md).
 
 ## Build and install a VSIX
 
