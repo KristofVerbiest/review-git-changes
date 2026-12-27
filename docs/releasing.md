@@ -50,13 +50,16 @@ The new major starts at `x.1.0` for the pre-release and `x.2.0` for the release.
 The extension uses the `kristofverbiest` publisher ID, set in `package.json`. To
 publish a fork, replace `publisher` with your own publisher ID.
 
-1. Commit all changes on `master`.
-2. Run `npm run release:pre` for a pre-release, or `npm run release` for a release.
+1. Add the new version to [CHANGELOG.md](../CHANGELOG.md), with the changes that users notice.
+   For a release, summarize the changes of its pre-releases, because users of the release
+   channel did not get those.
+2. Commit all changes on `master`.
+3. Run `npm run release:pre` for a pre-release, or `npm run release` for a release.
    This picks the next version, runs the tests, builds the VSIX, and creates the
    commit and tag. If the tests or the build fail, the version change is undone.
-3. Install the VSIX and check that it works.
-4. Push the commit and tag: `git push --follow-tags`.
-5. Upload the VSIX on the
+4. Install the VSIX and check that it works.
+5. Push the commit and tag: `git push --follow-tags`.
+6. Upload the VSIX on the
    [Marketplace publisher page](https://marketplace.visualstudio.com/manage/publishers/kristofverbiest).
 
 To see the next version without changing anything, add `-- --dry-run` to either

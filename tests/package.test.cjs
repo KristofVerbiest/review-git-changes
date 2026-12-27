@@ -42,8 +42,13 @@ test('the package has the files of the view', async () => {
   assert.deepEqual(viewFiles.filter((file) => !files.includes(file)), []);
 });
 
+test('the package has the changelog', async () => {
+  // The Marketplace and VS Code show it on the Changelog tab.
+  assert.ok((await listPackage()).includes('CHANGELOG.md'));
+});
+
 test('the package has nothing that users do not need', async () => {
-  const rootFiles = ['package.json', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
+  const rootFiles = ['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
   const folders = ['out/', 'media/', ...dependencies.map((name) => `node_modules/${name}/`)];
   const extra = (await listPackage()).filter((file) =>
     !rootFiles.includes(file) && !folders.some((folder) => file.startsWith(folder)));
