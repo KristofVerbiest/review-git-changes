@@ -688,8 +688,10 @@ function getFolderRows(branches, section, path, isRemote, isSearching) {
     ...[...folders].sort(([left], [right]) => compare(left, right)).flatMap(([label, children]) => {
       const folder = path + label + '/';
       const key = section + folder;
-      // The first folder of a remote branch is the remote itself.
-      const isOpenAtFirst = (isRemote && !path) || children.some(({ isCurrent }) => isCurrent);
+      // There can be many remote branches, so their innermost folders start closed. The first
+      // folder is the remote itself, which always starts open.
+      const hasFolders = children.some(({ name }) => name.slice(folder.length).includes('/'));
+      const isOpenAtFirst = !isRemote || !path || hasFolders || children.some(({ isCurrent }) => isCurrent);
       const isOpen = isSearching || (folderStates.get(key) ?? isOpenAtFirst);
       return [
         /** @type {FolderRow} */ ({ kind: 'folder', key, label, level, isOpen }),

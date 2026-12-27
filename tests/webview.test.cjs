@@ -137,24 +137,35 @@ const someBranches = [
 
 test('lists local branches before remote ones, in folders and in alphabetical order', (t) => {
   const { page, rows, active, row, status } = openBranches(t, someBranches);
-  assert.deepEqual(rows(), ['[Local]', 'kv/', 'feature', 'main', '[Remote]', 'origin/', '  kv/', '  main']);
+  assert.deepEqual(rows(), [
+    '[Local]', 'kv/', '  api', '  zoom', 'feature', 'main', '[Remote]', 'origin/', '  kv/', '  main',
+  ]);
   assert.equal(status(), '');
   assert.equal(active(), 'feature');
   assert.equal(page.find(row('feature')).getAttribute('aria-current'), 'true');
   assert.equal(page.find(`${row('feature')} .branch-details`).textContent, 'Ann, 2 days ago');
 
   page.click(row('kv'));
-  assert.deepEqual(rows().slice(0, 4), ['[Local]', 'kv/', '  api', '  zoom']);
+  assert.deepEqual(rows().slice(0, 3), ['[Local]', 'kv/', 'feature']);
   assert.deepEqual(page.takeSent(), []);
   page.click(row('kv'));
-  assert.deepEqual(rows().slice(0, 3), ['[Local]', 'kv/', 'feature']);
+  assert.deepEqual(rows().slice(0, 4), ['[Local]', 'kv/', '  api', '  zoom']);
+});
+
+test('only the innermost folders of remote branches start closed', (t) => {
+  const names = ['team/an/login', 'team/bo/fix', 'team/plan', 'kv/api', 'main'];
+  const { rows } = openBranches(t, [...names.map(local), ...names.map((name) => remote(`origin/${name}`)), remote('fork/main')]);
+  assert.deepEqual(rows(), [
+    '[Local]', 'kv/', '  api', 'team/', '  an/', '    login', '  bo/', '    fix', '  plan', 'main',
+    '[Remote]', 'fork/', '  main', 'origin/', '  kv/', '  team/', '    an/', '    bo/', '    plan', '  main',
+  ]);
 });
 
 test('opens the folder of the chosen branch', (t) => {
   const { rows, active } = openBranches(t, someBranches, {
     targetBranch: 'refs/remotes/origin/kv/login', targetBranchName: 'origin/kv/login',
   });
-  assert.deepEqual(rows().slice(4), ['[Remote]', 'origin/', '  kv/', '    login', '  main']);
+  assert.deepEqual(rows().slice(6), ['[Remote]', 'origin/', '  kv/', '    login', '  main']);
   assert.equal(active(), 'login');
 });
 
@@ -197,7 +208,11 @@ test('searches any part of the name, also in closed folders', (t) => {
 test('opens and closes folders with the keyboard', (t) => {
   const { rows, active, press } = openBranches(t, someBranches);
   press('ArrowUp');
+  assert.equal(active(), 'zoom');
+  press('ArrowLeft');
   assert.equal(active(), 'kv');
+  press('ArrowLeft');
+  assert.equal(rows()[2], 'feature');
   press('ArrowRight');
   assert.deepEqual(rows().slice(0, 4), ['[Local]', 'kv/', '  api', '  zoom']);
   press('ArrowDown');
