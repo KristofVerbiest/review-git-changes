@@ -33,6 +33,7 @@ export function getWebviewHtml(
     </select>
     <button id="target-branch" type="button" aria-haspopup="dialog" aria-expanded="false" hidden>
       <span></span>
+      <span class="active-branch" hidden>active</span>
       <span class="codicon codicon-chevron-down" aria-hidden="true"></span>
     </button>
     <select id="commit" aria-label="Commit" hidden></select>

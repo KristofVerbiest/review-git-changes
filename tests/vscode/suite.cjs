@@ -1,5 +1,6 @@
 // Runs inside VS Code. The tests build on each other, in this order.
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
@@ -103,6 +104,22 @@ const tests = {
 
     writeFileSync(file, '{ "groups": [{ "name": "Source", "include": ["src/**"] }] }');
     await waitFor('the groups follow the file', async () => await groups() === 'Source');
+  },
+
+  async 'the review follows a checkout'() {
+    const shows = (name) => () => user('evaluateInView', `(() => {
+      const [label, active] = view.querySelector('#target-branch').children;
+      return label.textContent === '${name}' && !active.hidden;
+    })()`);
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const git = (...args) => execFileSync('git', args, { cwd: root, windowsHide: true });
+    await choose('mode', 'branch');
+    await waitFor('the active branch is shown', shows('main'));
+    git('switch', '-q', '-c', 'another');
+    await waitFor('the new branch is shown', shows('another'));
+    git('switch', '-q', 'main');
+    await waitFor('the first branch is shown again', shows('main'));
+    git('branch', '-q', '-D', 'another');
   },
 
   async 'a remote branch is fetched, picked and reviewed without checking it out'() {

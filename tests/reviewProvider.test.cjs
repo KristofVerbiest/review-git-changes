@@ -410,6 +410,35 @@ test('restores ticks when the view is opened again', async (t) => {
   assert.equal(second.files()[0].checked, true);
 });
 
+test('follows a checkout, also after a restart, and keeps the comments and diffs of each branch', async (t) => {
+  const { root, git, write, commitAll } = createCommittedRepository(t);
+  for (const name of ['first', 'second']) {
+    git('switch', '-q', '-c', name, 'main');
+    write(`${name}.txt`, `${name}\n`);
+    commitAll(name);
+  }
+  git('switch', '-q', 'first');
+  const context = createContext();
+  const view = await openView(t, root, context);
+  view.send({ type: 'mode', mode: 'branch' });
+  await view.waitFor(() => view.paths()[0] === 'first.txt', 'the active branch is shown');
+  await view.addComment(view.files()[0], 1);
+  const { after } = await view.open(view.files()[0]);
+
+  git('switch', '-q', 'second');
+  view.repositoryChanged();
+  await view.waitFor(() => view.paths()[0] === 'second.txt', 'the new active branch is shown');
+  assert.equal(view.shown.controls.targetBranch, 'second');
+  assert.equal(view.shown.controls.activeBranch, 'second');
+  assert.equal(await view.read(after), 'first\n');
+
+  git('switch', '-q', 'first');
+  const restarted = await openView(t, root, context);
+  await restarted.waitFor(() => restarted.paths()[0] === 'first.txt', 'the active branch is shown');
+  assert.equal(restarted.files()[0].unresolvedComments, 1);
+  assert.deepEqual([...view.errors, ...restarted.errors], []);
+});
+
 test('agent tools can read comments before the view is opened', async (t) => {
   const { root, write } = createCommittedRepository(t);
   write('a.txt', 'changed\n');

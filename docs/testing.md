@@ -27,7 +27,7 @@ From fast and isolated to slow and realistic:
 | Extension | The parts work together, from message to view, diff and storage | Git, files | VS Code | `reviewProvider`, `reviewDocuments`, `reviewPersistence` |
 | Package | The VSIX has every file that it needs, and nothing extra | The files that vsce packages | VS Code | `package` |
 | Real VS Code | The extension starts, and VS Code behaves as the stub assumes | Everything | | `vscode/suite` |
-| Preview | Difficult cases fit in the view, also when it is narrow or has another theme | VS Code, the view | The tree of files | `npm run preview`, and someone who looks at the pictures |
+| Preview | Difficult cases fit in the view, also when it is narrow or has another theme | VS Code, the view | The tree of files, the branches | `npm run preview`, and someone who looks at the pictures |
 | Manual check | Look and feel, and Copilot | Everything | | [Steps in CONTRIBUTING.md](../CONTRIBUTING.md#test) |
 
 - `npm test` runs all levels up to the package. `npm run test:vscode` runs the tests in a real VS Code.
@@ -58,7 +58,7 @@ Choosing the place:
 - `reviewPersistence` is for what must survive a refresh, a commit or a restart.
 - Add to `vscode/suite` only what depends on VS Code itself, such as focus, shortcuts and
   styles. These tests are slow, and build on each other.
-- Add a case to `scripts/preview/tree.cjs` when a layout problem is not visible in the preview yet.
+- Add a case to `scripts/preview/tree.cjs` or `branches.cjs` when a layout problem is not visible in the preview yet.
 
 Writing it:
 

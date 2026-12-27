@@ -7,7 +7,7 @@ import type { ReviewTarget } from '../storage/reviewIdentity';
 // The messages between the extension and media/review.js, which is checked against these
 // types too. Do not import vscode here, because the script does not have it.
 
-export interface ViewControls extends ReviewTarget, Omit<ReviewOptions, 'branches'> {
+export interface ViewControls extends ReviewTarget, Omit<ReviewOptions, 'branches' | 'lastActiveBranch'> {
   readonly type: 'controls';
   /** The name to show for the target branch. */
   readonly targetBranchName?: string;

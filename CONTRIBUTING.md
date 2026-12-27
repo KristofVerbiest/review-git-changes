@@ -62,7 +62,7 @@ a high contrast theme. Do not type in the window. The next compile deletes the p
 first when you want to compare.
 
 The output says whether the view scrolls horizontally, which it should not. To show another difficult
-case, add it to `scripts/preview/tree.cjs`.
+case, add it to `tree.cjs` or `branches.cjs` in `scripts/preview/`.
 
 ## Update the screenshots
 

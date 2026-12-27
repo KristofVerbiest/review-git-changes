@@ -1,5 +1,6 @@
 /**
  * @import { RenamedPath } from '../src/git/renames'
+ * @import { RemoteStatus } from '../src/git/branchBase'
  * @import { ComparisonMode, FileChangeStatus, StagingState } from '../src/git/comparison'
  * @import {
  *   BranchList, BranchPurpose, SerializedChangeNode, SerializedTreeNode, ViewConfigList, ViewControls, ViewMessage,
@@ -56,13 +57,19 @@ function updateVisibility() {
 }
 
 /** @param {ViewControls} controls */
-function showTarget({ targetBranch: branch, targetBranchName, base }) {
+function showTarget({ targetBranch: branch, targetBranchName, activeBranch: active, base }) {
   currentBranches.review = branch;
   currentBranches.base = base?.ref;
-  const label = /** @type {HTMLElement} */ (targetBranch.firstElementChild);
+  const isActive = branch !== undefined && branch === active;
+  const [label, activeLabel] = /** @type {HTMLCollectionOf<HTMLElement>} */ (targetBranch.children);
   label.textContent = targetBranchName ?? 'Choose a branch';
-  targetBranch.title = targetBranchName ?? '';
-  targetBranch.setAttribute('aria-label', 'Branch to review: ' + (targetBranchName ?? 'none'));
+  activeLabel.hidden = !isActive;
+  targetBranch.title = [targetBranchName, isActive && 'Active branch'].filter(Boolean).join('\n');
+  targetBranch.setAttribute('aria-label', 'Branch to review: ' + (targetBranchName ?? 'none') + (isActive ? ', active branch' : ''));
+  if (active !== activeBranch) {
+    activeBranch = active;
+    if (!branchPicker.hidden) drawBranchRows();
+  }
 }
 
 /** The value of the last item in the list of commits, which lists more of them. */
@@ -549,11 +556,12 @@ const maximumSectionRows = 300;
  * @typedef {{ readonly kind: 'heading', readonly key: string, readonly label: string }} HeadingRow
  * @typedef {{
  *   readonly kind: 'folder', readonly key: string, readonly label: string, readonly level: number,
- *   readonly isOpen: boolean,
+ *   readonly isOpen: boolean, readonly isActive: boolean,
  * }} FolderRow
  * @typedef {{
  *   readonly kind: 'branch', readonly key: string, readonly label: string, readonly level: number,
  *   readonly value?: string, readonly name: string, readonly details: string, readonly isCurrent: boolean,
+ *   readonly isActive: boolean, readonly remoteStatus?: RemoteStatus,
  * }} BranchRow
  * @typedef {HeadingRow | FolderRow | BranchRow} PickerRow
  */
@@ -567,6 +575,11 @@ let receivedBranches;
  * @type {Record<BranchPurpose, string | undefined>}
  */
 const currentBranches = { review: undefined, base: undefined };
+/**
+ * The name of the local branch that is checked out.
+ * @type {string | undefined}
+ */
+let activeBranch;
 /** @type {readonly PickerRow[]} */
 let pickerRows = [];
 /**
@@ -650,16 +663,16 @@ function getPickerRows() {
   let isCut = false;
   if (!receivedBranches) return { rows, isCut };
   if (branchPurpose === 'base' && matches('Automatic')) {
-    rows.push({ kind: 'branch', key: 'automatic', label: 'Automatic', level: 1, name: 'Automatic', details: 'Closest main branch', isCurrent: false });
+    rows.push({ kind: 'branch', key: 'automatic', label: 'Automatic', level: 1, name: 'Automatic', details: 'Closest main branch', isCurrent: false, isActive: false });
   }
   for (const isRemote of [false, true]) {
     const branches = receivedBranches.branches
       .filter((branch) => branch.isRemote === isRemote && matches(branch.name))
-      .map(({ ref, name, lastAuthor, lastCommitAge }) => {
+      .map(({ ref, name, lastAuthor, lastCommitAge, remoteStatus }) => {
         // A local branch to review is known by its short name.
         const value = branchPurpose === 'review' && !isRemote ? name : ref;
         const isCurrent = value === currentBranches[branchPurpose];
-        return { ref, name, value, isCurrent, details: [lastAuthor, lastCommitAge].filter(Boolean).join(', ') };
+        return { ref, name, value, isCurrent, isActive: !isRemote && name === activeBranch, remoteStatus, details: [lastAuthor, lastCommitAge].filter(Boolean).join(', ') };
       });
     if (!branches.length) continue;
     const label = isRemote ? 'Remote' : 'Local';
@@ -672,7 +685,7 @@ function getPickerRows() {
 
 /**
  * Lists the folders and then the branches in a folder, in alphabetical order.
- * @param {readonly { ref: string, name: string, value: string, isCurrent: boolean, details: string }[]} branches
+ * @param {readonly { ref: string, name: string, value: string, isCurrent: boolean, isActive: boolean, details: string, remoteStatus?: RemoteStatus }[]} branches
  * @param {string} section
  * @param {string} path The names of the folders around these branches, which each end with a slash.
  * @param {boolean} isRemote
@@ -690,8 +703,8 @@ function getFolderRows(branches, section, path, isRemote, isSearching) {
     if (rest.length) {
       folders.set(label, [...folders.get(label) ?? [], branch]);
     } else {
-      const { ref, name, value, isCurrent, details } = branch;
-      files.push({ kind: 'branch', key: ref, label, level, name, value, isCurrent, details });
+      const { ref, name, value, isCurrent, isActive, details, remoteStatus } = branch;
+      files.push({ kind: 'branch', key: ref, label, level, name, value, isCurrent, isActive, details, remoteStatus });
     }
   }
   /** @type {(left: string, right: string) => number} */
@@ -705,8 +718,10 @@ function getFolderRows(branches, section, path, isRemote, isSearching) {
       const hasFolders = children.some(({ name }) => name.slice(folder.length).includes('/'));
       const isOpenAtFirst = !isRemote || !path || hasFolders || children.some(({ isCurrent }) => isCurrent);
       const isOpen = isSearching || (folderStates.get(key) ?? isOpenAtFirst);
+      // A closed folder hides the active branch, so it gets the mark instead.
+      const isActive = !isOpen && children.some((child) => child.isActive);
       return [
-        /** @type {FolderRow} */ ({ kind: 'folder', key, label, level, isOpen }),
+        /** @type {FolderRow} */ ({ kind: 'folder', key, label, level, isOpen, isActive }),
         ...isOpen ? getFolderRows(children, section, folder, isRemote, isSearching) : [],
       ];
     }),
@@ -765,20 +780,68 @@ function createBranchRow(row, index) {
   const icon = document.createElement('span');
   icon.setAttribute('aria-hidden', 'true');
   element.append(icon, label);
+  if (row.isActive) {
+    const activeLabel = document.createElement('span');
+    activeLabel.className = 'active-branch';
+    activeLabel.textContent = 'active';
+    element.append(activeLabel);
+  }
   if (row.kind === 'folder') {
     icon.className = 'codicon codicon-chevron-' + (row.isOpen ? 'down' : 'right');
     element.setAttribute('aria-expanded', String(row.isOpen));
   } else {
     icon.className = 'codicon codicon-' + (row.isCurrent ? 'check' : 'blank');
     if (row.isCurrent) element.setAttribute('aria-current', 'true');
-    element.title = [row.name, row.details].filter(Boolean).join('\n');
-    element.setAttribute('aria-label', [row.name, row.details].filter(Boolean).join(', '));
+    element.classList.toggle('active', row.isActive);
+    const description = [row.name, row.isActive && 'Active branch', row.details, row.remoteStatus && describeRemoteStatus(row.remoteStatus)].filter(Boolean);
+    element.title = description.join('\n');
+    element.setAttribute('aria-label', description.join(', '));
     const details = document.createElement('span');
     details.className = 'branch-details';
     details.textContent = row.details;
     element.append(details);
+    if (row.remoteStatus) element.append(...createRemoteStatus(row.remoteStatus));
   }
   return element;
+}
+
+/**
+ * Shows how a branch differs from its remote. A branch without a difference gets nothing, so that
+ * the others stand out.
+ * @param {RemoteStatus} remoteStatus
+ */
+function createRemoteStatus(remoteStatus) {
+  /** @type {(text: string, className: string) => HTMLElement} */
+  const create = (text, className) => {
+    const element = document.createElement('span');
+    element.className = className;
+    element.textContent = text;
+    return element;
+  };
+  if (remoteStatus.kind === 'none') return [create('no remote', 'remote-status no-remote')];
+  if (remoteStatus.kind === 'unlinked') return [create('no upstream', 'remote-status')];
+  if (remoteStatus.kind === 'gone') return [create('gone', 'remote-status')];
+  const { ahead, behind, upstream, hasSameName } = remoteStatus;
+  const counts = [ahead && '↑' + ahead, behind && '↓' + behind].filter(Boolean).join(' ');
+  return [
+    ...counts ? [create(counts, 'remote-status')] : [],
+    // Otherwise it looks as if the branch itself is on the remote.
+    ...hasSameName ? [] : [create(upstream, 'upstream')],
+  ];
+}
+
+/** @param {RemoteStatus} remoteStatus */
+function describeRemoteStatus(remoteStatus) {
+  if (remoteStatus.kind === 'none') return 'No remote branch';
+  if (remoteStatus.kind === 'unlinked') return 'Not linked to the remote branch with this name';
+  if (remoteStatus.kind === 'gone') return remoteStatus.upstream + ' was deleted';
+  const { ahead, behind, upstream } = remoteStatus;
+  /** @param {number} count */
+  const commits = (count) => count + (count === 1 ? ' commit' : ' commits');
+  if (ahead && behind) return commits(ahead) + ' ahead of and ' + commits(behind) + ' behind ' + upstream;
+  if (ahead) return commits(ahead) + ' ahead of ' + upstream;
+  if (behind) return commits(behind) + ' behind ' + upstream;
+  return 'Same as ' + upstream;
 }
 
 /** @param {string | undefined} key */

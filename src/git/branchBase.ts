@@ -6,30 +6,96 @@ export interface BranchBase {
   readonly name: string;
 }
 
+/** How a local branch relates to a remote, as it was last fetched. */
+export type RemoteStatus =
+  /** The branch only exists locally. */
+  | { readonly kind: 'none' }
+  /** A remote has a branch with the same name, but Git does not link the two. */
+  | { readonly kind: 'unlinked' }
+  /** The upstream was deleted. */
+  | { readonly kind: 'gone'; readonly upstream: string }
+  | {
+    readonly kind: 'linked';
+    /** The remote branch that Git links it to, such as `origin/feature`. */
+    readonly upstream: string;
+    /** False when the upstream is another branch, such as `origin/main` for `feature`. */
+    readonly hasSameName: boolean;
+    /** The number of commits that the upstream does not have. */
+    readonly ahead: number;
+    /** The number of commits that only the upstream has. */
+    readonly behind: number;
+  };
+
 /** A branch in a list to choose from. */
 export interface BranchSummary extends BranchBase {
   readonly isRemote: boolean;
   readonly lastAuthor: string;
   /** How long ago the last commit was made, such as `2 days ago`. */
   readonly lastCommitAge: string;
+  /** Only for local branches, and only when it was asked for. */
+  readonly remoteStatus?: RemoteStatus;
 }
 
 /** Runs Git in the repository and returns its trimmed output. */
 export type GitRunner = (args: readonly string[]) => Promise<string>;
 
-/** Lists all local and remote branches. */
-export async function listBranches(git: GitRunner): Promise<BranchSummary[]> {
+/**
+ * Lists all local and remote branches.
+ *
+ * @param withRemoteStatus Also compares each local branch with its remote branch. Git has to
+ * count commits for that, which can take a second in a large repository.
+ */
+export async function listBranches(
+  git: GitRunner,
+  withRemoteStatus = false,
+): Promise<BranchSummary[]> {
+  const upstreamFields = withRemoteStatus ? '%(upstream)%09%(upstream:track,nobracket)' : '%09';
   const output = await git([
     'for-each-ref',
-    '--format=%(refname)%09%(symref)%09%(committerdate:relative)%09%(authorname)',
+    `--format=%(refname)%09%(symref)%09${upstreamFields}%09%(committerdate:relative)%09%(authorname)`,
     localPrefix,
     remotePrefix,
   ]);
-  return output.split(/\r?\n/).filter(Boolean).flatMap((line) => {
-    const [ref, target, lastCommitAge = '', lastAuthor = ''] = line.split('\t');
+  const lines = output.split(/\r?\n/).filter(Boolean).map((line) => line.split('\t'));
+  const refs = new Set(lines.map(([ref]) => ref));
+  const remotes = withRemoteStatus ? await listRemotes(git, refs) : [];
+  return lines.flatMap(([ref, target, upstream, track, lastCommitAge = '', lastAuthor = '']) => {
+    const isRemote = isRemoteBranch(ref);
     // Leaves out names such as `origin/HEAD`, which only refer to another branch.
-    return target && isRemoteBranch(ref) ? [] : [{ ...toBase(ref), isRemote: isRemoteBranch(ref), lastAuthor, lastCommitAge }];
+    if (target && isRemote) {
+      return [];
+    }
+    const remoteStatus = withRemoteStatus && !isRemote
+      ? getRemoteStatus(toBase(ref).name, upstream, track, remotes, refs)
+      : undefined;
+    return [{ ...toBase(ref), isRemote, lastAuthor, lastCommitAge, remoteStatus }];
   });
+}
+
+/** @param track What Git says about the upstream, such as `ahead 1, behind 2` or `gone`. */
+function getRemoteStatus(
+  branch: string,
+  upstream: string,
+  track: string,
+  remotes: readonly string[],
+  refs: ReadonlySet<string>,
+): RemoteStatus {
+  const sameNameRefs = remotes.map((remote) => `${remotePrefix}${remote}/${branch}`);
+  // The upstream can also be another local branch, which says nothing about a remote.
+  if (!isRemoteBranch(upstream)) {
+    return { kind: sameNameRefs.some((ref) => refs.has(ref)) ? 'unlinked' : 'none' };
+  }
+  const { name } = toBase(upstream);
+  if (track === 'gone') {
+    return { kind: 'gone', upstream: name };
+  }
+  return {
+    kind: 'linked',
+    upstream: name,
+    hasSameName: sameNameRefs.includes(upstream),
+    ahead: Number(/ahead (\d+)/.exec(track)?.[1] ?? 0),
+    behind: Number(/behind (\d+)/.exec(track)?.[1] ?? 0),
+  };
 }
 
 const localPrefix = 'refs/heads/';

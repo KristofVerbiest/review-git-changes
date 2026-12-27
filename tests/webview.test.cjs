@@ -169,6 +169,55 @@ test('opens the folder of the chosen branch', (t) => {
   assert.equal(active(), 'login');
 });
 
+test('marks the active branch in the list and on the button, or else its closed folder', (t) => {
+  const { page, row } = openBranches(t, someBranches, { activeBranch: 'kv/api' });
+  const marked = () => [...page.document.querySelectorAll('.branch-row:has(.active-branch) .branch-label')]
+    .map((label) => label.textContent);
+  const isButtonMarked = () => !page.find('#target-branch .active-branch').hidden;
+  assert.deepEqual(marked(), ['api']);
+  assert.match(page.find(row('api')).getAttribute('aria-label'), /^kv\/api, Active branch, /);
+  assert.equal(isButtonMarked(), false);
+
+  page.click(row('kv'));
+  assert.deepEqual(marked(), ['kv']);
+
+  // The list is still open when another branch is checked out.
+  page.receive({ ...controls, mode: 'branch', activeBranch: 'feature' });
+  assert.deepEqual(marked(), ['feature']);
+  assert.equal(isButtonMarked(), true);
+  assert.match(page.find('#target-branch').getAttribute('aria-label'), /feature, active branch$/);
+
+  page.receive({ ...controls, mode: 'branch', activeBranch: undefined });
+  assert.deepEqual(marked(), []);
+  assert.equal(isButtonMarked(), false);
+});
+
+test('shows how local branches differ from their remote', (t) => {
+  const linked = (upstream, ahead, behind, hasSameName = true) =>
+    ({ kind: 'linked', upstream, hasSameName, ahead, behind });
+  const cases = {
+    ahead: [linked('origin/ahead', 1, 0), '↑1', '1 commit ahead of origin/ahead'],
+    behind: [linked('origin/behind', 0, 7), '↓7', '7 commits behind origin/behind'],
+    both: [linked('origin/both', 2, 4), '↑2 ↓4', '2 commits ahead of and 4 commits behind origin/both'],
+    gone: [{ kind: 'gone', upstream: 'origin/gone' }, 'gone', 'origin/gone was deleted'],
+    none: [{ kind: 'none' }, 'no remote', 'No remote branch'],
+    other: [linked('origin/main', 3, 0, false), '↑3 origin/main', '3 commits ahead of origin/main'],
+    otherSame: [linked('origin/main', 0, 0, false), 'origin/main', 'Same as origin/main'],
+    same: [linked('origin/same', 0, 0), '', 'Same as origin/same'],
+    unlinked: [{ kind: 'unlinked' }, 'no upstream', 'Not linked to the remote branch with this name'],
+  };
+  const { page, row } = openBranches(t, [
+    ...Object.entries(cases).map(([name, [remoteStatus]]) => ({ ...local(name), remoteStatus })),
+    remote('origin/theirs'),
+  ]);
+  for (const [name, [, shown, description]] of Object.entries(cases)) {
+    const texts = [...page.document.querySelectorAll(`${row(name)} :is(.remote-status, .upstream)`)];
+    assert.equal(texts.map(({ textContent }) => textContent).join(' '), shown);
+    assert.equal(page.find(row(name)).getAttribute('aria-label'), `${name}, Ann, 2 days ago, ${description}`);
+  }
+  assert.equal(page.document.querySelector(`${row('theirs')} .remote-status`), null);
+});
+
 test('chooses a local branch by its name, and a remote one by its full name', (t) => {
   const { page, row, isOpen, type } = openBranches(t, someBranches);
   page.click(`${row('main')} .branch-label`);
