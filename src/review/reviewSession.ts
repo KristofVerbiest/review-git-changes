@@ -52,7 +52,12 @@ export interface ReviewOptions {
   readonly commits: readonly CommitSummary[];
   /** True when there are older commits that are not listed yet. */
   readonly hasMoreCommits: boolean;
+  /** The branch whose commits are listed: the active one, or else the first one. */
   readonly currentBranch?: string;
+  /** The local branch that is checked out. Undefined during a rebase, for example. */
+  readonly activeBranch?: string;
+  /** The last known active branch. While this is the target, the target follows the active branch. */
+  readonly lastActiveBranch?: string;
   /** What the target branch is compared with. Only known after loading a branch review. */
   readonly base?: BranchBase;
 }
@@ -148,6 +153,17 @@ export class ReviewSession {
       }
     }
     return this.currentState;
+  }
+
+  /** Loads the review that was open last, or the local changes. Rejects when it cannot be loaded. */
+  async openLastReview(): Promise<void> {
+    const last = this.storage.getLastReview(this.repositoryPath);
+    // Another branch can be checked out since then.
+    this.currentState = {
+      ...this.currentState,
+      options: { ...this.currentState.options, lastActiveBranch: last?.activeBranch },
+    };
+    await this.select(last?.target ?? {});
   }
 
   /** Changes what is reviewed and loads it. Rejects when it cannot be loaded. */
@@ -419,7 +435,10 @@ export class ReviewSession {
     }
   }
 
-  /** Lists the options again. Chosen branches and commits that no longer exist are replaced. */
+  /**
+   * Lists the options again. Chosen branches and commits that no longer exist are replaced, and
+   * the target branch follows the active branch if it was the active one.
+   */
   private async readOptions(
     target: ReviewTarget,
     options: ReviewOptions,
@@ -439,9 +458,11 @@ export class ReviewSession {
       : undefined;
     const commits = older ? [...listed.commits, older] : listed.commits;
 
-    const targetBranch = target.targetBranch && await this.hasBranch(target.targetBranch, branches)
-      ? target.targetBranch
-      : currentBranch;
+    const activeBranch = head !== undefined && branches.includes(head) ? head : undefined;
+    const isFollowing = target.targetBranch === options.lastActiveBranch;
+    const wantedBranch = isFollowing && activeBranch ? activeBranch : target.targetBranch;
+    const isAvailable = wantedBranch !== undefined && await this.hasBranch(wantedBranch, branches);
+    const targetBranch = isAvailable ? wantedBranch : currentBranch;
     return {
       target: {
         mode: target.mode,
@@ -455,6 +476,9 @@ export class ReviewSession {
         commits,
         hasMoreCommits: listed.hasMore,
         currentBranch,
+        activeBranch,
+        // The user did not choose a replacement, so that one follows the active branch too.
+        lastActiveBranch: activeBranch ?? (isAvailable ? options.lastActiveBranch : targetBranch),
         base: targetBranch === target.targetBranch ? options.base : undefined,
       },
     };

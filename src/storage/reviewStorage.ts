@@ -23,9 +23,15 @@ interface StoredBase {
   readonly ref: string;
 }
 
-interface StoredTarget {
-  readonly version: number;
+/** The review that was open last in a repository. */
+export interface LastReview {
   readonly target: ReviewTarget;
+  /** The last known active branch at that time. Older versions did not store it. */
+  readonly activeBranch?: string;
+}
+
+interface StoredLastReview extends LastReview {
+  readonly version: number;
 }
 
 interface StoredViewConfig {
@@ -88,12 +94,12 @@ export class ReviewStorage {
   }
 
   /** Returns which review was open last in a repository. */
-  getLastReview(repositoryPath: string): ReviewTarget | undefined {
-    return this.read<StoredTarget>(this.comments, getLastReviewKey(repositoryPath))?.target;
+  getLastReview(repositoryPath: string): LastReview | undefined {
+    return this.read<StoredLastReview>(this.comments, getLastReviewKey(repositoryPath));
   }
 
-  async saveLastReview(repositoryPath: string, target: ReviewTarget): Promise<void> {
-    const stored: StoredTarget = { version: formatVersion, target };
+  async saveLastReview(repositoryPath: string, { target, activeBranch }: LastReview): Promise<void> {
+    const stored: StoredLastReview = { version: formatVersion, target, activeBranch };
     await this.comments.update(getLastReviewKey(repositoryPath), stored);
   }
 

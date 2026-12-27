@@ -169,6 +169,29 @@ test('opens the folder of the chosen branch', (t) => {
   assert.equal(active(), 'login');
 });
 
+test('marks the active branch in the list and on the button, or else its closed folder', (t) => {
+  const { page, row } = openBranches(t, someBranches, { activeBranch: 'kv/api' });
+  const marked = () => [...page.document.querySelectorAll('.branch-row:has(.active-branch) .branch-label')]
+    .map((label) => label.textContent);
+  const isButtonMarked = () => !page.find('#target-branch .active-branch').hidden;
+  assert.deepEqual(marked(), ['api']);
+  assert.match(page.find(row('api')).getAttribute('aria-label'), /^kv\/api, Active branch, /);
+  assert.equal(isButtonMarked(), false);
+
+  page.click(row('kv'));
+  assert.deepEqual(marked(), ['kv']);
+
+  // The list is still open when another branch is checked out.
+  page.receive({ ...controls, mode: 'branch', activeBranch: 'feature' });
+  assert.deepEqual(marked(), ['feature']);
+  assert.equal(isButtonMarked(), true);
+  assert.match(page.find('#target-branch').getAttribute('aria-label'), /feature, active branch$/);
+
+  page.receive({ ...controls, mode: 'branch', activeBranch: undefined });
+  assert.deepEqual(marked(), []);
+  assert.equal(isButtonMarked(), false);
+});
+
 test('chooses a local branch by its name, and a remote one by its full name', (t) => {
   const { page, row, isOpen, type } = openBranches(t, someBranches);
   page.click(`${row('main')} .branch-label`);

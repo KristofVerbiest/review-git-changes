@@ -162,6 +162,103 @@ test('a failed refresh does not keep the review of a deleted branch', async () =
   assert.equal(session.state.message, 'Cannot compare.');
 });
 
+/** Changes which branch is checked out. Without a name, it is a commit, as during a rebase. */
+async function checkOut(session, engine, branch) {
+  engine.getCurrentBranch = async () => branch;
+  await session.refresh();
+}
+
+test('the target follows the active branch, also while another mode is shown', async () => {
+  const { session, engine } = createSession();
+  await session.select({});
+  await checkOut(session, engine, 'main');
+  await session.select({ mode: 'branch' });
+  assert.equal(session.state.review.title, 'main vs main');
+  assert.equal(session.state.options.activeBranch, 'main');
+
+  await checkOut(session, engine, 'feature');
+  assert.equal(session.state.review.title, 'feature vs main');
+
+  // The active branch gets another name.
+  engine.listLocalBranches = async () => ['main', 'renamed'];
+  await checkOut(session, engine, 'renamed');
+  assert.equal(session.state.review.title, 'renamed vs main');
+});
+
+test('another branch than the active one stays selected after a checkout', async () => {
+  const { session, engine } = createSession({ listLocalBranches: async () => ['feature', 'main', 'other'] });
+  await session.select({ mode: 'branch' });
+  await session.select({ targetBranch: 'other' });
+  await checkOut(session, engine, 'main');
+  assert.equal(session.state.target.targetBranch, 'other');
+
+  await session.select({ mode: 'local' });
+  await session.select({ mode: 'branch' });
+  assert.equal(session.state.target.targetBranch, 'other');
+
+  // It follows again once it is the active branch.
+  await checkOut(session, engine, 'other');
+  await checkOut(session, engine, 'feature');
+  assert.equal(session.state.target.targetBranch, 'feature');
+});
+
+test('a remote branch stays selected when the local one with its name is no longer active', async () => {
+  const remoteFeature = { ref: 'refs/remotes/origin/feature', name: 'origin/feature' };
+  const { session, engine } = createSession({ listAllBranches: async () => [...bases, remoteFeature] });
+  await session.select({ mode: 'branch' });
+  await session.select({ targetBranch: remoteFeature.ref });
+  await checkOut(session, engine, 'main');
+  assert.equal(session.state.target.targetBranch, remoteFeature.ref);
+});
+
+test('the target stays the same during a rebase, and follows the next active branch', async () => {
+  const { session, engine } = createSession({ listLocalBranches: async () => ['a-first', 'feature', 'main'] });
+  await session.select({ mode: 'branch' });
+  await checkOut(session, engine, undefined);
+  assert.equal(session.state.target.targetBranch, 'feature');
+  assert.equal(session.state.options.activeBranch, undefined);
+  await session.refresh();
+  assert.equal(session.state.target.targetBranch, 'feature');
+
+  await checkOut(session, engine, 'main');
+  assert.equal(session.state.target.targetBranch, 'main');
+});
+
+test('without an active branch at the start, the first active branch is followed', async () => {
+  const { session, engine } = createSession({ getCurrentBranch: async () => undefined });
+  await session.select({ mode: 'branch' });
+  await checkOut(session, engine, 'main');
+  assert.equal(session.state.target.targetBranch, 'main');
+});
+
+test('a checkout during a load is followed afterwards', async () => {
+  const gate = createGate();
+  const { session, engine } = createSession();
+  const { compareBranches } = engine;
+  engine.compareBranches = async (...args) => { await gate.wait(); return compareBranches(...args); };
+  const loading = session.select({ mode: 'branch' });
+  await gate.started;
+  await checkOut(session, engine, 'main');
+  gate.release();
+  await loading;
+  await session.settled();
+  assert.equal(session.state.review.title, 'main vs main');
+});
+
+test('follows a checkout that happened since the last review', async () => {
+  const open = async (last) => {
+    const { session, storage } = createSession({ getCurrentBranch: async () => 'main' });
+    await storage.saveLastReview('/repository', last);
+    await session.openLastReview();
+    return session.state.target.targetBranch;
+  };
+  const target = { mode: 'branch', targetBranch: 'feature' };
+  assert.equal(await open({ target, activeBranch: 'feature' }), 'main');
+  assert.equal(await open({ target, activeBranch: 'other' }), 'feature');
+  // Older versions did not store the active branch.
+  assert.equal(await open({ target }), 'feature');
+});
+
 test('remembers a chosen base per branch, and keeps the ticks', async () => {
   const { session } = createSession();
   await session.select({ mode: 'branch' });

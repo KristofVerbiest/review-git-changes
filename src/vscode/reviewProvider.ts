@@ -288,7 +288,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       selected.rootPath,
       () => void this.loadViewConfigs(session),
     );
-    void session.select(this.storage.getLastReview(selected.rootPath) ?? {}).catch((error: unknown) => this.reportError(error));
+    void session.openLastReview().catch((error: unknown) => this.reportError(error));
   }
 
   private setOpeningMessage(message: string, isOpening = false): void {
@@ -670,7 +670,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     const state: ReviewSessionState | undefined = this.session?.state;
     if (state) {
       const { targetBranch } = state.target;
-      const { commits, hasMoreCommits, currentBranch, base } = state.options;
+      const { commits, hasMoreCommits, currentBranch, activeBranch, base } = state.options;
       this.post({
         type: 'controls',
         ...state.target,
@@ -678,6 +678,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         commits,
         hasMoreCommits,
         currentBranch,
+        activeBranch,
         base,
       });
       this.post({ type: 'viewConfigs', names, active });
@@ -685,8 +686,10 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     if (state?.review) {
       this.documents.refresh(state.review);
       const { target } = state.review;
-      if (!isSameTarget(this.storage.getLastReview(this.rootPath), target)) {
-        void this.storage.saveLastReview(this.rootPath, target);
+      const { lastActiveBranch: activeBranch } = state.options;
+      const last = this.storage.getLastReview(this.rootPath);
+      if (!isSameTarget(last?.target, target) || last?.activeBranch !== activeBranch) {
+        void this.storage.saveLastReview(this.rootPath, { target, activeBranch });
       }
     }
     this.post({ type: 'nodes', nodes: state?.review ? this.serializeReview(state.review) : [] });

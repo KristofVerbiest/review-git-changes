@@ -18,7 +18,7 @@ test('deletes the comments of all reviews, also in the obsolete format, and noth
   await storage.saveThreads('two', [thread('b')]);
   await comments.update('review-comments:reviewed-files:old', [thread('a'), thread('c')]);
   await storage.saveChosenBase('one', 'refs/heads/main');
-  await storage.saveLastReview('/repo', { mode: 'local' });
+  await storage.saveLastReview('/repo', { target: { mode: 'local' } });
   await storage.saveReviewedFiles('one', ['tick']);
   assert.deepEqual(storage.getAllThreads().map(({ id }) => id).sort(), ['a', 'b', 'c']);
 

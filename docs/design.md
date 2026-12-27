@@ -105,6 +105,7 @@ flowchart TD
 | Mode | The kind of review: local changes, a branch or a commit |
 | Review target | What the user chose to review: the mode, with the branch or commit. Enough to open the same review again |
 | Remote branch | A branch as it was last fetched from a remote. It can be reviewed without checking it out |
+| Active branch | The local branch that is checked out. There is none during a rebase, for example |
 | Base | The branch that a branch is compared with |
 
 #### 2 Reviewing the changes
@@ -230,6 +231,8 @@ sequenceDiagram
 
 - Choosing another review target clears the old review. A refresh keeps it visible until the
   new one is ready.
+- When the active branch is the review target and another branch is checked out, the refresh loads that
+  one instead.
 - A change during a refresh does not restart it, but causes one more refresh afterwards.
 - Choosing a target during a load replaces that load, and the old result is ignored.
 - What is known locally is shown first, and then the remote is fetched. If that fails, the review stays,
@@ -314,7 +317,7 @@ sequenceDiagram
 | What | Where | Kept until |
 | --- | --- | --- |
 | Comment threads | VS Code workspace storage | The user deletes them |
-| Chosen base of a branch, last opened review, active view config | VS Code workspace storage | Another choice |
+| Chosen base of a branch, last opened review with the active branch at that time, active view config | VS Code workspace storage | Another choice |
 | Reviewed files | VS Code global storage | The user removes the tick, or the file changes |
 | Current review and its contents | `reviewSession`, in memory | The next load |
 | Text of open diffs | `reviewDocuments`, in memory | The document is closed |
@@ -340,6 +343,10 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   files therefore survive new commits on a branch, and choosing another base.
 - **A remote branch is another review than the local branch with the same name.** Their commits can
   differ. It is identified by its full name, because a local branch can also be called `origin/feature`.
+- **Follow the active branch while it is selected.** Users mostly review the branch that they work on. A
+  branch that they chose instead stays selected. The view marks the active branch, so that it is clear why
+  the review changes. Without an active branch, the last known one counts, so that the review does not
+  jump during a rebase.
 - **Work out the base of a branch.** Git does not record it. The choice of the user counts first, then what
   VS Code recorded, and then the closest main branch.
 

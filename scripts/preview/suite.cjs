@@ -2,6 +2,7 @@
 const path = require('node:path');
 const vscode = require('vscode');
 const { collapseOtherViews, runSteps, user, waitFor } = require('../../tests/vscode/client.cjs');
+const { branches, controls } = require('./branches.cjs');
 const { nodes } = require('./tree.cjs');
 
 const folder = path.join(__dirname, '..', '..', 'out', 'preview');
@@ -13,9 +14,7 @@ const steps = {
     // From then on, the extension only sends something when the repository changes.
     await waitFor('the real tree is shown', async () => await countFiles() === 1);
     await collapseOtherViews();
-    const message = JSON.stringify({ type: 'nodes', nodes });
-    await user('evaluateInView',
-      `view.defaultView.dispatchEvent(new view.defaultView.MessageEvent('message', { data: ${message} }))`);
+    await receive({ type: 'nodes', nodes });
     await waitFor('the made-up tree is shown', async () => await countFiles() > 1);
   },
 
@@ -29,6 +28,25 @@ const steps = {
     await setWidth('100%');
   },
 
+  async 'branches.png'() {
+    await receive(controls);
+    await user('evaluateInView', `view.querySelector('#target-branch').click() ?? true`);
+    await waitFor('the real branches are listed', () =>
+      user('evaluateInView', `Boolean(view.querySelector('.branch-row')) && !view.querySelector('#branch-status').textContent.includes('Fetching')`));
+    // A blinking cursor would keep changing the picture.
+    await user('evaluateInView', `(view.querySelector('#branch-search').style.caretColor = 'transparent')`);
+    await receive({ type: 'branchList', purpose: 'review', branches, fetching: false });
+    await capture('branches.png');
+  },
+
+  async 'branches-narrow.png'() {
+    await setWidth('200px');
+    await capture('branches-narrow.png');
+    await user('evaluateInView', `view.querySelector('#branch-search').dispatchEvent(
+      new view.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await setWidth('100%');
+  },
+
   async 'light.png'() {
     await setTheme('Default Light Modern', 'vscode-light');
     await capture('light.png');
@@ -39,6 +57,12 @@ const steps = {
     await capture('contrast.png');
   },
 };
+
+/** Sends a message to the view, as the extension does. */
+function receive(message) {
+  return user('evaluateInView',
+    `view.defaultView.dispatchEvent(new view.defaultView.MessageEvent('message', { data: ${JSON.stringify(message)} }))`);
+}
 
 function countFiles() {
   return user('evaluateInView', `view.querySelectorAll('.file-row').length`);
