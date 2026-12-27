@@ -25,7 +25,6 @@
     "copilot"
   ],
   "activationEvents": [
-    "onView:reviewGitChanges.changes",
     "onFileSystem:review-git-changes-diff",
     "onLanguageModelTool:review-git-changes_get_review_comments",
     "onLanguageModelTool:review-git-changes_reply_to_review_comment"
