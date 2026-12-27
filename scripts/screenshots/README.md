@@ -24,7 +24,7 @@ lines. But an extension cannot click, type or take pictures in the window. It as
 that, over a local HTTP connection. The runner uses the debugging port of VS Code, the same
 technique that browser tests use.
 
-The tests in a real VS Code work in the same way, and share this code. See
+The tests in a real VS Code and `npm run preview` work in the same way, and share this code. See
 [Test tools](../../docs/testing.md#test-tools).
 
 ## Starting VS Code

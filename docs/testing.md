@@ -91,6 +91,11 @@ In `tests/vscode/`:
 `scripts/screenshots/` uses the last three to make the pictures of the README. It is not a test:
 nothing compares the pictures.
 
+`scripts/preview/` uses them too. `npm run preview` sends a made-up tree with difficult cases to the
+real view, and saves pictures in `out/preview/`: in a narrow side bar, and in a dark, a light and a high
+contrast theme. It also says whether the view scrolls horizontally, but does not fail when it does.
+Add a case to `tree.cjs` when a layout problem is not visible yet.
+
 ## When a test in VS Code fails
 
 The first step that fails stops the run, and a picture of the whole window is saved in
@@ -127,7 +132,7 @@ Runs on every push to `master` and for every pull request:
 Check these by hand after a change that affects them:
 
 - **Layout of the view:** jsdom does not lay out the page, so the position of the tooltip and
-  what fits in a row are not tested.
+  what fits in a row are not tested. `npm run preview` shows the rows, but someone has to look.
 - **Copilot:** the tests call the tools or the provider directly. Whether an agent uses them
   well is not tested.
 - **Restart:** restoring diffs is only tested with the stub.

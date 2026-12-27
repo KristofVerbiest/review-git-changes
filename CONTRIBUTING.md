@@ -45,6 +45,12 @@ change by hand:
 5. In Copilot Chat's agent mode, enable the comment tools. Ask the agent to list
    the comments and reply to one, then check that the reply appears in the diff.
 
+## Preview the view
+
+Run `npm run preview` after a change to the script or styles in `media/`. It opens VS Code with made-up
+files, and saves pictures of the view in `out/preview/`. Do not type in the window. The next compile
+deletes the pictures, so copy them first when you want to compare.
+
 ## Update the screenshots
 
 Run `npm run screenshots` after a change to how the extension looks. It opens VS Code with an

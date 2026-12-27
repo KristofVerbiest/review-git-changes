@@ -28,6 +28,16 @@ function choose(id, value) {
   })()`);
 }
 
+/** Gives the view the whole height of the side bar. */
+function collapseOtherViews() {
+  return waitFor('the other views are collapsed', () => user('evaluateInWindow', `(() => {
+    const others = [...document.querySelectorAll('.sidebar .pane-header[aria-expanded="true"]')]
+      .filter((header) => !header.textContent.includes('Review Git Changes'));
+    others.forEach((header) => header.click());
+    return others.length === 0;
+  })()`));
+}
+
 async function openCommentBox() {
   await waitFor('a comment box has the focus', async () => {
     // Does nothing until VS Code knows which lines can have comments.
@@ -87,4 +97,4 @@ async function captureFailure(name) {
   }
 }
 
-module.exports = { choose, openCommentBox, runSteps, user, waitFor, waitForComment };
+module.exports = { choose, collapseOtherViews, openCommentBox, runSteps, user, waitFor, waitForComment };

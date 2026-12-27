@@ -83,6 +83,7 @@ class DevTools {
       previous = data;
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
+    mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, Buffer.from(previous, 'base64'));
   }
 

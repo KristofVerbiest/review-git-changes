@@ -44,6 +44,10 @@ Run `npm run test:vscode` after a change to the view, diffs, comments or shortcu
 When it fails, first look at the picture of the window that it saves in `out/test-failures/`. The
 output gives the path. For a failure on GitHub, the picture is in the artifacts of the run.
 
+After a change to `media/`, also run `npm run preview` and look at the pictures in `out/preview/`.
+They show the view with difficult cases, in a narrow side bar and in other themes. The output says
+whether the view scrolls horizontally, which it should not.
+
 The tests cover only a small part of the VS Code UI. After a UI change, say that it still needs a
 manual check with F5, and what to check.
 

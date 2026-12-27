@@ -286,6 +286,7 @@
     "compile": "npm run clean && tsc -p ./ && tsc -p media",
     "test": "npm run compile && node --test tests/*.test.cjs",
     "test:vscode": "npm run compile && node tests/vscode/run.cjs",
+    "preview": "npm run compile && node scripts/preview/run.cjs",
     "screenshots": "npm run compile && node scripts/screenshots/run.cjs",
     "vscode:prepublish": "npm test",
     "package": "vsce package",

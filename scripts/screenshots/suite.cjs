@@ -1,7 +1,7 @@
 // Runs inside VS Code. The pictures build on each other, in this order.
 const path = require('node:path');
 const vscode = require('vscode');
-const { choose, openCommentBox, runSteps, user, waitFor, waitForComment } = require('../../tests/vscode/client.cjs');
+const { choose, collapseOtherViews, openCommentBox, runSteps, user, waitFor, waitForComment } = require('../../tests/vscode/client.cjs');
 
 const images = path.join(__dirname, '..', '..', 'docs', 'images');
 const comment = 'Check that the percentage is between 0 and 100.';
@@ -81,15 +81,6 @@ async function tick(element) {
   const checkbox = `${element}.querySelector('[data-check-id]')`;
   await user('evaluateInView', `${checkbox}.click() ?? true`);
   await waitFor('the file is ticked', () => user('evaluateInView', `${checkbox}.checked`));
-}
-
-function collapseOtherViews() {
-  return waitFor('the other views are collapsed', () => user('evaluateInWindow', `(() => {
-    const others = [...document.querySelectorAll('.sidebar .pane-header[aria-expanded="true"]')]
-      .filter((header) => !header.textContent.includes('Review Git Changes'));
-    others.forEach((header) => header.click());
-    return others.length === 0;
-  })()`));
 }
 
 async function captureView(file) {
