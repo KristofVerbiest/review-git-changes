@@ -89,8 +89,29 @@ In `tests/vscode/`:
 - **`client`**: what a suite uses to act as the user, and to wait for a result.
 - **`devtools`**: clicks, types and takes pictures in the window, because extensions cannot do that.
 
-`scripts/screenshots/` and `scripts/preview/` also use the last three. For how these work together, see
-[How the screenshots are made](../scripts/screenshots/README.md#overview).
+### Controlling VS Code
+
+The tests in a real VS Code, `npm run preview` and `npm run screenshots` share `launch`, `client` and
+`devtools`, and work in the same way:
+
+```mermaid
+flowchart LR
+  runner["Runner<br/>Node.js"]
+  suite["Suite<br/>inside VS Code"]
+  window["Window of VS Code"]
+  pictures["Pictures"]
+
+  runner -->|"1. creates a repository,<br/>and starts VS Code with it"| suite
+  suite -->|"2. asks to click, type<br/>or take a picture"| runner
+  runner -->|"3. does it, through<br/>the debugging port"| window
+  runner -->|"4. saves the picture"| pictures
+```
+
+The suite decides what happens, because it runs as an extension and can call commands. But an extension
+cannot click, type or take pictures in the window, so it asks the runner to do that through the debugging
+port of VS Code. Browser tests use the same technique.
+
+VS Code starts with a new, empty profile, so your own settings, theme and extensions have no influence.
 
 ## Continuous integration
 

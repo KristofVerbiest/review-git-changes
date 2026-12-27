@@ -2,6 +2,7 @@
 
 - [Design](docs/design.md): how the extension is built, and why.
 - [Testing strategy](docs/testing.md): what is tested where, and where to add a test.
+- [Releasing](docs/releasing.md): the version policy, and how to publish.
 
 ## Set up
 
@@ -45,16 +46,11 @@ change by hand:
 
 ### When a test in VS Code fails
 
-The first step that fails stops the run, and a picture of the whole window is saved in
-`out/test-failures/`, with the name of the step. Look at it before changing the test: it often shows
-the cause, such as a notification or a menu that has the focus. The output says where the picture is.
+The first step that fails stops the run, and saves a picture of the whole window in `out/test-failures/`.
+Look at it before changing the test: it often shows the cause, such as a notification or a menu that has
+the focus. The next compile deletes it.
 
-- In continuous integration, download it from the artifacts of the run, on its summary page. There is
-  one artifact for each combination of system and version, such as
-  `test-failures-ubuntu-latest-stable`.
-- The next compile deletes the pictures, so copy one that you want to keep.
-- The picture is taken after the `finally` blocks of the step, so what they clean up is not visible.
-- There is no picture when VS Code does not start, or its window is not found.
+For a failure on GitHub, download the picture from the artifacts on the summary page of the run.
 
 This also works for `npm run preview` and `npm run screenshots`, which use the same code.
 
@@ -83,7 +79,7 @@ Do this to use your version in your normal VS Code window, or to check the packa
 itself. For everyday testing, use F5.
 
 1. Run `npm run package`. This also runs the tests, but does not change the
-   version. Use it only for local builds; to publish, see [Publish](#publish).
+   version. Use it only for local builds; to publish, see [Releasing](docs/releasing.md).
 2. In the VS Code Extensions view, select **...**, then **Install from VSIX...**,
    and choose the generated file.
 
@@ -93,66 +89,3 @@ fails when a file is missing or should not be there. Run `npx vsce ls` to see th
 
 `README.md` is shown on the extension's gallery page, so keep developer information
 in this file.
-
-## Version policy
-
-Versions are `major.minor.patch`. The Marketplace does not support suffixes such as
-`-beta`, so the minor number shows the channel, as
-[VS Code recommends](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#pre-release-extensions):
-
-- **Even minor** (`0.4.x`): release.
-- **Odd minor** (`0.5.x`): pre-release.
-
-### Which channel
-
-- New features and risky changes go out as a pre-release first. Release them after a
-  week of normal use without serious problems.
-- Bug fixes and documentation changes can be released directly.
-
-### Which number
-
-Start from the highest published version and use the first row that matches:
-
-| You are publishing | Highest version is | Next version | Example |
-| --- | --- | --- | --- |
-| Pre-release | Even minor | Next minor, patch 0 | `0.4.1` → `0.5.0` |
-| Pre-release | Odd minor | Next patch | `0.5.0` → `0.5.1` |
-| Release of the tested pre-release | Odd minor | Next minor, patch 0 | `0.5.1` → `0.6.0` |
-| Release with fixes only | Even minor | Next patch | `0.4.0` → `0.4.1` |
-
-**Urgent fix during a pre-release:** if `0.4.0` is released and `0.5.1` is in
-pre-release, branch from tag `v0.4.0` and release `0.4.1`. Then merge the fix into
-`master`, keeping the version from `master`, and publish it as `0.5.2`, because
-pre-release users do not get `0.4.1`.
-
-**Major version:** release `1.0.0` once stored comments and review state survive
-updates. After that, raise the major version only when an update breaks something for
-users, such as losing stored data or removing a command, setting, or agent tool.
-The new major starts at `x.1.0` for the pre-release and `x.2.0` for the release.
-
-### Rules
-
-- Never reuse a version, not even to publish a pre-release again as a release.
-- Raise the minimum VS Code version only in a new minor or major version.
-- Tag every published version, including pre-releases.
-
-Version `0.2.0` was published as a pre-release before this policy. The next
-pre-release is `0.3.0`, and the release that follows it is `0.4.0`.
-
-## Publish
-
-The extension uses the `kristofverbiest` publisher ID, set in `package.json`. To
-publish a fork, replace `publisher` with your own publisher ID.
-
-1. Commit all changes on `master`.
-2. Run `npm run release:pre` for a pre-release, or `npm run release` for a release.
-   This picks the next version, runs the tests, builds the VSIX, and creates the
-   commit and tag. If the tests or the build fail, the version change is undone.
-3. Install the VSIX and check that it works.
-4. Push the commit and tag: `git push --follow-tags`.
-5. Upload the VSIX on the
-   [Marketplace publisher page](https://marketplace.visualstudio.com/manage/publishers/kristofverbiest).
-
-To see the next version without changing anything, add `-- --dry-run` to either
-command. For a new major version, first commit `x.0.0` as the version in
-`package.json` and `package-lock.json`, then run `npm run release:pre`.

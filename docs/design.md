@@ -1,14 +1,27 @@
 # Design
 
 How the extension is built, and why. For how it is tested, see [testing.md](testing.md).
-For setup and publishing, see [CONTRIBUTING.md](../CONTRIBUTING.md).
+For setup, see [CONTRIBUTING.md](../CONTRIBUTING.md), and for publishing, see [releasing.md](releasing.md).
 
+- [Principles](#principles)
 - [Context](#context)
 - [Concepts](#concepts)
 - [Layers](#layers)
 - [Flows](#flows)
 - [State](#state)
 - [Design decisions](#design-decisions)
+
+## Principles
+
+- **Everything is local.** There is no server, and comments are not posted to a Git host.
+- **Leave the user's work alone.** Reviewing a branch does not check it out, and the extension does not
+  change code.
+- **Comments survive changes.** They stay with their review when the code changes, when there are new
+  commits and after a restart, until the user deletes them.
+- **Rather outdated than wrong.** When it is not certain where a comment belongs, say so instead of
+  guessing.
+- **Use what VS Code has.** Diff editors, comment threads and signing in to a remote are not built again.
+- **Keep logic apart from VS Code.** The view only draws, and most code can be tested without VS Code.
 
 ## Context
 
@@ -42,7 +55,6 @@ flowchart TD
 ```
 
 - The diff editors and comment threads are VS Code's own. The extension provides their content.
-- Everything is local. There is no server, and comments are not posted to a Git host.
 - The extension runs Git commands itself to find and read changes.
 - The built-in Git extension is only used to find the repository, to hear about changes, and
   to fetch, because it can sign in to a remote.
@@ -175,52 +187,22 @@ layer can use `core/`.
 - A layer only uses the layers below it, also for types. `tests/layers.test.cjs` checks both
   rules.
 
-### Modules
+### Main modules
 
-In `core/`:
+The modules that carry the design. The others support them, and are named after what they do.
 
-- **`threadAnchor`**: finds commented lines again, and moves lines along with edits.
-- **`reviewCommentState`**: the stored form of a thread, and the changes that can be made to it.
-- **`diffContent`**: decides what counts as text, and holds the text of open diffs.
-- **`viewConfig`**: turns the text of a view config into rules for groups, or refuses it.
-
-In `git/`:
-
-- **`comparison`**: the entry point for the other layers. Builds the three kinds of comparison.
-- **`branchBase`**: determines the base of a branch. Git does not record it, so this uses the
-  choice of the user, then what VS Code recorded, then the closest main branch.
-- **`renames`**: recognizes renames that Git reports as a deleted and a new file.
-- **`lineChanges`**: reads the added and removed lines per file.
-- **`fileContents`**: reads both sides of files, from Git or from disk.
-- **`gitCommand`**: the only place that runs Git commands, and where their errors are translated.
-- **`repository`**: decides which repository belongs to a workspace folder.
-
-In `storage/`:
-
-- **`reviewStorage`**: reads and writes everything that is remembered, and checks its version.
-- **`reviewIdentity`**: describes how to find a review again: its target and its key.
-- **`viewConfigFiles`**: lists, reads and creates the files of view configs. Never overwrites one.
-
-In `review/`:
-
-- **`reviewSession`**: owns the current review of one repository. The only module that decides
+- **`comparison`** (`git/`): the entry point to Git for the other layers. Builds the three kinds of
+  comparison.
+- **`threadAnchor`** (`core/`): finds commented lines again, and moves lines along with edits.
+- **`threadPlacement`** (`review/`): decides in which files a thread is shown, and where.
+- **`reviewStorage`** (`storage/`): reads and writes what is remembered about reviews, and checks its version.
+- **`reviewSession`** (`review/`): owns the current review of one repository. The only module that decides
   when to load, refresh or fetch it, and which result is still wanted.
-- **`reviewTree`**: orders files in folders, and identifies the content that was reviewed.
-- **`reviewGroups`**: divides files into groups with the rules of a view config.
-- **`threadPlacement`**: decides in which files a thread is shown, and where.
-
-In `vscode/`:
-
-- **`reviewProvider`**: connects the session to the view. Sends the state to it, and
-  carries out what the user does there.
-- **`reviewDocuments`**: owns the documents in diffs. Keeps their content and threads up to date.
-- **`reviewComments`**: owns the comment threads on the screen, and saves what users and agents
+- **`reviewProvider`** (`vscode/`): connects the session to the view. Sends the state to it, and carries out
+  what the user does there.
+- **`reviewDocuments`** (`vscode/`): owns the documents in diffs. Keeps their content and threads up to date.
+- **`reviewComments`** (`vscode/`): owns the comment threads on the screen, and saves what users and agents
   write in them.
-- **`reviewCommentTools`**: translates between Copilot and the provider.
-- **`viewConfigs`**: reads, creates and opens view configs, remembers which one is active, and notices
-  when their files change.
-- **`vscodeRepository`**: the connection to the built-in Git extension.
-- **`webview`** and **`webviewMessages`**: the HTML of the view, and the messages it exchanges.
 
 ## Flows
 
@@ -250,16 +232,10 @@ sequenceDiagram
   new one is ready.
 - A change during a refresh does not restart it, but causes one more refresh afterwards.
 - Choosing a target during a load replaces that load, and the old result is ignored.
-- A branch review is shown first. Then the branch and its base are fetched, as far as they are remote,
-  and the review is refreshed. If fetching fails, the review stays, with a warning.
-- The list to choose a branch or a base from shows the known branches first. Meanwhile it fetches all
-  remotes, to add branches that were published since.
-- A file of a remote branch is opened as a read-only document, because the file on disk belongs to the
-  branch that is checked out.
-- Files with open comments that are not changed (anymore) are listed separately.
-- Choosing or editing a view config only changes the tree of the current review. Nothing is loaded again.
-- The file of the active view config is read again when it is saved, and at every refresh. When it is
-  invalid or gone, the default view is shown.
+- What is known locally is shown first, and then the remote is fetched. If that fails, the review stays,
+  with a warning.
+- A view config only changes how the tree is arranged, so choosing or editing one loads nothing again.
+  Without a valid one, the default view is shown.
 
 ### Open a diff
 
@@ -339,7 +315,7 @@ sequenceDiagram
 | --- | --- | --- |
 | Comment threads | VS Code workspace storage | The user deletes them |
 | Chosen base of a branch, last opened review, active view config | VS Code workspace storage | Another choice |
-| Reviewed files | VS Code global storage | The user removes the tick, or the file changes and reviewed files are saved again |
+| Reviewed files | VS Code global storage | The user removes the tick, or the file changes |
 | Current review and its contents | `reviewSession`, in memory | The next load |
 | Text of open diffs | `reviewDocuments`, in memory | The document is closed |
 | Which review a diff belongs to | The address of its read-only document | The tab is closed |
@@ -351,7 +327,12 @@ sequenceDiagram
 
 ## Design decisions
 
-In the same blocks as the [concepts](#concepts), and one for loading.
+In the same blocks as the [concepts](#concepts), and two for the view and for loading.
+
+### The view
+
+- **Use a webview instead of a native tree.** The view needs its own layout, such as a list of branches
+  that can be searched. The cost is a separate script and messages, which are type-checked on both sides.
 
 ### Choosing what to review
 
@@ -359,11 +340,8 @@ In the same blocks as the [concepts](#concepts), and one for loading.
   files therefore survive new commits on a branch, and choosing another base.
 - **A remote branch is another review than the local branch with the same name.** Their commits can
   differ. It is identified by its full name, because a local branch can also be called `origin/feature`.
-- **Choose a branch or a base in our own list inside the view.** There can be hundreds, so they need a
-  search box and folders, which a normal selection list does not have.
-- **Use a webview instead of a native tree.** The view needs its own layout, such as selection
-  lists above the tree. The cost is a separate script and messages, which are type-checked on
-  both sides.
+- **Work out the base of a branch.** Git does not record it. The choice of the user counts first, then what
+  VS Code recorded, and then the closest main branch.
 
 ### Reviewing the changes
 
@@ -395,5 +373,3 @@ In the same blocks as the [concepts](#concepts), and one for loading.
 
 - **Keep view configs in files in the repository.** Their patterns depend on its folders. People and
   agents can edit, review and share a file with the tools they have, so the view needs no editor for it.
-- **Show the menu with view configs inside the view.** Its icon is in the title bar, but VS Code cannot
-  list files in a menu there, and shows its own picker far from the icon.

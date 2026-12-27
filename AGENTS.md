@@ -4,8 +4,8 @@ VS Code extension for reviewing local Git changes: a sidebar with the changed fi
 native diff editors, inline comments, and tools that let Copilot read and answer those
 comments.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, debugging, packaging, versioning and
-publishing.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, debugging and packaging, and
+[docs/releasing.md](docs/releasing.md) for versioning and publishing.
 
 ## Design
 
@@ -41,8 +41,8 @@ compiled files from `out/`.
 Run `npm run test:vscode` after a change to the view, diffs, comments or shortcuts. It runs
 `tests/vscode/suite.cjs` in a real VS Code, with a temporary Git repository that
 `tests/vscode/run.cjs` creates. It opens a window, so it is not part of `npm test`.
-When it fails, first look at the picture of the window that it saves in `out/test-failures/`. The
-output gives the path. For a failure on GitHub, the picture is in the artifacts of the run.
+When it fails, first look at the picture that it saves, see
+[When a test in VS Code fails](CONTRIBUTING.md#when-a-test-in-vs-code-fails).
 
 After a change to `media/`, also run `npm run preview` and look at the pictures in `out/preview/`.
 They show the view with difficult cases, in a narrow side bar and in other themes. The output says
