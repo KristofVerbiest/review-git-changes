@@ -41,6 +41,8 @@ compiled files from `out/`.
 Run `npm run test:vscode` after a change to the view, diffs, comments or shortcuts. It runs
 `tests/vscode/suite.cjs` in a real VS Code, with a temporary Git repository that
 `tests/vscode/run.cjs` creates. It opens a window, so it is not part of `npm test`.
+When it fails, first look at the picture of the window that it saves in `out/test-failures/`. The
+output gives the path. For a failure on GitHub, the picture is in the artifacts of the run.
 
 The tests cover only a small part of the VS Code UI. After a UI change, say that it still needs a
 manual check with F5, and what to check.

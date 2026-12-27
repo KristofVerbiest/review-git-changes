@@ -1,5 +1,9 @@
 // Helpers for suites that run inside VS Code. See launch.cjs.
+const path = require('node:path');
 const vscode = require('vscode');
+
+// Ignored by Git, and emptied by each compile. Also used in .github/workflows/test.yml.
+const failures = path.join(__dirname, '..', '..', 'out', 'test-failures');
 
 /** Does something in the window, as a user would. See devtools.cjs. */
 async function user(method, ...args) {
@@ -57,7 +61,7 @@ async function waitFor(description, check) {
   throw new Error(`Timed out waiting until ${description}.`, { cause: lastError });
 }
 
-/** Runs steps that build on each other, in this order. */
+/** Runs steps that build on each other, in this order. Saves a picture of the window when one fails. */
 async function runSteps(steps) {
   await user('focusWindow');
   for (const [name, step] of Object.entries(steps)) {
@@ -66,8 +70,20 @@ async function runSteps(steps) {
       console.log(`✔ ${name}`);
     } catch (error) {
       console.error(`✖ ${name}`);
+      await captureFailure(name);
       throw error;
     }
+  }
+}
+
+/** Never throws, because that would hide why the step failed. */
+async function captureFailure(name) {
+  const file = path.join(failures, `${name.replace(/[^a-z0-9]+/gi, '-')}.png`);
+  try {
+    await user('captureNow', file);
+    console.error(`  Picture of the window: ${file}`);
+  } catch (error) {
+    console.error(`  No picture of the window: ${error.message}`);
   }
 }
 

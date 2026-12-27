@@ -91,7 +91,22 @@ In `tests/vscode/`:
 `scripts/screenshots/` uses the last three to make the pictures of the README. It is not a test:
 nothing compares the pictures.
 
-Conventions:
+## When a test in VS Code fails
+
+The first step that fails stops the run, and a picture of the whole window is saved in
+`out/test-failures/`, with the name of the step. Look at it before changing the test: it often shows
+the cause, such as a notification or a menu that has the focus. The output says where the picture is.
+
+- In continuous integration, download it from the artifacts of the run, on its summary page. There is
+  one artifact for each combination of system and version, such as
+  `test-failures-ubuntu-latest-stable`.
+- The next compile deletes the pictures, so copy one that you want to keep.
+- The picture is taken after the `finally` blocks of the step, so what they clean up is not visible.
+- There is no picture when VS Code does not start, or its window is not found.
+
+This also works for `npm run screenshots`, which uses the same code.
+
+## Conventions
 
 - Tests load the compiled files from `out/`, so they check the code that is shipped.
 - Wait for a visible result, not for a fixed time.

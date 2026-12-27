@@ -27,6 +27,10 @@ diff, adding a comment, and creating a view config. This downloads VS Code to th
 and opens a window for a few seconds. Do not type in it. To test the oldest supported
 version, run `npm run test:vscode -- 1.100.0`.
 
+When one of these tests fails, look at the picture of the window in `out/test-failures/`, or in the
+artifacts of the run on GitHub. See
+[When a test in VS Code fails](docs/testing.md#when-a-test-in-vs-code-fails).
+
 GitHub runs both on every push to `master` and for every pull request.
 
 These tests cover only a small part of the VS Code UI, so also press F5 and check your
