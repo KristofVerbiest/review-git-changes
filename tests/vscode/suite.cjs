@@ -114,11 +114,14 @@ const tests = {
     const published = `view.querySelector('.file-row[data-tree-key$="src/published.txt"]')`;
 
     await choose('mode', `'branch'`);
-    await choose('target-branch', 'select.options[select.options.length - 1].value');
-    const remoteBranch = `view.querySelector('.branch-row[title="origin/feature"]')`;
+    await waitFor('the branch is shown', () => user('evaluateInView', `view.querySelector('#target-branch span').textContent === 'main'`));
+    await user('evaluateInView', `view.querySelector('#target-branch').click() ?? true`);
+    const remoteBranch = `view.querySelector('.branch-row[title^="origin/feature"]')`;
     await waitFor('the branch is fetched and listed', () => user('evaluateInView', `Boolean(${remoteBranch})`));
-    // The list lies over the files, inside the view.
+    // The list lies over the files, inside the view. Its rows can be scrolled when the view is short.
     assert.equal(await user('evaluateInView', `(() => {
+      const list = view.querySelector('#branch-list');
+      list.scrollTop = list.scrollHeight;
       const box = ${remoteBranch}.getBoundingClientRect();
       const top = view.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
       return box.left >= 0 && box.right <= view.defaultView.innerWidth && ${remoteBranch}.contains(top);
@@ -126,7 +129,7 @@ const tests = {
     await user('evaluateInView', `${remoteBranch}.click()`);
     await waitFor('the new file is listed', () => user('evaluateInView', `Boolean(${published})`));
     assert.equal(
-      await user('evaluateInView', `view.querySelector('#target-branch').selectedOptions[0].label`),
+      await user('evaluateInView', `view.querySelector('#target-branch span').textContent`),
       'origin/feature',
     );
 

@@ -8,6 +8,7 @@ export interface BranchBase {
 
 /** A branch in a list to choose from. */
 export interface BranchSummary extends BranchBase {
+  readonly isRemote: boolean;
   readonly lastAuthor: string;
   /** How long ago the last commit was made, such as `2 days ago`. */
   readonly lastCommitAge: string;
@@ -16,11 +17,10 @@ export interface BranchSummary extends BranchBase {
 /** Runs Git in the repository and returns its trimmed output. */
 export type GitRunner = (args: readonly string[]) => Promise<string>;
 
-/** Lists all local and remote branches, starting with the one that has the latest commit. */
+/** Lists all local and remote branches. */
 export async function listBranches(git: GitRunner): Promise<BranchSummary[]> {
   const output = await git([
     'for-each-ref',
-    '--sort=-committerdate',
     '--format=%(refname)%09%(symref)%09%(committerdate:relative)%09%(authorname)',
     localPrefix,
     remotePrefix,
@@ -28,7 +28,7 @@ export async function listBranches(git: GitRunner): Promise<BranchSummary[]> {
   return output.split(/\r?\n/).filter(Boolean).flatMap((line) => {
     const [ref, target, lastCommitAge = '', lastAuthor = ''] = line.split('\t');
     // Leaves out names such as `origin/HEAD`, which only refer to another branch.
-    return target && isRemoteBranch(ref) ? [] : [{ ...toBase(ref), lastAuthor, lastCommitAge }];
+    return target && isRemoteBranch(ref) ? [] : [{ ...toBase(ref), isRemote: isRemoteBranch(ref), lastAuthor, lastCommitAge }];
   });
 }
 

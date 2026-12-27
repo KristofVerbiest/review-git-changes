@@ -561,7 +561,7 @@ test('reviews a branch that someone else published, without checking it out', as
   await pickRemoteBranch(view, 'origin/feature');
   await view.waitFor(() => view.paths().length === 2, 'the review is shown');
   assert.deepEqual(view.paths(), ['a.txt', 'new.txt']);
-  assert.equal(view.shown.controls.remoteBranchName, 'origin/feature');
+  assert.equal(view.shown.controls.targetBranchName, 'origin/feature');
   assert.equal(view.shown.controls.base.name, 'origin/main');
   assert.equal(local.git('branch', '--show-current'), 'main');
   assert.equal(local.git('status', '--porcelain'), '');
@@ -596,7 +596,7 @@ test('lists known remote branches when fetching fails, and can try again', async
   local.git('remote', 'set-url', 'origin', `${remote.root}-missing`);
   view.send({ type: 'listBranches', purpose: 'review', signIn: false });
   await view.waitFor(() => view.shown.branchList?.error, 'the failure is shown');
-  assert.deepEqual(listedNames(view), ['origin/main']);
+  assert.deepEqual(listedNames(view), ['main', 'origin/main']);
   assert.equal(view.shown.branchList.fetching, false);
   assert.deepEqual(view.errors, []);
 

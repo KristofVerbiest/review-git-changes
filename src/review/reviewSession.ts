@@ -47,7 +47,7 @@ export type ReviewEngine = Pick<
 
 /** What the user can choose from, and what the chosen branch is compared with. */
 export interface ReviewOptions {
-  /** The local branches. There can be many remote ones, so those are only listed on request. */
+  /** The local branches. The remote ones are only listed on request. */
   readonly branches: readonly string[];
   readonly commits: readonly CommitSummary[];
   /** True when there are older commits that are not listed yet. */
@@ -187,9 +187,9 @@ export class ReviewSession {
       .filter(({ ref }) => ref !== getBranchRef(branch));
   }
 
-  /** Lists the remote branches that can be reviewed, as they were last fetched. */
-  async listRemoteBranches(): Promise<BranchSummary[]> {
-    return (await this.engine.listAllBranches()).filter(({ ref }) => isRemoteBranch(ref));
+  /** Lists the branches that can be reviewed. The remote ones are as they were last fetched. */
+  async listBranches(): Promise<BranchSummary[]> {
+    return this.engine.listAllBranches();
   }
 
   /**

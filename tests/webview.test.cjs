@@ -5,8 +5,8 @@ const { openPage } = require('./helpers/webviewPage.cjs');
 const controls = {
   type: 'controls',
   mode: 'local',
-  branches: ['feature', 'main'],
   targetBranch: 'feature',
+  targetBranchName: 'feature',
   base: { ref: 'refs/remotes/origin/main', name: 'origin/main' },
   commits: [{ revision: '2222222222', subject: 'Two' }, { revision: '1111111111', subject: 'One' }],
   hasMoreCommits: true,
@@ -66,7 +66,7 @@ test('only shows the controls of the chosen mode', (t) => {
   assert.deepEqual(visible(), []);
   page.receive({ ...controls, mode: 'branch' });
   assert.deepEqual(visible(), ['target-branch', 'branch-base']);
-  assert.equal(page.find('#target-branch').value, 'feature');
+  assert.equal(page.find('#target-branch span').textContent, 'feature');
   assert.equal(page.find('#base-name').textContent, 'vs origin/main');
   page.receive({ ...controls, mode: 'commit' });
   assert.deepEqual(visible(), ['commit']);
@@ -80,48 +80,37 @@ test('reports what is chosen', (t) => {
 
   page.choose('#mode', 'branch');
   assert.equal(page.find('#target-branch').hidden, false);
-  page.choose('#target-branch', 'main');
+  page.click('#target-branch');
   page.click('#change-base');
   page.choose('#commit', '1111111111');
   assert.deepEqual(page.takeSent(), [
     { type: 'mode', mode: 'branch' },
-    { type: 'target', targetBranch: 'main', commit: '2222222222' },
+    { type: 'listBranches', purpose: 'review', signIn: false },
     { type: 'listBranches', purpose: 'base', signIn: false },
-    { type: 'target', targetBranch: 'main', commit: '1111111111' },
+    { type: 'target', commit: '1111111111' },
   ]);
 });
 
-test('the list of branches opens the remote ones, and shows the one that is chosen', (t) => {
-  const page = openPage(t);
-  const select = () => page.find('#target-branch');
-  const labels = () => [...select().options].map(({ textContent }) => textContent);
-  page.receive({ ...controls, mode: 'branch' });
-  page.takeSent();
-  assert.deepEqual(labels(), ['feature', 'main', 'Remote branch…']);
-
-  page.choose('#target-branch', select().options[2].value);
-  assert.deepEqual(page.takeSent(), [{ type: 'listBranches', purpose: 'review', signIn: false }]);
-  assert.equal(page.find('#branch-picker').hidden, false);
-  assert.equal(select().value, 'feature');
-
-  const targetBranch = 'refs/remotes/origin/feature';
-  page.receive({ ...controls, mode: 'branch', targetBranch, remoteBranchName: 'origin/feature' });
-  assert.equal(select().value, targetBranch);
-  assert.deepEqual(labels(), ['feature', 'main', 'origin/feature', 'Remote branch…']);
-});
-
-/** Opens the list of remote branches, and returns what a test needs to use it. */
-function openRemoteBranches(t, branches) {
+/** Opens the list of branches to review, and returns what a test needs to use it. */
+function openBranches(t, branches, properties) {
   const page = openPage(t);
   const search = page.find('#branch-search');
+  const rows = () => [...page.document.querySelectorAll('#branch-list > *')];
   const list = {
     page,
     search,
     isOpen: () => !page.find('#branch-picker').hidden,
-    names: () => [...page.document.querySelectorAll('.branch-row')].map((row) => row.firstChild.textContent),
-    active: () => page.document.querySelector('.branch-row[aria-selected="true"]')?.title,
+    /** All rows, with their indentation. Folders end with a slash. */
+    rows: () => rows().map((row) => {
+      const label = row.querySelector('.branch-label').textContent;
+      return row.className === 'branch-heading'
+        ? `[${label}]`
+        : '  '.repeat(Number(row.getAttribute('aria-level')) - 1) + label + (row.hasAttribute('aria-expanded') ? '/' : '');
+    }),
+    row: (label) => `#${rows().find((row) => row.querySelector('.branch-label').textContent === label).id}`,
+    active: () => page.document.querySelector('.branch-row[aria-selected="true"] .branch-label')?.textContent,
     status: () => (page.find('#branch-status').hidden ? '' : page.find('#branch-status span').textContent),
-    receive: (items, properties) => page.receive({ type: 'branchList', purpose: 'review', branches: items, fetching: false, ...properties }),
+    receive: (items, more) => page.receive({ type: 'branchList', purpose: 'review', branches: items, fetching: false, ...more }),
     type: (text) => {
       search.value = text;
       search.dispatchEvent(new page.window.Event('input', { bubbles: true }));
@@ -130,86 +119,148 @@ function openRemoteBranches(t, branches) {
       new page.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
     ),
   };
-  page.receive({ ...controls, mode: 'branch' });
-  page.choose('#target-branch', page.find('#target-branch').options[2].value);
+  page.receive({ ...controls, mode: 'branch', ...properties });
+  page.click('#target-branch');
   list.receive(branches);
   page.takeSent();
   return list;
 }
 
-const remoteBranch = (name, lastAuthor = 'Ann') =>
-  ({ ref: `refs/remotes/${name}`, name, lastAuthor, lastCommitAge: '2 days ago' });
-const someBranches = [remoteBranch('origin/login'), remoteBranch('origin/fix', 'Bob'), remoteBranch('origin/logout', 'Bob')];
+const branch = (name, isRemote) => ({
+  ref: `refs/${isRemote ? 'remotes' : 'heads'}/${name}`, name, isRemote, lastAuthor: 'Ann', lastCommitAge: '2 days ago',
+});
+const local = (name) => branch(name, false);
+const remote = (name) => branch(name, true);
+const someBranches = [
+  remote('origin/main'), remote('origin/kv/login'), local('main'), local('kv/zoom'), local('kv/api'), local('feature'),
+];
 
-test('remote branches are searched by name and author, and chosen with the keyboard', (t) => {
-  const { page, search, isOpen, names, active, status, type, press } = openRemoteBranches(t, someBranches);
-  assert.equal(page.document.activeElement, search);
-  assert.deepEqual(names(), ['origin/login', 'origin/fix', 'origin/logout']);
+test('lists local branches before remote ones, in folders and in alphabetical order', (t) => {
+  const { page, rows, active, row, status } = openBranches(t, someBranches);
+  assert.deepEqual(rows(), ['[Local]', 'kv/', 'feature', 'main', '[Remote]', 'origin/', '  kv/', '  main']);
   assert.equal(status(), '');
+  assert.equal(active(), 'feature');
+  assert.equal(page.find(row('feature')).getAttribute('aria-current'), 'true');
+  assert.equal(page.find(`${row('feature')} .branch-details`).textContent, 'Ann, 2 days ago');
 
-  type('bob LOG');
-  assert.deepEqual(names(), ['origin/logout']);
-  type('missing');
+  page.click(row('kv'));
+  assert.deepEqual(rows().slice(0, 4), ['[Local]', 'kv/', '  api', '  zoom']);
+  assert.deepEqual(page.takeSent(), []);
+  page.click(row('kv'));
+  assert.deepEqual(rows().slice(0, 3), ['[Local]', 'kv/', 'feature']);
+});
+
+test('opens the folder of the chosen branch', (t) => {
+  const { rows, active } = openBranches(t, someBranches, {
+    targetBranch: 'refs/remotes/origin/kv/login', targetBranchName: 'origin/kv/login',
+  });
+  assert.deepEqual(rows().slice(4), ['[Remote]', 'origin/', '  kv/', '    login', '  main']);
+  assert.equal(active(), 'login');
+});
+
+test('chooses a local branch by its name, and a remote one by its full name', (t) => {
+  const { page, row, isOpen, type } = openBranches(t, someBranches);
+  page.click(`${row('main')} .branch-label`);
+  assert.deepEqual(page.takeSent(), [{ type: 'target', targetBranch: 'main' }]);
+  assert.equal(isOpen(), false);
+  assert.equal(page.document.activeElement, page.find('#target-branch'));
+
+  page.click('#target-branch');
+  page.takeSent();
+  type('login');
+  page.click(row('login'));
+  assert.deepEqual(page.takeSent(), [{ type: 'target', targetBranch: 'refs/remotes/origin/kv/login' }]);
+});
+
+test('searches any part of the name, also in closed folders', (t) => {
+  const { page, rows, active, status, type, press } = openBranches(t, someBranches);
+  type('v/');
+  assert.deepEqual(rows(), ['[Local]', 'kv/', '  api', '  zoom', '[Remote]', 'origin/', '  kv/', '    login']);
+  assert.equal(active(), 'api');
+  type('OGI');
+  assert.deepEqual(rows(), ['[Remote]', 'origin/', '  kv/', '    login']);
+  type('main or');
+  assert.deepEqual(rows(), ['[Remote]', 'origin/', '  main']);
+  type('Ann');
   assert.equal(status(), 'No matching branches.');
   press('Enter');
   assert.deepEqual(page.takeSent(), []);
 
-  type('');
-  assert.equal(active(), 'origin/login');
-  press('ArrowUp');
-  assert.equal(active(), 'origin/logout');
-  press('ArrowUp');
+  type('kv');
+  press('ArrowDown');
+  press('ArrowDown');
+  assert.equal(active(), 'login');
   press('Enter');
-  assert.deepEqual(page.takeSent(), [{ type: 'target', targetBranch: 'refs/remotes/origin/fix' }]);
-  assert.equal(isOpen(), false);
+  assert.deepEqual(page.takeSent(), [{ type: 'target', targetBranch: 'refs/remotes/origin/kv/login' }]);
 });
 
-test('a remote branch is chosen with a click', (t) => {
-  const { page, isOpen } = openRemoteBranches(t, someBranches);
-  page.click('.branch-row[title="origin/fix"] div');
-  assert.deepEqual(page.takeSent(), [{ type: 'target', targetBranch: 'refs/remotes/origin/fix' }]);
-  assert.equal(isOpen(), false);
+test('opens and closes folders with the keyboard', (t) => {
+  const { rows, active, press } = openBranches(t, someBranches);
+  press('ArrowUp');
+  assert.equal(active(), 'kv');
+  press('ArrowRight');
+  assert.deepEqual(rows().slice(0, 4), ['[Local]', 'kv/', '  api', '  zoom']);
+  press('ArrowDown');
+  assert.equal(active(), 'api');
+  press('ArrowLeft');
+  assert.equal(active(), 'kv');
+  press('ArrowLeft');
+  assert.equal(rows()[2], 'feature');
+  press('Enter');
+  assert.equal(rows()[2], '  api');
+  // A branch outside a folder has nowhere to go.
+  press('ArrowUp');
+  press('ArrowDown');
+  press('ArrowDown');
+  press('ArrowDown');
+  press('ArrowDown');
+  assert.equal(active(), 'feature');
+  press('ArrowLeft');
+  assert.equal(active(), 'feature');
 });
 
 test('fetched branches are added without losing the search or the active row', (t) => {
-  const { search, names, active, status, receive, type, press } = openRemoteBranches(t, someBranches);
+  const { search, rows, active, status, receive, type, press } = openBranches(t, someBranches);
   receive(someBranches, { fetching: true });
   assert.equal(status(), 'Fetching…');
-  type('origin/log');
+  type('kv');
   press('ArrowDown');
-  receive([remoteBranch('origin/log-new'), ...someBranches]);
-  assert.equal(search.value, 'origin/log');
-  assert.deepEqual(names(), ['origin/log-new', 'origin/login', 'origin/logout']);
-  assert.equal(active(), 'origin/logout');
+  receive([local('kv/new'), ...someBranches]);
+  assert.equal(search.value, 'kv');
+  assert.deepEqual(rows().slice(0, 5), ['[Local]', 'kv/', '  api', '  new', '  zoom']);
+  assert.equal(active(), 'zoom');
   assert.equal(status(), '');
 });
 
-test('the list of remote branches closes with Escape, and when the focus goes elsewhere', (t) => {
-  const { page, isOpen, press } = openRemoteBranches(t, someBranches);
+test('the list of branches closes with Escape, a second click, and when the focus goes elsewhere', (t) => {
+  const { page, isOpen, press } = openBranches(t, someBranches);
   press('Escape');
   assert.equal(isOpen(), false);
   assert.equal(page.document.activeElement, page.find('#target-branch'));
 
-  page.choose('#target-branch', page.find('#target-branch').options[2].value);
+  press('ArrowDown');
   assert.equal(isOpen(), true);
-  page.find('#mode').focus();
+  // A click first moves the focus to the button.
+  page.find('#target-branch').focus();
+  page.click('#target-branch');
   assert.equal(isOpen(), false);
 });
 
 test('the base is chosen in the same list, which also has an automatic choice', (t) => {
-  const { page, names, active, status, receive, type, press, isOpen } = openRemoteBranches(t, someBranches);
+  const { page, rows, active, status, receive, type, press, isOpen } = openBranches(t, someBranches);
   press('Escape');
   page.click('#change-base');
   assert.deepEqual(page.takeSent(), [{ type: 'listBranches', purpose: 'base', signIn: false }]);
   // The other list is not shown, also when it still arrives.
-  receive([remoteBranch('origin/late')]);
-  assert.deepEqual(names(), ['Automatic']);
+  receive([local('late')]);
+  assert.deepEqual(rows(), []);
   assert.equal(status(), 'Fetching…');
 
-  receive([remoteBranch('origin/main'), ...someBranches], { purpose: 'base' });
-  assert.deepEqual(names().slice(0, 2), ['Automatic', 'origin/main']);
-  assert.equal(page.find('.branch-row[title="origin/main"]').lastChild.textContent, 'Current, Ann, 2 days ago');
-  assert.equal(active(), 'Automatic');
+  receive(someBranches, { purpose: 'base' });
+  assert.deepEqual(rows().slice(0, 3), ['Automatic', '[Local]', 'kv/']);
+  // This is origin/main, which is the base now.
+  assert.equal(active(), 'main');
+  type('auto');
   press('Enter');
   assert.deepEqual(page.takeSent(), [{ type: 'chooseBase', ref: undefined }]);
   assert.equal(isOpen(), false);
@@ -217,13 +268,13 @@ test('the base is chosen in the same list, which also has an automatic choice', 
 
   page.click('#change-base');
   page.takeSent();
-  type('fix');
+  type('zoom');
   press('Enter');
-  assert.deepEqual(page.takeSent(), [{ type: 'chooseBase', ref: 'refs/remotes/origin/fix' }]);
+  assert.deepEqual(page.takeSent(), [{ type: 'chooseBase', ref: 'refs/heads/kv/zoom' }]);
 });
 
-test('fetching remote branches can be tried again, and stays open while signing in', (t) => {
-  const { page, search, isOpen, status, receive } = openRemoteBranches(t, someBranches);
+test('fetching branches can be tried again, and stays open while signing in', (t) => {
+  const { page, search, isOpen, status, receive } = openBranches(t, someBranches);
   assert.equal(page.find('#fetch-again').hidden, true);
   receive(someBranches, { error: 'No access.' });
   assert.equal(status(), '⚠ Could not fetch.');
@@ -240,20 +291,20 @@ test('fetching remote branches can be tried again, and stays open while signing 
   assert.equal(isOpen(), false);
 });
 
-test('only draws the first remote branches when there are many', (t) => {
-  const many = Array.from({ length: 150 }, (_, index) => remoteBranch(`origin/${index}`));
-  const { names, status, type } = openRemoteBranches(t, many);
-  assert.equal(names().length, 100);
-  assert.equal(status(), 'First 100 of 150. Search to find others.');
-  type('149');
-  assert.deepEqual(names(), ['origin/149']);
+test('many local branches do not push out the remote ones', (t) => {
+  const many = Array.from({ length: 400 }, (_, index) => local(`branch-${index}`));
+  const { rows, status, type } = openBranches(t, [...many, ...someBranches]);
+  assert.deepEqual(rows().slice(-4), ['[Remote]', 'origin/', '  kv/', '  main']);
+  assert.equal(status(), 'Some branches are not shown. Search to find them.');
+  type('branch-399');
+  assert.deepEqual(rows(), ['[Local]', 'branch-399']);
+  assert.equal(status(), '');
 });
 
-test('a remote branch can be chosen when there are no local ones', (t) => {
-  const page = openPage(t);
-  page.receive({ ...controls, mode: 'branch', branches: [], targetBranch: undefined });
-  assert.equal(page.find('#target-branch').value, '');
-  assert.equal(page.find('#target-branch').options.length, 2);
+test('a branch can be chosen when none is chosen yet', (t) => {
+  const { page, active } = openBranches(t, [remote('origin/main')], { targetBranch: undefined, targetBranchName: undefined });
+  assert.equal(page.find('#target-branch span').textContent, 'Choose a branch');
+  assert.equal(active(), 'origin');
 });
 
 test('loading more commits keeps the selected one', (t) => {

@@ -234,24 +234,19 @@ test('compares a branch in a fork with the closest main branch of both remotes',
   assert.equal(await findBase('refs/remotes/fork/feature-2'), 'fork/develop');
 });
 
-test('lists local and remote branches with the latest one first', async (t) => {
-  const { git, commit, addRemote, setRemoteBranch, setDefaultBranch, engine } = createProject(t);
+test('lists local and remote branches with their last commit', async (t) => {
+  const { git, addRemote, setRemoteBranch, setDefaultBranch, engine } = createProject(t);
   addRemote();
   setRemoteBranch('origin/main');
   setDefaultBranch('main');
-  assert.deepEqual((await engine.listAllBranches()).map(({ name }) => name).sort(), ['main', 'origin/main']);
-
-  process.env.GIT_COMMITTER_DATE = '2001-01-01T00:00:00Z';
-  t.after(() => { delete process.env.GIT_COMMITTER_DATE; });
-  git('switch', '-c', 'temporary');
-  commit('old');
-  setRemoteBranch('origin/a-old');
-  git('switch', 'main');
-  git('branch', '-D', 'temporary');
+  git('branch', 'team/feature');
 
   const branches = await engine.listAllBranches();
-  assert.equal(branches.length, 3);
-  assert.equal(branches[2].ref, 'refs/remotes/origin/a-old');
-  assert.equal(branches[2].lastAuthor, 'Test');
-  assert.match(branches[2].lastCommitAge, /years ago/);
+  assert.deepEqual(branches.map(({ ref, name, isRemote }) => [ref, name, isRemote]), [
+    ['refs/heads/main', 'main', false],
+    ['refs/heads/team/feature', 'team/feature', false],
+    ['refs/remotes/origin/main', 'origin/main', true],
+  ]);
+  assert.equal(branches[0].lastAuthor, 'Test');
+  assert.match(branches[0].lastCommitAge, / ago$/);
 });

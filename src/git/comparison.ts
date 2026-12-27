@@ -182,7 +182,7 @@ export class GitComparisonEngine {
     return findBranchBase((args) => this.gitText(repositoryRoot, args), branch, chosenRef);
   }
 
-  /** Lists the local and remote branches, with the latest one first. */
+  /** Lists the local and remote branches. */
   async listAllBranches(): Promise<BranchSummary[]> {
     const repositoryRoot = await this.getRepositoryRoot();
     return listBranches((args) => this.gitText(repositoryRoot, args));

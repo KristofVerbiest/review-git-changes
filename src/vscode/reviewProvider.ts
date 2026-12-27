@@ -213,7 +213,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   ): Promise<void> {
     const show = async (fetching: boolean, error?: string): Promise<void> => {
       const branches = purpose === 'review'
-        ? await session.listRemoteBranches()
+        ? await session.listBranches()
         : await session.listBases(session.state.target.targetBranch ?? '');
       if (session === this.session) {
         this.post({ type: 'branchList', purpose, branches, fetching, error });
@@ -670,13 +670,15 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     const state: ReviewSessionState | undefined = this.session?.state;
     if (state) {
       const { targetBranch } = state.target;
+      const { commits, hasMoreCommits, currentBranch, base } = state.options;
       this.post({
         type: 'controls',
         ...state.target,
-        ...state.options,
-        remoteBranchName: targetBranch && isRemoteBranch(targetBranch)
-          ? getBranchName(targetBranch)
-          : undefined,
+        targetBranchName: targetBranch && getBranchName(targetBranch),
+        commits,
+        hasMoreCommits,
+        currentBranch,
+        base,
       });
       this.post({ type: 'viewConfigs', names, active });
     }

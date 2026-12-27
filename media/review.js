@@ -9,7 +9,7 @@
 
 const vscode = acquireVsCodeApi();
 const mode = /** @type {HTMLSelectElement} */ (document.getElementById('mode'));
-const targetBranch = /** @type {HTMLSelectElement} */ (document.getElementById('target-branch'));
+const targetBranch = /** @type {HTMLButtonElement} */ (document.getElementById('target-branch'));
 const branchBase = /** @type {HTMLElement} */ (document.getElementById('branch-base'));
 const baseName = /** @type {HTMLElement} */ (document.getElementById('base-name'));
 const changeBase = /** @type {HTMLElement} */ (document.getElementById('change-base'));
@@ -55,20 +55,14 @@ function updateVisibility() {
   commit.hidden = mode.value !== 'commit';
 }
 
-/** The value of the last item in the list of branches. Branch names cannot contain a space. */
-const otherRemoteBranch = 'remote branch';
-let selectedBranch = '';
-
 /** @param {ViewControls} controls */
-function showBranches({ branches, targetBranch: selected, remoteBranchName }) {
-  const items = branches.map((name) => ({ value: name, label: name }));
-  if (selected && remoteBranchName) items.push({ value: selected, label: remoteBranchName });
-  // Without this, the last item would be selected already, and could not be chosen.
-  if (!items.length) items.push({ value: '', label: 'Choose a branch' });
-  setOptions(targetBranch, items, selected, (item) => item.value, (item) => item.label);
-  selectedBranch = targetBranch.value;
-  targetBranch.title = targetBranch.selectedOptions[0].label;
-  targetBranch.append(new Option('Remote branch…', otherRemoteBranch));
+function showTarget({ targetBranch: branch, targetBranchName, base }) {
+  currentBranches.review = branch;
+  currentBranches.base = base?.ref;
+  const label = /** @type {HTMLElement} */ (targetBranch.firstElementChild);
+  label.textContent = targetBranchName ?? 'Choose a branch';
+  targetBranch.title = targetBranchName ?? '';
+  targetBranch.setAttribute('aria-label', 'Branch to review: ' + (targetBranchName ?? 'none'));
 }
 
 /** The value of the last item in the list of commits, which lists more of them. */
@@ -457,16 +451,6 @@ mode.addEventListener('change', () => {
   updateVisibility();
   vscode.postMessage({ type: 'mode', mode: /** @type {ComparisonMode} */ (mode.value) });
 });
-targetBranch.addEventListener('change', () => {
-  if (targetBranch.value === otherRemoteBranch) {
-    targetBranch.value = selectedBranch;
-    openBranchPicker('review');
-    return;
-  }
-  selectedBranch = targetBranch.value;
-  sendTarget();
-});
-changeBase.addEventListener('click', () => openBranchPicker('base'));
 commit.addEventListener('change', () => {
   if (commit.value === moreCommits) {
     commit.value = selectedCommit;
@@ -474,7 +458,7 @@ commit.addEventListener('change', () => {
     return;
   }
   selectedCommit = commit.value;
-  sendTarget();
+  vscode.postMessage({ type: 'target', commit: commit.value });
 });
 tree.addEventListener('click', (event) => {
   const checkbox = /** @type {HTMLInputElement | null} */ (
@@ -544,47 +528,71 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') hideTooltip();
 });
 
-/** More rows than this are slow to draw, and nobody reads them. */
-const maximumBranchRows = 100;
-/** The value of the row that lets the extension determine the base. Other rows have a full name. */
-const automaticBase = '';
+/** More rows than this in one section are slow to draw, and nobody reads them. */
+const maximumSectionRows = 300;
+
+/**
+ * A row in the list of branches. The value of a branch is what is sent when it is chosen, or
+ * undefined for the row that lets the extension determine the base.
+ * @typedef {{ readonly kind: 'heading', readonly key: string, readonly label: string }} HeadingRow
+ * @typedef {{
+ *   readonly kind: 'folder', readonly key: string, readonly label: string, readonly level: number,
+ *   readonly isOpen: boolean,
+ * }} FolderRow
+ * @typedef {{
+ *   readonly kind: 'branch', readonly key: string, readonly label: string, readonly level: number,
+ *   readonly value?: string, readonly name: string, readonly details: string, readonly isCurrent: boolean,
+ * }} BranchRow
+ * @typedef {HeadingRow | FolderRow | BranchRow} PickerRow
+ */
+
 /** @type {BranchPurpose} */
 let branchPurpose = 'review';
 /** @type {BranchList | undefined} */
 let receivedBranches;
 /**
- * The full name of what the reviewed branch is compared with.
- * @type {string | undefined}
+ * What is chosen now: the reviewed branch, and the full name of what it is compared with.
+ * @type {Record<BranchPurpose, string | undefined>}
  */
-let currentBase;
+const currentBranches = { review: undefined, base: undefined };
+/** @type {readonly PickerRow[]} */
+let pickerRows = [];
 /**
- * The value of the row that Enter chooses.
+ * The key of the row that Enter uses.
  * @type {string | undefined}
  */
-let activeBranch;
+let activeRow;
+/**
+ * The folders that the user opened or closed, by their key.
+ * @type {Map<string, boolean>}
+ */
+const folderStates = new Map();
 /** Signing in can take the focus, which must not close the list. */
 let isSigningIn = false;
+/** When the list closed because it lost the focus. */
+let pickerFocusLostAt = -Infinity;
 
 /** @param {BranchPurpose} purpose */
 function openBranchPicker(purpose) {
+  // A click on the button first takes the focus, which already closes the list.
+  if (purpose === branchPurpose && performance.now() - pickerFocusLostAt < 500) return;
   branchPurpose = purpose;
   // Otherwise the last list is shown until the new one arrives.
   if (receivedBranches?.purpose !== purpose) receivedBranches = undefined;
-  const label = purpose === 'review' ? 'Search remote branches' : 'Search branches to compare with';
-  branchPicker.setAttribute('aria-label', purpose === 'review' ? 'Choose a remote branch' : 'Choose a branch to compare with');
-  branchSearch.setAttribute('aria-label', label);
-  branchSearch.placeholder = label;
+  const label = purpose === 'review' ? 'Choose a branch to review' : 'Choose a branch to compare with';
+  branchPicker.setAttribute('aria-label', label);
   branchPicker.hidden = false;
+  targetBranch.setAttribute('aria-expanded', String(purpose === 'review'));
   branchSearch.value = '';
-  activeBranch = undefined;
+  activeRow = undefined;
   drawBranchRows();
-  branchList.scrollTop = 0;
   branchSearch.focus();
   vscode.postMessage({ type: 'listBranches', purpose, signIn: false });
 }
 
 function closeBranchPicker() {
   branchPicker.hidden = true;
+  targetBranch.setAttribute('aria-expanded', 'false');
   isSigningIn = false;
 }
 
@@ -594,56 +602,123 @@ function leaveBranchPicker() {
   (branchPurpose === 'review' ? targetBranch : changeBase).focus();
 }
 
-/** @param {string} value */
-function chooseBranch(value) {
-  leaveBranchPicker();
-  vscode.postMessage(branchPurpose === 'review'
-    ? { type: 'target', targetBranch: value }
-    : { type: 'chooseBase', ref: value === automaticBase ? undefined : value });
+/**
+ * Chooses a branch, or opens or closes a folder.
+ * @param {PickerRow | undefined} row
+ */
+function useBranchRow(row) {
+  if (row?.kind === 'folder') {
+    // While searching, all folders with a result are open.
+    if (!branchSearch.value.trim()) toggleBranchFolder(row);
+  } else if (row?.kind === 'branch') {
+    leaveBranchPicker();
+    vscode.postMessage(branchPurpose === 'review'
+      ? { type: 'target', targetBranch: row.value }
+      : { type: 'chooseBase', ref: row.value });
+  }
 }
 
-/** Lists what can be chosen, with a line of details for each. */
-function getBranchItems() {
-  const branches = (receivedBranches?.branches ?? []).map(({ ref, name, lastAuthor, lastCommitAge }) => {
-    const isCurrent = branchPurpose === 'base' && ref === currentBase;
-    return { value: ref, name, author: lastAuthor, details: [isCurrent && 'Current', lastAuthor, lastCommitAge].filter(Boolean).join(', ') };
-  });
-  return branchPurpose === 'base'
-    ? [{ value: automaticBase, name: 'Automatic', author: '', details: 'Closest main branch' }, ...branches]
-    : branches;
+/** @param {FolderRow} row */
+function toggleBranchFolder(row) {
+  folderStates.set(row.key, !row.isOpen);
+  activeRow = row.key;
+  drawBranchRows();
 }
 
-/** Shows the branches with all the words that the user typed. */
-function drawBranchRows() {
+/**
+ * Lists the local branches and then the remote ones, in their folders. Only has the branches
+ * with all the words that the user typed.
+ */
+function getPickerRows() {
   const words = branchSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
-  const all = getBranchItems();
-  const found = all.filter(({ name, author }) => {
-    const text = (name + ' ' + author).toLowerCase();
-    return words.every((word) => text.includes(word));
-  });
-  const shown = found.slice(0, maximumBranchRows);
+  /** @param {string} name */
+  const matches = (name) => words.every((word) => name.toLowerCase().includes(word));
+  /** @type {PickerRow[]} */
+  const rows = [];
+  let isCut = false;
+  if (!receivedBranches) return { rows, isCut };
+  if (branchPurpose === 'base' && matches('Automatic')) {
+    rows.push({ kind: 'branch', key: 'automatic', label: 'Automatic', level: 1, name: 'Automatic', details: 'Closest main branch', isCurrent: false });
+  }
+  for (const isRemote of [false, true]) {
+    const branches = receivedBranches.branches
+      .filter((branch) => branch.isRemote === isRemote && matches(branch.name))
+      .map(({ ref, name, lastAuthor, lastCommitAge }) => {
+        // A local branch to review is known by its short name.
+        const value = branchPurpose === 'review' && !isRemote ? name : ref;
+        const isCurrent = value === currentBranches[branchPurpose];
+        return { ref, name, value, isCurrent, details: [lastAuthor, lastCommitAge].filter(Boolean).join(', ') };
+      });
+    if (!branches.length) continue;
+    const label = isRemote ? 'Remote' : 'Local';
+    const section = getFolderRows(branches, label + ':', '', isRemote, words.length > 0);
+    isCut ||= section.length > maximumSectionRows;
+    rows.push({ kind: 'heading', key: label, label }, ...section.slice(0, maximumSectionRows));
+  }
+  return { rows, isCut };
+}
+
+/**
+ * Lists the folders and then the branches in a folder, in alphabetical order.
+ * @param {readonly { ref: string, name: string, value: string, isCurrent: boolean, details: string }[]} branches
+ * @param {string} section
+ * @param {string} path The names of the folders around these branches, which each end with a slash.
+ * @param {boolean} isRemote
+ * @param {boolean} isSearching
+ * @returns {PickerRow[]}
+ */
+function getFolderRows(branches, section, path, isRemote, isSearching) {
+  const level = path.split('/').length;
+  /** @type {Map<string, (typeof branches)[number][]>} */
+  const folders = new Map();
+  /** @type {BranchRow[]} */
+  const files = [];
+  for (const branch of branches) {
+    const [label, ...rest] = branch.name.slice(path.length).split('/');
+    if (rest.length) {
+      folders.set(label, [...folders.get(label) ?? [], branch]);
+    } else {
+      const { ref, name, value, isCurrent, details } = branch;
+      files.push({ kind: 'branch', key: ref, label, level, name, value, isCurrent, details });
+    }
+  }
+  /** @type {(left: string, right: string) => number} */
+  const compare = (left, right) => left.localeCompare(right);
+  return [
+    ...[...folders].sort(([left], [right]) => compare(left, right)).flatMap(([label, children]) => {
+      const folder = path + label + '/';
+      const key = section + folder;
+      // The first folder of a remote branch is the remote itself.
+      const isOpenAtFirst = (isRemote && !path) || children.some(({ isCurrent }) => isCurrent);
+      const isOpen = isSearching || (folderStates.get(key) ?? isOpenAtFirst);
+      return [
+        /** @type {FolderRow} */ ({ kind: 'folder', key, label, level, isOpen }),
+        ...isOpen ? getFolderRows(children, section, folder, isRemote, isSearching) : [],
+      ];
+    }),
+    ...files.sort((left, right) => compare(left.label, right.label)),
+  ];
+}
+
+function drawBranchRows() {
+  const { rows, isCut } = getPickerRows();
+  pickerRows = rows;
   const { scrollTop } = branchList;
-  branchList.replaceChildren(...shown.map(({ value, name, details }, index) => {
-    const row = document.createElement('div');
-    row.className = 'branch-row';
-    row.id = 'branch-row-' + index;
-    row.dataset.value = value;
-    row.title = name;
-    row.setAttribute('role', 'option');
-    const label = document.createElement('div');
-    label.textContent = name;
-    const description = document.createElement('div');
-    description.textContent = details;
-    row.append(label, description);
-    return row;
-  }));
+  branchList.replaceChildren(...rows.map(createBranchRow));
   branchList.scrollTop = scrollTop;
-  setActiveBranch((shown.find(({ value }) => value === activeBranch) ?? shown[0])?.value);
+  if (!rows.some(({ key }) => key === activeRow)) {
+    const branches = rows.filter((row) => row.kind === 'branch');
+    const first = branches.find(({ isCurrent }) => isCurrent)
+      ?? (branchSearch.value.trim() ? branches[0] : rows.find(({ kind }) => kind !== 'heading'));
+    setActiveRow(first?.key);
+  } else {
+    setActiveRow(activeRow, false);
+  }
 
   const { fetching = true, error } = receivedBranches ?? {};
   const messages = [
-    !found.length && !fetching && (all.length ? 'No matching branches.' : 'No remote branches.'),
-    found.length > shown.length && 'First ' + shown.length + ' of ' + found.length + '. Search to find others.',
+    !rows.length && !fetching && (receivedBranches?.branches.length ? 'No matching branches.' : 'No branches.'),
+    isCut && 'Some branches are not shown. Search to find them.',
     fetching && 'Fetching…',
     error !== undefined && '⚠ Could not fetch.',
   ].filter(Boolean);
@@ -653,29 +728,75 @@ function drawBranchRows() {
   fetchAgain.hidden = error === undefined;
 }
 
-/** @param {string | undefined} value */
-function setActiveBranch(value) {
-  activeBranch = value;
-  branchSearch.removeAttribute('aria-activedescendant');
-  for (const row of getBranchRows()) {
-    const isActive = row.dataset.value === value;
-    row.setAttribute('aria-selected', String(isActive));
-    if (isActive) branchSearch.setAttribute('aria-activedescendant', row.id);
+/**
+ * @param {PickerRow} row
+ * @param {number} index
+ */
+function createBranchRow(row, index) {
+  const element = document.createElement('div');
+  element.id = 'branch-row-' + index;
+  const label = document.createElement('span');
+  label.className = 'branch-label';
+  label.textContent = row.label;
+  if (row.kind === 'heading') {
+    element.className = 'branch-heading';
+    element.append(label);
+    return element;
   }
+  element.className = 'branch-row';
+  element.dataset.index = String(index);
+  element.style.setProperty('--level', String(row.level));
+  element.setAttribute('role', 'treeitem');
+  element.setAttribute('aria-level', String(row.level));
+  const icon = document.createElement('span');
+  icon.setAttribute('aria-hidden', 'true');
+  element.append(icon, label);
+  if (row.kind === 'folder') {
+    icon.className = 'codicon codicon-chevron-' + (row.isOpen ? 'down' : 'right');
+    element.setAttribute('aria-expanded', String(row.isOpen));
+  } else {
+    icon.className = 'codicon codicon-' + (row.isCurrent ? 'check' : 'blank');
+    if (row.isCurrent) element.setAttribute('aria-current', 'true');
+    element.title = [row.name, row.details].filter(Boolean).join('\n');
+    element.setAttribute('aria-label', [row.name, row.details].filter(Boolean).join(', '));
+    const details = document.createElement('span');
+    details.className = 'branch-details';
+    details.textContent = row.details;
+    element.append(details);
+  }
+  return element;
 }
 
-function getBranchRows() {
-  return /** @type {HTMLElement[]} */ ([...branchList.children]);
+/** @param {string | undefined} key */
+function setActiveRow(key, scrolls = true) {
+  activeRow = key;
+  branchSearch.removeAttribute('aria-activedescendant');
+  pickerRows.forEach((row, index) => {
+    if (row.kind === 'heading') return;
+    const element = branchList.children[index];
+    const isActive = row.key === key;
+    element.setAttribute('aria-selected', String(isActive));
+    if (!isActive) return;
+    branchSearch.setAttribute('aria-activedescendant', element.id);
+    if (scrolls) element.scrollIntoView({ block: 'nearest' });
+  });
 }
 
+targetBranch.addEventListener('click', () => openBranchPicker('review'));
+targetBranch.addEventListener('keydown', (event) => {
+  if (event.key !== 'ArrowDown') return;
+  event.preventDefault();
+  openBranchPicker('review');
+});
+changeBase.addEventListener('click', () => openBranchPicker('base'));
 branchSearch.addEventListener('input', () => {
-  activeBranch = undefined;
-  drawBranchRows();
+  activeRow = undefined;
   branchList.scrollTop = 0;
+  drawBranchRows();
 });
 branchList.addEventListener('click', (event) => {
-  const value = findClosest(event.target, '.branch-row')?.dataset.value;
-  if (value !== undefined) chooseBranch(value);
+  const index = findClosest(event.target, '.branch-row')?.dataset.index;
+  if (index !== undefined) useBranchRow(pickerRows[Number(index)]);
 });
 fetchAgain.addEventListener('click', () => {
   isSigningIn = true;
@@ -685,23 +806,33 @@ fetchAgain.addEventListener('click', () => {
 });
 branchPicker.addEventListener('focusout', (event) => {
   const next = /** @type {Node | null} */ (event.relatedTarget);
-  if (branchPicker.contains(next) || (!next && isSigningIn)) return;
+  if (branchPicker.hidden || branchPicker.contains(next) || (!next && isSigningIn)) return;
   closeBranchPicker();
+  pickerFocusLostAt = performance.now();
 });
 branchPicker.addEventListener('keydown', (event) => {
+  const active = pickerRows.find(({ key }) => key === activeRow);
+  const isSearching = Boolean(branchSearch.value.trim());
   if (event.key === 'Escape') {
     leaveBranchPicker();
   } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    const rows = getBranchRows();
+    // While searching, a folder has nothing to do.
+    const rows = pickerRows.filter(({ kind }) => kind === 'branch' || (kind === 'folder' && !isSearching));
     if (!rows.length) return;
     const step = event.key === 'ArrowDown' ? 1 : rows.length - 1;
-    const row = rows[(rows.findIndex(({ dataset }) => dataset.value === activeBranch) + step) % rows.length];
-    setActiveBranch(row.dataset.value);
-    row.scrollIntoView({ block: 'nearest' });
+    setActiveRow(rows[(rows.findIndex(({ key }) => key === activeRow) + step) % rows.length].key);
+  } else if (!branchSearch.value && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+    if (active?.kind === 'folder' && active.isOpen === (event.key === 'ArrowLeft')) {
+      toggleBranchFolder(active);
+    } else if (active && active.kind !== 'heading' && event.key === 'ArrowLeft') {
+      const parent = pickerRows.slice(0, pickerRows.indexOf(active)).reverse()
+        .find((row) => row.kind === 'folder' && row.level < active.level);
+      if (parent && active.level > 1) setActiveRow(parent.key);
+    }
   } else if (event.key === 'Enter' && event.target !== fetchAgain && !event.isComposing) {
-    if (activeBranch !== undefined) chooseBranch(activeBranch);
+    useBranchRow(active);
   } else {
-    // After a click on the scroll bar, typing still searches.
+    // After a click in the list, typing still searches.
     if (event.target === branchList && event.key.length === 1) branchSearch.focus();
     return;
   }
@@ -826,22 +957,13 @@ function showInvalidViewConfig(name) {
   /** @type {HTMLElement} */ (open).onclick = () => vscode.postMessage({ type: 'openViewConfig', name });
 }
 
-function sendTarget() {
-  vscode.postMessage({
-    type: 'target',
-    targetBranch: targetBranch.value,
-    commit: commit.value
-  });
-}
-
 window.addEventListener('message', (event) => {
   /** @type {ViewMessage} */
   const message = event.data;
   if (message.type === 'controls') {
     mode.value = message.mode;
     updateVisibility();
-    showBranches(message);
-    currentBase = message.base?.ref;
+    showTarget(message);
     baseName.textContent = message.base ? 'vs ' + message.base.name : '';
     baseName.title = baseName.textContent;
     showCommits(message);

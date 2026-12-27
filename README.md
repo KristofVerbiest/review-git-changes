@@ -45,8 +45,9 @@ It works on the Git repository on your computer: no account or pull request is n
 
 ## Review a branch of someone else
 
-Choose **Branch**, and then **Remote branch…** at the end of the list of branches. This fetches the
-latest branches, and shows who last worked on them. Your own branch and files stay as they are.
+Choose **Branch**, and click the name of the branch to choose another one. The list shows your local
+branches first, and then the remote ones. Opening it fetches the latest branches. Type any part of a
+name to search. Your own branch and files stay as they are.
 
 Refresh the view to get new commits. Your comments and ticks stay, except the ticks of files that
 changed. Comments are only for you and Copilot: the author of the branch does not see them.
