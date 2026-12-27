@@ -199,13 +199,13 @@ export class ReviewSession {
 
   /** Lists what a branch can be compared with. */
   async listBases(branch: string): Promise<BranchSummary[]> {
-    return (await this.engine.listAllBranches())
+    return (await this.listBranches())
       .filter(({ ref }) => ref !== getBranchRef(branch));
   }
 
   /** Lists the branches that can be reviewed. The remote ones are as they were last fetched. */
   async listBranches(): Promise<BranchSummary[]> {
-    return this.engine.listAllBranches();
+    return this.engine.listAllBranches(true);
   }
 
   /**

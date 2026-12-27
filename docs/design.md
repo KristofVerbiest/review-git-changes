@@ -106,6 +106,7 @@ flowchart TD
 | Review target | What the user chose to review: the mode, with the branch or commit. Enough to open the same review again |
 | Remote branch | A branch as it was last fetched from a remote. It can be reviewed without checking it out |
 | Active branch | The local branch that is checked out. There is none during a rebase, for example |
+| Upstream | The remote branch that Git links a local branch to. The list of branches says how many commits they differ |
 | Base | The branch that a branch is compared with |
 
 #### 2 Reviewing the changes
@@ -347,6 +348,10 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   branch that they chose instead stays selected. The view marks the active branch, so that it is clear why
   the review changes. Without an active branch, the last known one counts, so that the review does not
   jump during a rebase.
+- **Compare a local branch with its upstream, and not with its base.** The list then shows the same as
+  VS Code does for the active branch. A branch without a remote gets a mark, and one that is the
+  same as its remote does not, so that the differences stand out. Counting commits can be slow, so this is only
+  done when the user opens the list.
 - **Work out the base of a branch.** Git does not record it. The choice of the user counts first, then what
   VS Code recorded, and then the closest main branch.
 

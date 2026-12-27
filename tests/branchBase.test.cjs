@@ -250,3 +250,51 @@ test('lists local and remote branches with their last commit', async (t) => {
   assert.equal(branches[0].lastAuthor, 'Test');
   assert.match(branches[0].lastCommitAge, / ago$/);
 });
+
+test('compares local branches with their remote branch', async (t) => {
+  const { git, commit, addRemote, setRemoteBranch, engine } = createProject(t);
+  addRemote();
+  const link = (branch, upstream) => {
+    git('config', `branch.${branch}.remote`, 'origin');
+    git('config', `branch.${branch}.merge`, `refs/heads/${upstream}`);
+  };
+  commit('second');
+  for (const name of ['same', 'ahead', 'gone', 'other-name', 'unlinked', 'login', 'local-upstream']) {
+    git('branch', name);
+  }
+  setRemoteBranch('origin/main');
+  setRemoteBranch('origin/same');
+  setRemoteBranch('origin/ahead', 'HEAD~1');
+  setRemoteBranch('origin/unlinked');
+  // Ends with the name of a local branch, but is another branch.
+  setRemoteBranch('origin/team/login');
+  link('same', 'same');
+  link('ahead', 'ahead');
+  link('gone', 'gone');
+  link('other-name', 'main');
+  git('branch', '--set-upstream-to=main', 'local-upstream');
+  link('main', 'main');
+  git('reset', '--soft', 'HEAD~1');
+  commit('another second');
+  commit('third');
+
+  const branches = await engine.listAllBranches(true);
+  const linked = (upstream, ahead, behind, hasSameName = true) =>
+    ({ kind: 'linked', upstream, hasSameName, ahead, behind });
+  assert.deepEqual(
+    Object.fromEntries(branches.filter(({ isRemote }) => !isRemote).map(({ name, remoteStatus }) => [name, remoteStatus])),
+    {
+      ahead: linked('origin/ahead', 1, 0),
+      gone: { kind: 'gone', upstream: 'origin/gone' },
+      'local-upstream': { kind: 'none' },
+      login: { kind: 'none' },
+      main: linked('origin/main', 2, 1),
+      'other-name': linked('origin/main', 0, 0, false),
+      same: linked('origin/same', 0, 0),
+      unlinked: { kind: 'unlinked' },
+    },
+  );
+  assert.ok(branches.filter(({ isRemote }) => isRemote).every(({ remoteStatus }) => remoteStatus === undefined));
+  // Counting is slow, so it is only done on request.
+  assert.ok((await engine.listAllBranches()).every(({ remoteStatus }) => remoteStatus === undefined));
+});

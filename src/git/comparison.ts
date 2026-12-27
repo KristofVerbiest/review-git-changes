@@ -183,9 +183,10 @@ export class GitComparisonEngine {
   }
 
   /** Lists the local and remote branches. */
-  async listAllBranches(): Promise<BranchSummary[]> {
+  /** See {@link listBranches}. */
+  async listAllBranches(withRemoteStatus = false): Promise<BranchSummary[]> {
     const repositoryRoot = await this.getRepositoryRoot();
-    return listBranches((args) => this.gitText(repositoryRoot, args));
+    return listBranches((args) => this.gitText(repositoryRoot, args), withRemoteStatus);
   }
 
   async compareBranches(targetBranch: string, base: BranchBase): Promise<GitComparison> {
