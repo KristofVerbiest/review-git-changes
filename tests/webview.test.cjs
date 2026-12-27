@@ -618,6 +618,25 @@ test('the menu works with the keyboard', (t) => {
   assert.equal(isOpen(), false);
 });
 
+test('the menu stays open when the focus only leaves the view for a moment', async (t) => {
+  const { page, isOpen, toggle } = openViewConfigs(t, { names: [] });
+  const item = page.document.activeElement;
+  item.blur();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  item.focus();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(isOpen(), true);
+
+  item.blur();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(isOpen(), false);
+  // The click that took the focus can be on the icon itself, and its message can come late.
+  toggle();
+  assert.equal(isOpen(), false);
+  toggle();
+  assert.equal(isOpen(), true);
+});
+
 test('the menu closes with a second click, and when the focus goes elsewhere', (t) => {
   const { page, isOpen, toggle } = openViewConfigs(t, { names: [] });
   toggle();

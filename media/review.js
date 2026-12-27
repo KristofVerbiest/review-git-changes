@@ -909,16 +909,20 @@ function createMenuButton(iconName, label, message) {
 }
 
 function closeViewConfigs() {
+  clearTimeout(focusLostTimer);
   viewConfigMenu.hidden = true;
 }
 
-/** When the menu closed because it lost the focus. */
+/** When the menu lost the focus, which closes it. */
 let focusLostAt = -Infinity;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let focusLostTimer;
 
 function toggleViewConfigs() {
   // A click on the icon in the title bar first takes the focus, which already closes the menu.
   const isJustClosed = performance.now() - focusLostAt < 500;
   if (!viewConfigMenu.hidden || isJustClosed) {
+    focusLostAt = -Infinity;
     closeViewConfigs();
     return;
   }
@@ -930,8 +934,18 @@ function toggleViewConfigs() {
 viewConfigMenu.addEventListener('focusout', (event) => {
   const next = /** @type {Node | null} */ (event.relatedTarget);
   if (viewConfigMenu.hidden || viewConfigMenu.contains(next)) return;
-  closeViewConfigs();
   focusLostAt = performance.now();
+  if (next) {
+    closeViewConfigs();
+    return;
+  }
+  // VS Code can take the focus and give it back while it opens the view, so wait for that.
+  clearTimeout(focusLostTimer);
+  focusLostTimer = setTimeout(closeViewConfigs, 200);
+});
+viewConfigMenu.addEventListener('focusin', () => {
+  clearTimeout(focusLostTimer);
+  focusLostAt = -Infinity;
 });
 viewConfigMenu.addEventListener('keydown', (event) => {
   const rows = [...viewConfigMenu.querySelectorAll('.menu-row')];
