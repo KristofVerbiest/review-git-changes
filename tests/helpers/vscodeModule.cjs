@@ -32,7 +32,7 @@ class EventEmitter {
 }
 
 // Shared by the compiled extension modules, so openView() in vscodeStub.cjs resets it for each test.
-const host = { root: '', repository: undefined, commands: [], errors: [], answer: undefined, questions: [], textDocuments: [], progressBars: 0 };
+const host = { root: '', repository: undefined, commands: [], errors: [], answer: undefined, questions: [], textDocuments: [], progressBars: 0, watchers: new Map() };
 const vscode = {
   Disposable: class { dispose() {} },
   EventEmitter,
@@ -42,6 +42,7 @@ const vscode = {
   RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
   Uri,
   Range,
+  MarkdownString: class { constructor(value) { this.value = value; } },
   CommentMode: { Editing: 0, Preview: 1 },
   CommentThreadCollapsibleState: { Collapsed: 0, Expanded: 1 },
   CommentThreadState: { Unresolved: 0, Resolved: 1 },
@@ -83,9 +84,10 @@ const vscode = {
   workspace: {
     get workspaceFolders() { return [{ name: 'test', uri: Uri.file(host.root) }]; },
     getWorkspaceFolder: () => undefined,
-    createFileSystemWatcher: () => {
-      host.fileChanged = new EventEmitter();
-      const { event } = host.fileChanged;
+    createFileSystemWatcher: ({ pattern }) => {
+      const fileChanged = new EventEmitter();
+      host.watchers.set(pattern, fileChanged);
+      const { event } = fileChanged;
       return { onDidChange: event, onDidCreate: () => {}, onDidDelete: () => {}, dispose() {} };
     },
     get textDocuments() { return host.textDocuments; },

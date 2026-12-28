@@ -8,7 +8,7 @@ import type { FileContents } from '../git/fileContents';
 import type { ReviewCommentController } from './reviewComments';
 import type { Review } from '../review/reviewSession';
 import type { ReviewTarget } from '../storage/reviewIdentity';
-import type { ReviewStorage } from '../storage/reviewStorage';
+import type { CommentFiles } from '../storage/commentFiles';
 import { getFileNodes } from '../review/reviewTree';
 
 export const diffScheme = 'review-git-changes-diff';
@@ -51,7 +51,7 @@ export interface LoadedReview {
 export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Disposable {
   constructor(
     private readonly comments: ReviewCommentController,
-    private readonly storage: ReviewStorage,
+    private readonly commentFiles: CommentFiles,
     /** Loads a review again, for a diff that VS Code restored. */
     private readonly loadReview: (target: ReviewTarget) => Promise<LoadedReview>,
   ) {}
@@ -141,9 +141,18 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
       const change = changes.get(getDocumentId(document));
       if (change) {
         this.updateContent(document, review.contents.get(change));
+        // Another branch can be checked out since the document was opened.
+        this.allowComments(document, review);
       }
     }
     this.showComments(review.key);
+  }
+
+  /** Shows the comments as they are stored now, in the open documents of every review. */
+  refreshComments(): void {
+    for (const reviewKey of this.reviews.keys()) {
+      this.showComments(reviewKey);
+    }
   }
 
   /** Places the threads of a review, using the text of documents that are being edited. */
@@ -166,8 +175,13 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
       ...change,
       beforeContent: getContent(change, 'before'),
       afterContent: getContent(change, 'after'),
+      isUnknown: !review.contents.has(change),
     }));
-    const placements = placeThreads(this.storage.getThreads(review.key), current);
+    const placements = placeThreads(
+      this.commentFiles.getThreads(review.repositoryPath),
+      current,
+      review.commentBranches,
+    );
     return new Map(changes.flatMap((change, index) => {
       const threads = placements.get(current[index]);
       return threads ? [[change, threads] as const] : [];
@@ -270,8 +284,18 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     };
     this.documents.set(uri.toString(), document);
     this.updateContent(document, review.contents.get(change));
-    this.comments.attach(uri, { ...document, getText: () => this.getText(uri) });
+    this.allowComments(document, review);
     return uri;
+  }
+
+  private allowComments({ uri, path: filePath, side }: ReviewDocument, review: Review): void {
+    this.comments.attach(uri, {
+      repositoryPath: review.repositoryPath,
+      branch: review.branch,
+      path: filePath,
+      side,
+      getText: () => this.getText(uri),
+    });
   }
 
   private updateContent(document: ReviewDocument, contents: FileContents | undefined): void {

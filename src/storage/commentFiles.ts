@@ -1,0 +1,203 @@
+import { mkdir, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  formatCommentFile,
+  parseCommentFile,
+  type CommentFile,
+  type CommentThread,
+} from '../core/commentFile';
+import { ignoreMissing, viewConfigFolder } from './viewConfigFiles';
+
+/** The folder with a file for each comment thread. It is the only place where threads are stored. */
+export const commentFolder = `${viewConfigFolder}/comments`;
+export const commentExtension = '.md';
+
+/** Makes Git ignore the folder that it is in, including itself. */
+const ignoreFile = '.gitignore';
+const ignoreText = '*\n';
+
+interface LoadedComments {
+  readonly threads: readonly CommentThread[];
+  /** Files that are not understood, with their path in the repository. */
+  readonly unreadable: readonly string[];
+}
+
+/**
+ * The comment threads of repositories. People and agents can change the files too, so a file is
+ * read again just before it is changed. The ID of a thread is the name of its file.
+ */
+export class CommentFiles {
+  private readonly loaded = new Map<string, LoadedComments>();
+  /** Reads and writes are done one by one, so that an old result cannot replace a newer one. */
+  private queue: Promise<unknown> = Promise.resolve();
+
+  /** Returns all threads in a repository, as they were last loaded or changed. */
+  getThreads(repositoryPath: string): readonly CommentThread[] {
+    return this.loaded.get(repositoryPath)?.threads ?? [];
+  }
+
+  getUnreadable(repositoryPath: string): readonly string[] {
+    return this.loaded.get(repositoryPath)?.unreadable ?? [];
+  }
+
+  /** Reads the files again, and returns whether anything changed. */
+  load(repositoryPath: string): Promise<boolean> {
+    return this.enqueue(async () => {
+      const previous = this.loaded.get(repositoryPath);
+      const loaded = await readComments(repositoryPath);
+      this.loaded.set(repositoryPath, loaded);
+      return JSON.stringify(previous) !== JSON.stringify(loaded);
+    });
+  }
+
+  /** Creates the file of a new thread. */
+  add(repositoryPath: string, file: CommentFile): Promise<CommentThread> {
+    return this.enqueue(async () => {
+      await createFolder(repositoryPath);
+      const name = getFileName(file);
+      for (let number = 1; ; number++) {
+        const id = number === 1 ? name : `${name}-${number}`;
+        try {
+          await writeFile(getFilePath(repositoryPath, id), formatCommentFile(file), { flag: 'wx' });
+        } catch (error) {
+          if (hasCode(error, 'EEXIST')) {
+            continue;
+          }
+          throw error;
+        }
+        const thread = { ...file, id };
+        this.replace(repositoryPath, [id], [thread]);
+        return thread;
+      }
+    });
+  }
+
+  /** Changes what is in the file of a thread now. Rejects when that is gone or not understood. */
+  update(
+    repositoryPath: string,
+    id: string,
+    change: (thread: CommentThread) => CommentFile,
+  ): Promise<CommentThread> {
+    return this.enqueue(async () => {
+      const filePath = getFilePath(repositoryPath, id);
+      const text = await ignoreMissing(readFile(filePath, 'utf8'));
+      if (text === undefined) {
+        throw new Error('Comment not found');
+      }
+      const current = parseCommentFile(text);
+      if (!current) {
+        throw new Error(`Cannot read "${commentFolder}/${id}${commentExtension}"`);
+      }
+      const thread = { ...change({ ...current, id }), id };
+      await writeFile(filePath, formatCommentFile(thread));
+      this.replace(repositoryPath, [id], [thread]);
+      return thread;
+    });
+  }
+
+  /** Deletes the files of threads, and the folder when nothing is left in it. */
+  remove(repositoryPath: string, ids: readonly string[]): Promise<void> {
+    return this.enqueue(async () => {
+      for (const id of ids) {
+        await rm(getFilePath(repositoryPath, id), { force: true });
+        this.replace(repositoryPath, [id], []);
+      }
+      await removeEmptyFolder(repositoryPath);
+    });
+  }
+
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(task);
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  private replace(
+    repositoryPath: string,
+    ids: readonly string[],
+    threads: readonly CommentThread[],
+  ): void {
+    const others = this.getThreads(repositoryPath).filter(({ id }) => !ids.includes(id));
+    this.loaded.set(repositoryPath, {
+      threads: [...others, ...threads].sort((left, right) => compareNames(left.id, right.id)),
+      unreadable: this.getUnreadable(repositoryPath),
+    });
+  }
+}
+
+async function readComments(repositoryPath: string): Promise<LoadedComments> {
+  let names: string[];
+  try {
+    names = await ignoreMissing(readdir(path.join(repositoryPath, commentFolder))) ?? [];
+  } catch {
+    return { threads: [], unreadable: [commentFolder] };
+  }
+  const threads: CommentThread[] = [];
+  const unreadable: string[] = [];
+  const ids = names
+    .filter((name) => name.endsWith(commentExtension))
+    .map((name) => name.slice(0, -commentExtension.length))
+    .sort(compareNames);
+  for (const id of ids) {
+    // A file that was deleted in the meantime is left out.
+    const text = await ignoreMissing(readFile(getFilePath(repositoryPath, id), 'utf8'))
+      .catch(() => '');
+    const file = text === undefined ? undefined : parseCommentFile(text);
+    if (file) {
+      threads.push({ ...file, id });
+    } else if (text !== undefined) {
+      unreadable.push(`${commentFolder}/${id}${commentExtension}`);
+    }
+  }
+  return { threads, unreadable };
+}
+
+async function createFolder(repositoryPath: string): Promise<void> {
+  const folder = path.join(repositoryPath, commentFolder);
+  await mkdir(folder, { recursive: true });
+  try {
+    await writeFile(path.join(folder, ignoreFile), ignoreText, { flag: 'wx' });
+  } catch (error) {
+    if (!hasCode(error, 'EEXIST')) {
+      throw error;
+    }
+  }
+}
+
+/** Failing to clean up is not a problem: Git ignores the folder. */
+async function removeEmptyFolder(repositoryPath: string): Promise<void> {
+  const folder = path.join(repositoryPath, commentFolder);
+  const ignorePath = path.join(folder, ignoreFile);
+  try {
+    const isEmpty = (await readdir(folder)).every((name) => name === ignoreFile);
+    if (isEmpty && await readFile(ignorePath, 'utf8') === ignoreText) {
+      await rm(ignorePath);
+      await rmdir(folder);
+      // This fails when there are view configs, which is what should happen.
+      await rmdir(path.dirname(folder));
+    }
+  } catch {
+    // Nothing to do.
+  }
+}
+
+/** Returns a name that says what the comment is about, such as `cart.ts-17`. */
+function getFileName({ path: commentedPath, startLine }: CommentFile): string {
+  const name = path.posix.basename(commentedPath)
+    // Without spaces, the path is easy to paste in a chat or a terminal.
+    .replace(/[\s<>:"/\\|?*\u0000-\u001f]+/g, '-')
+    .slice(0, 100);
+  return `${name}-${startLine + 1}`;
+}
+
+function getFilePath(repositoryPath: string, id: string): string {
+  return path.join(repositoryPath, commentFolder, `${id}${commentExtension}`);
+}
+
+function compareNames(left: string, right: string): number {
+  return left.localeCompare(right, 'en', { numeric: true });
+}
+
+function hasCode(error: unknown, code: string): boolean {
+  return (error as NodeJS.ErrnoException).code === code;
+}

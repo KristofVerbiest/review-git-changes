@@ -300,8 +300,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
         removed.setAttribute('aria-label', node.removedLines + ' lines removed');
         counts.append(removed);
       }
-      appendCommentCount(detail, node.unresolvedComments, 'unresolved');
-      appendCommentCount(detail, node.resolvedComments, 'resolved');
+      appendCommentCount(detail, node.commentCount);
       detail.append(createOptional(counts), ...statuses);
       row.append(button);
       if (node.canOpenFile) {
@@ -379,14 +378,13 @@ function createStatusBadge(status, description, stagingState) {
 /**
  * @param {HTMLElement} container
  * @param {number} count
- * @param {'resolved' | 'unresolved'} state
  */
-function appendCommentCount(container, count, state) {
+function appendCommentCount(container, count) {
   if (count === 0) return;
   const badge = document.createElement('span');
-  badge.className = 'comment-count ' + state;
-  badge.title = count + ' ' + state;
-  badge.setAttribute('aria-label', badge.title + ' comment' + (count === 1 ? '' : 's'));
+  badge.className = 'comment-count';
+  badge.title = count + ' comment' + (count === 1 ? '' : 's');
+  badge.setAttribute('aria-label', badge.title);
   const icon = document.createElement('span');
   icon.className = 'codicon codicon-comment-discussion';
   icon.setAttribute('aria-hidden', 'true');

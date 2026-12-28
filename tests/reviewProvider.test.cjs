@@ -375,7 +375,7 @@ test('ticks and comments stay visible when another file is committed', async (t)
 
   const [remaining] = view.files();
   assert.equal(remaining.checked, true);
-  assert.equal(remaining.unresolvedComments, 1);
+  assert.equal(remaining.commentCount, 1);
   assert.equal((await view.provider.getReviewComments()).threads.length, 1);
 });
 
@@ -416,7 +416,7 @@ test('follows a checkout, also after a restart, and keeps the comments and diffs
   git('switch', '-q', 'first');
   const restarted = await openView(t, root, context);
   await restarted.waitFor(() => restarted.paths()[0] === 'first.txt', 'the active branch is shown');
-  assert.equal(restarted.files()[0].unresolvedComments, 1);
+  assert.equal(restarted.files()[0].commentCount, 1);
   assert.deepEqual([...view.errors, ...restarted.errors], []);
 });
 
@@ -425,7 +425,7 @@ test('agent tools can read comments before the view is opened', async (t) => {
   write('a.txt', 'changed\n');
   const view = await openView(t, root);
   const { ChangeReviewViewProvider } = require('../out/vscode/reviewProvider.js');
-  const provider = new ChangeReviewViewProvider(createContext(), view.comments, view.storage, view.documents);
+  const provider = new ChangeReviewViewProvider(createContext(), view.comments, view.commentFiles, view.storage, view.documents);
   t.after(() => provider.dispose());
 
   const [first, second] = await Promise.all([
@@ -589,7 +589,7 @@ test('reviews a branch that someone else published, without checking it out', as
   remote.git('commit', '--amend', '-m', 'Feature again');
   await view.provider.refresh();
   await view.waitFor(() => view.paths().includes('late.txt'), 'the new commit is shown');
-  assert.equal(view.files().find(({ path: name }) => name === 'a.txt').unresolvedComments, 1);
+  assert.equal(view.files().find(({ path: name }) => name === 'a.txt').commentCount, 1);
   assert.deepEqual(view.errors, []);
 });
 

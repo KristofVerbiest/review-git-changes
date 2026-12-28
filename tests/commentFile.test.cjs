@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { formatCommentFile, parseCommentFile } = require('../out/core/commentFile.js');
+const { formatCommentFile, getEndLine, getLastUserCommentIndex, parseCommentFile } = require('../out/core/commentFile.js');
 const { createAnchor } = require('../out/core/threadAnchor.js');
 
 const hint = '<!-- Write your reply here. Leave the rest of this file as it is, and do not delete it. -->';
@@ -133,6 +133,8 @@ test('refuses a file that it does not understand completely', () => {
     '',
     'Some notes',
     text.replace('# src/cart/cart.ts:3', '# Comment'),
+    ...['../cart.ts', '/cart.ts', 'src/../../cart.ts', 'C:/cart.ts', '..\\cart.ts']
+      .map((outside) => text.replace('src/cart/cart.ts', () => outside)),
     text.replace('Review: branch feature/discounts', ''),
     text.replace('Review: branch feature/discounts', '$&\nStatus: fixed'),
     text.replace('Review: branch feature/discounts', '$&\nSide: before the change\nStatus: fixed'),
@@ -146,4 +148,10 @@ test('refuses a file that it does not understand completely', () => {
     assert.notEqual(damaged, text);
     assert.equal(parseCommentFile(damaged), undefined, damaged);
   }
+});
+
+test('knows the last commented line, and which comment the user can edit', () => {
+  assert.equal(getEndLine(createFile({ startLine: 1, anchor: createAnchor(code, 1, 3) })), 3);
+  assert.equal(getLastUserCommentIndex([you('a'), agent('b'), you('c'), agent('d')]), 2);
+  assert.equal(getLastUserCommentIndex([agent('a')]), -1);
 });

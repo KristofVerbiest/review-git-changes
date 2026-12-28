@@ -20,8 +20,7 @@ function file(path, properties = {}) {
     status: 'modified',
     showStagingState: false,
     canOpenFile: true,
-    unresolvedComments: 0,
-    resolvedComments: 0,
+    commentCount: 0,
     ...properties,
   };
 }
@@ -461,7 +460,7 @@ test('shows the status, staging state, lines and comments of a file', (t) => {
   const page = openTree(t, [directory(
     '',
     file('a.txt', { status: 'added', stagingState: 'untracked', addedLines: 3, removedLines: 0 }),
-    file('b.txt', { stagingState: 'staged', showStagingState: true, removedLines: 2, unresolvedComments: 1, resolvedComments: 2 }),
+    file('b.txt', { stagingState: 'staged', showStagingState: true, removedLines: 2, commentCount: 1 }),
   )]);
   const text = (selector) => [...page.document.querySelectorAll(selector)].map((element) => element.textContent);
 
@@ -471,8 +470,7 @@ test('shows the status, staging state, lines and comments of a file', (t) => {
   assert.deepEqual(text(`${row('b.txt')} .status`), ['M']);
   assert.deepEqual(text(`${row('b.txt')} .line-count`), ['↓ 2']);
   assert.deepEqual(text(`${row('b.txt')} .staging-badge`), ['staged']);
-  assert.deepEqual(text(`${row('b.txt')} .comment-count.unresolved`), ['1']);
-  assert.deepEqual(text(`${row('b.txt')} .comment-count.resolved`), ['2']);
+  assert.deepEqual(text(`${row('b.txt')} .comment-count`), ['1']);
 });
 
 test('shows names as text, not as HTML', (t) => {

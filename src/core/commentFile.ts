@@ -23,6 +23,11 @@ export interface CommentFile {
   readonly comments: readonly WrittenComment[];
 }
 
+/** A comment with its replies. */
+export interface CommentThread extends CommentFile {
+  readonly id: string;
+}
+
 const replyHint = '<!-- Write your reply here. Leave the rest of this file as it is, and do not delete it. -->';
 const beforeSide = 'Side: before the change';
 const noBranch = 'Review: local changes';
@@ -70,11 +75,27 @@ export function parseCommentFile(text: string): CommentFile | undefined {
   const branch = parseBranch(review);
   const code = parseCode(lines.slice(codeStart + 1, codeEnd));
   const comments = parseComments(lines.slice(codeEnd + 1));
-  if (!path || !branch || !code || !comments || unknown.length > 0
+  if (!path || !isInRepository(path) || !branch || !code || !comments || unknown.length > 0
     || (side !== undefined && side !== beforeSide)) {
     return undefined;
   }
   return { path, ...branch, side: side ? 'before' : 'after', ...code, comments };
+}
+
+/** Returns the last commented line, counted from 0. */
+export function getEndLine({ startLine, anchor }: CommentFile): number {
+  return startLine + anchor.lines.length - 1;
+}
+
+/** Returns the index of the last comment of the user, or -1. Only that one can be edited. */
+export function getLastUserCommentIndex(comments: readonly WrittenComment[]): number {
+  return comments.map(({ author }) => author).lastIndexOf('You');
+}
+
+/** Git refuses other paths, and then the whole review could not be loaded. */
+function isInRepository(filePath: string): boolean {
+  return !/^[a-z]:/i.test(filePath)
+    && filePath.split(/[\\/]/).every((part) => part !== '' && part !== '.' && part !== '..');
 }
 
 function formatBranch(branch: string | undefined): string {

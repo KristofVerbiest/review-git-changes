@@ -19,9 +19,9 @@ From fast and isolated to slow and realistic:
 | Level | Proves | Real | Fake | Tests |
 | --- | --- | --- | --- | --- |
 | Static | Both sides of the webview messages agree, and layers are respected | | | `npm run compile`, `layers` |
-| Pure logic | Rules for text, trees, groups, anchors, threads, keys and versions | | | `threadPlacement`, `commentFile`, `diffContent`, `renames`, `repository`, `reviewCommentState`, `reviewGroups`, `reviewIdentity`, `reviewTree`, `version`, `viewConfig`, `workspaceDifference` |
+| Pure logic | Rules for text, trees, groups, anchors, threads, keys and versions | | | `threadPlacement`, `commentFile`, `diffContent`, `renames`, `repository`, `reviewGroups`, `reviewIdentity`, `reviewTree`, `version`, `viewConfig`, `workspaceDifference` |
 | Webview script | The view shows what it receives, and reports what the user does | The script and HTML of the view | Browser (jsdom), the extension | `webview` |
-| Storage | What is stored, refused and deleted | Files | VS Code storage | `reviewStorage`, `viewConfigFiles` |
+| Storage | What is stored, refused and deleted | Files | VS Code storage | `commentFiles`, `reviewStorage`, `viewConfigFiles` |
 | Git | Git's output is understood correctly | Git, files | | `branchBase`, `comparison`, `lineChanges` |
 | Session | Loads, refreshes and fetches that overlap | | Git engine, storage | `reviewSession` |
 | Extension | The parts work together, from message to view, diff and storage | Git, files | VS Code | `reviewProvider`, `reviewDocuments`, `reviewPersistence` |

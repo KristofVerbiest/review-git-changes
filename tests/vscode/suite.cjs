@@ -1,7 +1,7 @@
 // Runs inside VS Code. The tests build on each other, in this order.
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
+const { appendFileSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
 const { choose, openCommentBox, runSteps, user, waitFor, waitForComment } = require('./client.cjs');
@@ -53,7 +53,30 @@ const tests = {
     // The comment box uses the line endings of the system.
     assert.deepEqual(thread.comments.map(({ body }) => body.replaceAll('\r\n', '\n')), ['First\nSecond']);
     await waitFor('the comment is counted in the view', () =>
-      user('evaluateInView', `Boolean(${row}.querySelector('.comment-count.unresolved'))`));
+      user('evaluateInView', `Boolean(${row}.querySelector('.comment-count'))`));
+  },
+
+  async 'a reply that is written in the file of a comment appears in the diff'() {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const folder = path.join(root, '.review-git-changes', 'comments');
+    const [name] = readdirSync(folder).filter((file) => file.endsWith('.md'));
+    const file = path.join(folder, name);
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).includes('.review-git-changes'), false);
+
+    // Two paragraphs with a list and code show that it is drawn as Markdown.
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/<!--.*-->/, 'Because of `this`:\n\n- one\n- two'));
+    const comments = `[...document.querySelectorAll('.review-widget .review-comment')]`;
+    await waitFor('the reply is shown as Markdown', () => user('evaluateInWindow', `
+      ${comments}.length === 2 && ${comments}[1].querySelectorAll('.comment-body li').length === 2
+        && ${comments}[1].querySelector('.comment-body code')?.textContent === 'this'`));
+
+    await user('evaluateInWindow', `${comments}[0].querySelector('.codicon-edit').click() ?? true`);
+    await waitFor('the comment can be edited', async () => (await user('getFocusedComment'))?.startsWith('First'));
+    // The cursor is at the end of the comment.
+    await user('typeText', ', changed');
+    await user('evaluateInWindow', `[...document.querySelectorAll('.review-widget .edit-container .monaco-button')].find((button) => button.textContent === 'Save').click() ?? true`);
+    await waitFor('the change is stored', () => readFileSync(file, 'utf8').includes('Second, changed'));
+    assert.match(readFileSync(file, 'utf8'), /## Agent\n\nBecause of `this`:/);
   },
 
   async 'a new view config is opened, and its groups follow the file, also when Git ignores it'() {

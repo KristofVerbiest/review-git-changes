@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const { existsSync, readFileSync, writeFileSync } = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 const { createRepository } = require('./helpers/gitRepository.cjs');
 const { createContext, openView } = require('./helpers/vscodeStub.cjs');
@@ -30,12 +32,12 @@ test('comments are still there after a commit and a reload', async (t) => {
   write('a.txt', lines(...original, 'one more'));
   const second = await openView(t, root, context);
 
-  assert.equal(second.files()[0].unresolvedComments, 1);
+  assert.equal(second.files()[0].commentCount, 1);
   await second.open(second.files()[0]);
   assert.deepEqual(second.threads.map(({ range }) => range.start.line), [2]);
 });
 
-test('files with open comments are listed when they are no longer changed', async (t) => {
+test('files with comments are listed when they are no longer changed', async (t) => {
   const { root, commitAll } = createChangedRepository(t);
   const view = await openView(t, root);
   await view.addComment(view.files()[0], 2);
@@ -49,7 +51,7 @@ test('files with open comments are listed when they are no longer changed', asyn
   assert.deepEqual(group.children.map(({ path, status }) => [path, status]), [['a.txt', 'unchanged']]);
   await view.open(group.children[0]);
   const shownThread = view.threads.find(({ range }) => range.start.line === 2);
-  await view.comments.setResolved(shownThread, true);
+  await view.comments.resolve(shownThread);
   assert.deepEqual(view.shown.nodes, []);
 });
 
@@ -77,7 +79,7 @@ test('staging a file keeps its comments and its tick', async (t) => {
 
   git('add', 'a.txt');
   await refresh(view, () => view.files()[0].stagingState === 'staged', 'the file is staged');
-  assert.equal(view.files()[0].unresolvedComments, 1);
+  assert.equal(view.files()[0].commentCount, 1);
   assert.equal(view.files()[0].checked, true);
 });
 
@@ -107,7 +109,7 @@ test('a comment follows its line and becomes outdated when the line is removed',
 
   write('a.txt', lines(...original.filter((line) => !line.includes('problem'))));
   await refresh(view, () => view.files()[0].addedLines === 4, 'the line is removed');
-  assert.equal(view.files()[0].unresolvedComments, 1);
+  assert.equal(view.files()[0].commentCount, 1);
   await view.open(view.files()[0]);
   assert.match(view.threads.at(-1).label, /^Outdated.*gamma problem/);
 
@@ -134,7 +136,7 @@ test('comments in a branch review survive a new commit on the branch', async (t)
   write('a.txt', lines('new first', ...original));
   commitAll('Second');
   const second = await openBranchReview();
-  assert.equal(second.files()[0].unresolvedComments, 1);
+  assert.equal(second.files()[0].commentCount, 1);
   await second.open(second.files()[0]);
   assert.equal(second.threads[0].range.start.line, 3);
 });
@@ -152,11 +154,11 @@ test('a branch review keeps its comments when the base changes', async (t) => {
   git('remote', 'add', 'origin', 'https://example.invalid/x.git');
   git('update-ref', 'refs/remotes/origin/main', 'main');
   await refresh(view, () => view.shown.controls.base?.name === 'origin/main', 'the remote is used');
-  await view.waitFor(() => view.files()[0]?.unresolvedComments === 1, 'the comment is shown');
+  await view.waitFor(() => view.files()[0]?.commentCount === 1, 'the comment is shown');
 
   view.send({ type: 'chooseBase', ref: 'refs/heads/main' });
   await view.waitFor(() => view.shown.controls.base?.name === 'main', 'the chosen base is used');
-  await view.waitFor(() => view.files()[0]?.unresolvedComments === 1, 'the comment is shown');
+  await view.waitFor(() => view.files()[0]?.commentCount === 1, 'the comment is shown');
 
   view.send({ type: 'chooseBase' });
   await view.waitFor(() => view.shown.controls.base?.name === 'origin/main', 'the choice is undone');
@@ -176,48 +178,171 @@ test('a reply is shown in every open document with the thread', async (t) => {
   const [{ id }] = (await view.provider.getReviewComments()).threads;
   await view.provider.replyToReviewComment(id, 'Done');
   assert.deepEqual(view.threads.map((thread) => thread.comments.length), [2, 2]);
-  view.comments.startEdit(view.threads[0].comments[0]);
-  assert.equal(view.threads[0].comments[0].contextValue, 'editing');
 });
 
-test('deletes the comments of only this review, or of the whole workspace', async (t) => {
+test('deletes the comments of only this review, or of the whole repository', async (t) => {
   const { root, git, write, commitAll } = createChangedRepository(t);
   git('checkout', '-q', '-b', 'feature');
   commitAll('First');
   write('a.txt', lines(...original, 'one more'));
+  write('b.txt', lines('new'));
   const view = await openView(t, root);
   await view.provider.deleteComments('review');
   assert.deepEqual(view.questions.splice(0), ['No comments in this review']);
 
-  const show = async (mode) => {
-    view.send({ type: 'mode', mode });
-    await view.waitFor(() => view.shown.controls.mode === mode && view.files().length === 1, `${mode} is shown`);
-  };
   await view.addComment(view.files()[0], 1);
   await view.addComment(view.files()[0], 2);
-  await view.comments.setResolved(view.threads[0], true);
-  await show('branch');
-  await view.addComment(view.files()[0], 3);
-  await show('local');
-  assert.equal(view.threads.length, 3);
+  git('checkout', '-q', '-b', 'other');
+  await refresh(view, () => view.shown.controls.activeBranch === 'other', 'another branch is active');
+  await view.addComment(view.files()[1], 0);
+  write('a.txt', lines('something else'));
+  await refresh(view, () => view.files()[0].commentCount === 0, 'the code of the other branch is gone');
 
   await view.provider.deleteComments('review');
-  assert.match(view.questions.pop(), /^Delete 2 comments in this review\? 1 unresolved\./);
-  assert.equal(view.threads.length, 3);
-
+  assert.match(view.questions.pop(), /^Delete 1 comment in this review\?/);
+  assert.equal(view.commentFiles.getThreads(root).length, 3);
   view.answer('Delete');
   await view.provider.deleteComments('review');
-  assert.equal(view.files()[0].unresolvedComments, 0);
-  assert.equal(view.files()[0].resolvedComments, 0);
-  assert.equal(view.threads.length, 1);
-  await show('branch');
-  assert.equal(view.files()[0].unresolvedComments, 1);
+  assert.deepEqual(view.commentFiles.getThreads(root).map(({ branch }) => branch), ['feature', 'feature']);
 
-  await show('local');
-  await view.provider.deleteComments('workspace');
-  assert.match(view.questions.pop(), /^Delete 1 comment in this workspace\?/);
+  await view.provider.deleteComments('repository');
+  assert.match(view.questions.pop(), /^Delete all 2 comments in this repository\?/);
+  assert.deepEqual(view.commentFiles.getThreads(root), []);
   assert.deepEqual(view.threads, []);
-  await show('branch');
-  assert.equal(view.files()[0].unresolvedComments, 0);
   assert.deepEqual(view.errors, []);
+});
+
+const commentPath = (root, name) => path.join(root, '.review-git-changes', 'comments', name);
+const hint = /<!-- Write your reply here.*-->/;
+/** Writes in the file of a comment, as an agent does. */
+function writeReply(view, root, name, reply) {
+  const file = commentPath(root, name);
+  writeFileSync(file, readFileSync(file, 'utf8').replace(hint, () => reply));
+  view.commentFileChanged();
+}
+const bodies = (thread) => thread.comments.map(({ body }) => body.value ?? body);
+
+test('a comment is a file that Git does not see, until it is resolved', async (t) => {
+  const { root, git } = createChangedRepository(t);
+  const view = await openView(t, root);
+  const thread = await view.addComment(view.files()[0], 2, 'Why?');
+  const text = readFileSync(commentPath(root, 'a.txt-3.md'), 'utf8');
+  assert.match(text, /^# a\.txt:3\n\nReview: branch main\n/);
+  assert.match(text, /^> 3 \| gamma problem$/m);
+  assert.equal(git('status', '--porcelain'), 'M a.txt');
+
+  await view.comments.resolve(thread);
+  assert.equal(existsSync(path.join(root, '.review-git-changes')), false);
+  assert.equal(view.files()[0].commentCount, 0);
+  assert.deepEqual(view.threads, []);
+});
+
+test('a reply that an agent writes in the file appears in the open diff', async (t) => {
+  const { root } = createChangedRepository(t);
+  const view = await openView(t, root);
+  const thread = await view.addComment(view.files()[0], 2, 'Why?');
+
+  writeReply(view, root, 'a.txt-3.md', 'Because `gamma`.');
+  await view.waitFor(() => thread.comments.length === 2, 'the reply is shown');
+  assert.deepEqual(bodies(thread), ['Why?', 'Because `gamma`.']);
+  assert.equal(thread.comments[1].author.name, 'Agent');
+
+  await view.comments.addComment({ thread, text: 'Fine' });
+  assert.deepEqual(bodies(thread), ['Why?', 'Because `gamma`.', 'Fine']);
+  writeReply(view, root, 'a.txt-3.md', 'Thanks');
+  await view.waitFor(() => thread.comments.length === 4, 'the second reply is shown');
+  assert.equal(view.threads.length, 1);
+  assert.deepEqual(view.errors, []);
+});
+
+test('a reply does not disturb the user who is editing a comment', async (t) => {
+  const { root } = createChangedRepository(t);
+  const view = await openView(t, root);
+  const thread = await view.addComment(view.files()[0], 2, 'Why?');
+  view.comments.startEdit(thread.comments[0]);
+  const [editing] = thread.comments;
+  assert.equal(editing.contextValue, 'editing');
+
+  writeReply(view, root, 'a.txt-3.md', 'Because');
+  await view.waitFor(() => thread.comments.length === 2, 'the reply is shown');
+  assert.equal(thread.comments[0], editing);
+
+  // VS Code puts the new text in the same object.
+  editing.body = 'Why so?';
+  await view.comments.saveEdit(editing);
+  assert.deepEqual(bodies(thread), ['Why so?', 'Because']);
+  assert.match(readFileSync(commentPath(root, 'a.txt-3.md'), 'utf8'), /Why so\?\n\n## Agent\n\nBecause/);
+
+  view.comments.startEdit(thread.comments[0]);
+  thread.comments[0].body = 'Never mind';
+  view.comments.cancelEdit(thread.comments[0]);
+  assert.deepEqual(bodies(thread), ['Why so?', 'Because']);
+});
+
+test('uses a reply that was not noticed yet, instead of overwriting it', async (t) => {
+  const { root } = createChangedRepository(t);
+  const view = await openView(t, root);
+  const thread = await view.addComment(view.files()[0], 2, 'Why?');
+  const file = commentPath(root, 'a.txt-3.md');
+  writeFileSync(file, readFileSync(file, 'utf8').replace(hint, 'Because'));
+  await view.comments.addComment({ thread, text: 'Any news?' });
+  assert.deepEqual(bodies(thread), ['Why?', 'Because', 'Any news?']);
+});
+
+test('says that a file cannot be read, and does not overwrite it', async (t) => {
+  const { root } = createChangedRepository(t);
+  const view = await openView(t, root);
+  const thread = await view.addComment(view.files()[0], 2, 'Why?');
+  const file = commentPath(root, 'a.txt-3.md');
+  const text = readFileSync(file, 'utf8');
+  const damaged = text.replace('Review:', 'Status: fixed\nReview:');
+  writeFileSync(file, damaged);
+  await assert.rejects(view.comments.addComment({ thread, text: 'More' }), /Cannot read .*a\.txt-3\.md/);
+  assert.equal(readFileSync(file, 'utf8'), damaged);
+
+  view.commentFileChanged();
+  await view.waitFor(() => view.shown.warning, 'the problem is shown');
+  assert.deepEqual(view.shown.warning, {
+    text: 'Could not read a comment',
+    details: '.review-git-changes/comments/a.txt-3.md',
+  });
+  writeFileSync(file, text);
+  view.commentFileChanged();
+  await view.waitFor(() => !view.shown.warning && view.files()[0].commentCount === 1, 'it is readable again');
+});
+
+test('a comment stays after a commit and in a new branch, but not where its code is gone', async (t) => {
+  const { root, git, write, commitAll } = createChangedRepository(t);
+  const view = await openView(t, root);
+  await view.addComment(view.files()[0], 2);
+
+  git('switch', '-q', '-c', 'feature');
+  await refresh(view, () => view.shown.controls.activeBranch === 'feature', 'the branch is active');
+  assert.equal(view.files()[0].commentCount, 1);
+
+  commitAll('Commit the change');
+  view.send({ type: 'mode', mode: 'branch' });
+  await view.waitFor(() => view.shown.controls.mode === 'branch' && view.files().length === 1, 'the branch is shown');
+  assert.equal(view.files()[0].commentCount, 1);
+
+  write('a.txt', lines('something else'));
+  commitAll('Replace the code');
+  await refresh(view, () => view.files()[0]?.addedLines === 1, 'the new commit is shown');
+  assert.equal(view.files()[0].commentCount, 0);
+});
+
+test('a reply is shown in the diff of another review than the one in the view', async (t) => {
+  const { root, git, write, commitAll } = createChangedRepository(t);
+  git('checkout', '-q', '-b', 'feature');
+  commitAll('First');
+  write('b.txt', lines('new'));
+  const view = await openView(t, root);
+  view.send({ type: 'mode', mode: 'branch' });
+  await view.waitFor(() => view.paths()[0] === 'a.txt', 'the branch is shown');
+  const thread = await view.addComment(view.files()[0], 2, 'Why?');
+  view.send({ type: 'mode', mode: 'local' });
+  await view.waitFor(() => view.paths()[0] === 'b.txt', 'the local changes are shown');
+
+  writeReply(view, root, 'a.txt-3.md', 'Because');
+  await view.waitFor(() => thread.comments.length === 2, 'the reply is shown');
 });

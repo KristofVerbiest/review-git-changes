@@ -1,11 +1,17 @@
 import * as vscode from 'vscode';
-import type { StoredReviewCommentThread } from '../core/reviewCommentState';
+import type { WrittenComment } from '../core/commentFile';
 
 /** A comment thread at its current place, as shown to agents. */
-export interface ReviewCommentReport extends Omit<StoredReviewCommentThread, 'anchor'> {
+export interface ReviewCommentReport {
+  readonly id: string;
+  readonly path: string;
+  readonly side: 'before' | 'after';
+  readonly startLine: number;
+  readonly endLine: number;
   /** The lines as they were when the comment was added. */
-  readonly code?: string;
+  readonly code: string;
   readonly outdated: boolean;
+  readonly comments: readonly WrittenComment[];
 }
 
 export interface ReviewCommentsReport {
@@ -16,14 +22,8 @@ export interface ReviewCommentsReport {
 }
 
 interface ReviewCommentToolHost {
-  getReviewComments(
-    includeResolved?: boolean,
-  ): Promise<ReviewCommentsReport>;
+  getReviewComments(): Promise<ReviewCommentsReport>;
   replyToReviewComment(threadId: string, reply: string): Promise<void>;
-}
-
-interface GetReviewCommentsInput {
-  readonly includeResolved?: boolean;
 }
 
 interface ReplyToReviewCommentInput {
@@ -31,14 +31,14 @@ interface ReplyToReviewCommentInput {
   readonly reply: string;
 }
 
-class GetReviewCommentsTool implements vscode.LanguageModelTool<GetReviewCommentsInput> {
+class GetReviewCommentsTool implements vscode.LanguageModelTool<object> {
   constructor(private readonly host: ReviewCommentToolHost) {}
 
   async invoke(
-    options: vscode.LanguageModelToolInvocationOptions<GetReviewCommentsInput>,
+    _options: vscode.LanguageModelToolInvocationOptions<object>,
     _token: vscode.CancellationToken,
   ): Promise<vscode.LanguageModelToolResult> {
-    const result = await this.host.getReviewComments(options.input.includeResolved);
+    const result = await this.host.getReviewComments();
     const formatted = {
       comparison: result.comparison,
       workspace: result.workspace,
@@ -53,7 +53,7 @@ class GetReviewCommentsTool implements vscode.LanguageModelTool<GetReviewComment
   }
 
   async prepareInvocation(
-    _options: vscode.LanguageModelToolInvocationPrepareOptions<GetReviewCommentsInput>,
+    _options: vscode.LanguageModelToolInvocationPrepareOptions<object>,
     _token: vscode.CancellationToken,
   ): Promise<vscode.PreparedToolInvocation> {
     return { invocationMessage: 'Reading comments' };

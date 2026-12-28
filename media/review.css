@@ -137,9 +137,8 @@ details:not([open]) > summary.group::after { border-radius: 5px; }
 .optional { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-content: flex-start; align-items: center; min-width: 0; height: 22px; overflow: hidden; }
 .optional::before { content: ""; width: 0; height: 22px; }
 .optional > * { flex: 0 0 auto; }
-/* What shrinks most disappears first: line counts, resolved comments, the staging state, open comments. */
+/* What shrinks most disappears first: line counts, the staging state, comments. */
 .optional:has(> .line-counts) { flex-shrink: 1000000000; }
-.optional:has(> .comment-count.resolved) { flex-shrink: 1000000; }
 .optional:has(> .staging-badge) { flex-shrink: 1000; }
 .staging-badge { margin-right: 8px; padding: 0 5px; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); border-radius: 8px; font-size: 0.85em; }
 .status { flex: 0 0 auto; min-width: 12px; margin-right: 12px; text-align: center; font-size: 0.9em; font-weight: 600; opacity: 0.75; }
@@ -152,7 +151,6 @@ details:not([open]) > summary.group::after { border-radius: 5px; }
 .line-counts { display: flex; gap: 6px; margin-right: 8px; font-size: 0.9em; }
 .line-count { white-space: nowrap; }
 .comment-count { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; font-size: 0.9em; }
-.comment-count.unresolved { color: var(--vscode-editorWarning-foreground, var(--vscode-editorInfo-foreground, var(--vscode-descriptionForeground))); }
-.comment-count.resolved { color: var(--vscode-testing-iconPassed, var(--vscode-descriptionForeground)); }
+.comment-count { color: var(--vscode-editorWarning-foreground, var(--vscode-editorInfo-foreground, var(--vscode-descriptionForeground))); }
 .line-count.added { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
 .line-count.removed { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-foreground)); }

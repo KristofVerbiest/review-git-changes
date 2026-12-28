@@ -90,8 +90,8 @@ test('comments follow unsaved edits, and new comments use the unsaved text', asy
   assert.deepEqual(
     threads.map(({ startLine, code, outdated }) => ({ startLine, code, outdated })),
     [
-      { startLine: 4, code: 'gamma problem', outdated: false },
       { startLine: 0, code: 'first', outdated: false },
+      { startLine: 4, code: 'gamma problem', outdated: false },
     ],
   );
 });

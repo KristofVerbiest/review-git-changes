@@ -6,6 +6,7 @@ const { Range, Uri, host } = require('./vscodeModule.cjs');
 const { ReviewCommentController } = require('../../out/vscode/reviewComments.js');
 const { ChangeReviewViewProvider } = require('../../out/vscode/reviewProvider.js');
 const { ReviewDocuments } = require('../../out/vscode/reviewDocuments.js');
+const { CommentFiles } = require('../../out/storage/commentFiles.js');
 const { ReviewStorage } = require('../../out/storage/reviewStorage.js');
 
 function createContext() {
@@ -63,8 +64,9 @@ async function openView(t, root, context = createContext()) {
   };
   let provider;
   const storage = new ReviewStorage(context.workspaceState, context.globalState);
+  const commentFiles = new CommentFiles();
   const comments = new ReviewCommentController(
-    storage,
+    commentFiles,
     {
       createCommentThread: (uri, range, entries) => {
         return createThread(uri, range, entries);
@@ -73,8 +75,8 @@ async function openView(t, root, context = createContext()) {
     },
     () => provider.refreshComments(),
   );
-  const documents = new ReviewDocuments(comments, storage, (target) => provider.loadReview(target));
-  provider = new ChangeReviewViewProvider(context, comments, storage, documents);
+  const documents = new ReviewDocuments(comments, commentFiles, (target) => provider.loadReview(target));
+  provider = new ChangeReviewViewProvider(context, comments, commentFiles, storage, documents);
   t.after(() => provider.dispose());
 
   const shown = { branchList: undefined, controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined, workspaceNotice: undefined, viewConfigs: undefined };
@@ -109,6 +111,7 @@ async function openView(t, root, context = createContext()) {
   const flatten = (nodes) => nodes.flatMap((node) => (node.kind === 'file' ? [node] : flatten(node.children)));
   const view = {
     comments,
+    commentFiles,
     commands: host.commands,
     documents,
     errors: host.errors,
@@ -128,7 +131,9 @@ async function openView(t, root, context = createContext()) {
     read: async (uri) => Buffer.from(await documents.readFile(uri)).toString(),
     repositoryChanged: () => notifyRepositoryChanged(),
     /** Reports that a view config was saved. */
-    viewConfigChanged: () => host.fileChanged.fire(),
+    viewConfigChanged: () => host.watchers.get('.review-git-changes/*.jsonc').fire(),
+    /** Reports that a person or an agent changed the file of a comment. */
+    commentFileChanged: () => host.watchers.get('.review-git-changes/comments/*.md').fire(),
     /** The questions for a text, and the answer to those that follow. The proposal is the default. */
     inputs: host.inputs,
     enter: (text) => { host.input = text; },

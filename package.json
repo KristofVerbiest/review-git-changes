@@ -37,16 +37,10 @@
         "toolReferenceName": "getComments",
         "displayName": "Get Comments",
         "userDescription": "Read the review comments.",
-        "modelDescription": "Read inline comment threads for the active Review Git Changes comparison, including file path, diff side, line number, thread ID, commented code, resolution state, and replies. A thread is outdated when its commented code has changed or was removed; its line number is then an estimate. If no comparison is loaded, loads the one that was open last, or local changes. If the result has a workspace field, the files in the workspace differ from the reviewed code, as it explains. When it says that the workspace is not on the reviewed branch, or that no branch is checked out, do not edit files for these comments without asking the user first. Select a branch comparison in the Review Git Changes view before asking about its comments.",
+        "modelDescription": "Read inline comment threads for the active Review Git Changes comparison, including file path, diff side, line number, thread ID, commented code, and replies. A thread is outdated when its commented code has changed or was removed; its line number is then an estimate. If no comparison is loaded, loads the one that was open last, or local changes. If the result has a workspace field, the files in the workspace differ from the reviewed code, as it explains. When it says that the workspace is not on the reviewed branch, or that no branch is checked out, do not edit files for these comments without asking the user first. Select a branch comparison in the Review Git Changes view before asking about its comments.",
         "canBeReferencedInPrompt": true,
         "inputSchema": {
-          "type": "object",
-          "properties": {
-            "includeResolved": {
-              "type": "boolean",
-              "description": "Include resolved comment threads as well as unresolved ones."
-            }
-          }
+          "type": "object"
         }
       },
       {
@@ -113,15 +107,6 @@
         "title": "Resolve"
       },
       {
-        "command": "reviewGitChanges.reopenComment",
-        "title": "Reopen"
-      },
-      {
-        "command": "reviewGitChanges.deleteThread",
-        "title": "Delete Thread",
-        "icon": "$(trash)"
-      },
-      {
         "command": "reviewGitChanges.editComment",
         "title": "Edit",
         "icon": "$(edit)"
@@ -151,14 +136,6 @@
         },
         {
           "command": "reviewGitChanges.resolveComment",
-          "when": "false"
-        },
-        {
-          "command": "reviewGitChanges.reopenComment",
-          "when": "false"
-        },
-        {
-          "command": "reviewGitChanges.deleteThread",
           "when": "false"
         },
         {
@@ -229,19 +206,9 @@
       ],
       "comments/commentThread/title": [
         {
-          "command": "reviewGitChanges.deleteThread",
-          "group": "navigation@3",
-          "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
-        },
-        {
           "command": "reviewGitChanges.resolveComment",
           "group": "navigation",
-          "when": "commentController == review-git-changes.comments && commentThread == unresolved"
-        },
-        {
-          "command": "reviewGitChanges.reopenComment",
-          "group": "navigation",
-          "when": "commentController == review-git-changes.comments && commentThread == resolved"
+          "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
         }
       ]
     },

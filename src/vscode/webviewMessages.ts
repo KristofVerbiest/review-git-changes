@@ -136,6 +136,5 @@ export type SerializedChangeNode =
     readonly warning?: string;
     /** False when there is no file to open, such as for a submodule. */
     readonly canOpenFile: boolean;
-    readonly unresolvedComments: number;
-    readonly resolvedComments: number;
+    readonly commentCount: number;
   };
