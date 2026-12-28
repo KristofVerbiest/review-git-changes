@@ -4,7 +4,7 @@
   "description": "Review local changes and branches in VS Code: track your progress, comment on lines, and let any AI agent read and answer your comments.",
   "license": "MIT",
   "publisher": "kristofverbiest",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "repository": {
     "type": "git",
     "url": "https://github.com/KristofVerbiest/review-git-changes.git"
