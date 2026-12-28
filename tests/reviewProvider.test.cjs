@@ -675,7 +675,7 @@ test('says that another branch is checked out, also to agents, and opens the rev
   view.send({ type: 'target', targetBranch: 'feature' });
   await view.waitFor(() => view.shown.workspaceNotice, 'the message is shown');
   assert.deepEqual(view.shown.workspaceNotice, {
-    text: 'Your workspace is on main, not on this branch.', offerLocalChanges: false,
+    text: 'Your workspace is not on this branch.', offerLocalChanges: false,
   });
   assert.match((await view.provider.getReviewComments()).workspace, /on main, not on the reviewed branch/);
   assert.equal(await view.read(await open()), 'feature\n');
@@ -697,7 +697,7 @@ test('says that uncommitted changes are not in a branch review', async (t) => {
   view.repositoryChanged();
   await view.waitFor(() => view.shown.workspaceNotice, 'the message is shown');
   assert.deepEqual(view.shown.workspaceNotice, {
-    text: '1 file with uncommitted changes is not included.', offerLocalChanges: true,
+    text: 'Uncommitted changes are not included.', offerLocalChanges: true,
   });
 
   view.send({ type: 'mode', mode: 'local' });

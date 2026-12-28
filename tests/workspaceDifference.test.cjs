@@ -7,7 +7,7 @@ const {
 /** Reviews commit `c2`, and returns what the user and an agent are told. */
 function review(target, workspace) {
   const comparison = { targetRevision: 'c2', files: [], ...target };
-  const difference = findWorkspaceDifference(comparison, workspace && { uncommittedFiles: 0, ...workspace });
+  const difference = findWorkspaceDifference(comparison, workspace && { hasUncommittedChanges: false, ...workspace });
   return {
     notice: getWorkspaceNotice(target, difference),
     agent: describeWorkspaceForAgent(target, difference),
@@ -25,25 +25,25 @@ test('says nothing when the workspace has the reviewed code', () => {
   assert.deepEqual(review(feature, { commit: 'c2' }), nothing);
 });
 
-test('says what is checked out when that is something else', () => {
-  const text = (target, workspace) => review(target, workspace).notice.text;
-  assert.equal(text(feature, { commit: 'c1', branch: 'main' }), 'Your workspace is on main, not on this branch.');
-  assert.equal(text(remote, { commit: 'c1', branch: 'main' }), 'Your workspace is on main, not on this branch.');
-  assert.equal(text(remote, { commit: 'c1', branch: 'feature' }), 'Your workspace is on feature, which differs from origin/feature.');
-  assert.equal(text(feature, { commit: 'c1' }), 'No branch is checked out. Your workspace can differ from this review.');
+test('says that something else is checked out, and tells agents what', () => {
+  const notice = { text: 'Your workspace is not on this branch.', offerLocalChanges: false };
+  const onMain = review(feature, { commit: 'c1', branch: 'main' });
+  assert.deepEqual(onMain.notice, notice);
+  assert.match(onMain.agent, /on main, not on the reviewed branch/);
+  assert.deepEqual(review(remote, { commit: 'c1', branch: 'feature' }).notice, notice);
+  const withoutBranch = review(feature, { commit: 'c1' });
+  assert.deepEqual(withoutBranch.notice, notice);
+  assert.match(withoutBranch.agent, /No branch is checked out/);
 });
 
 test('another branch is more important than uncommitted changes', () => {
-  assert.match(review(feature, { commit: 'c1', branch: 'main', uncommittedFiles: 2 }).notice.text, /on main/);
+  assert.match(review(feature, { commit: 'c1', branch: 'main', hasUncommittedChanges: true }).notice.text, /not on this branch/);
 });
 
-test('counts the files with uncommitted changes', () => {
-  const workspace = { commit: 'c2', branch: 'feature' };
-  assert.deepEqual(review(feature, { ...workspace, uncommittedFiles: 1 }).notice,
-    { text: '1 file with uncommitted changes is not included.', offerLocalChanges: true });
-  const { notice, agent } = review(feature, { ...workspace, uncommittedFiles: 3 });
-  assert.equal(notice.text, '3 files with uncommitted changes are not included.');
-  assert.match(agent, /in 3 files/);
+test('says that uncommitted changes are not in the review', () => {
+  const { notice, agent } = review(feature, { commit: 'c2', branch: 'feature', hasUncommittedChanges: true });
+  assert.deepEqual(notice, { text: 'Uncommitted changes are not included.', offerLocalChanges: true });
+  assert.match(agent, /uncommitted changes that are not in the review/);
 });
 
 test('a new commit on the reviewed branch is not another branch', () => {

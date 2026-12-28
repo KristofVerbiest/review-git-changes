@@ -39,7 +39,7 @@ function createSession(overrides = {}, fetchBranch = async () => {}) {
     findBranchBase: async (branch, chosenRef) => bases.find(({ ref }) => ref === (chosenRef ?? 'refs/heads/main')),
     listAllBranches: async () => bases,
     compareBranches: async (targetBranch, base) => ({ ...comparison('branch', 'branch.txt'), targetBranch, baseBranch: base.name }),
-    readWorkspaceState: async () => ({ commit: 'target', branch: 'feature', uncommittedFiles: 0 }),
+    readWorkspaceState: async () => ({ commit: 'target', branch: 'feature', hasUncommittedChanges: false }),
     readUnchangedFiles: async (filePaths) => filePaths.map((path) => ({ ...change(path), status: 'unchanged' })),
     compareCommit: async (commit) => ({ ...comparison('commit', 'commit.txt'), commit }),
     ...overrides,

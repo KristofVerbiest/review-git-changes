@@ -119,7 +119,7 @@ const tests = {
     await waitFor('the new branch is shown', shows('another'));
     await waitFor('the uncommitted changes are mentioned', () => user('evaluateInView', `(() => {
       const notice = view.querySelector('#workspace-notice');
-      return !notice.hidden && notice.textContent.includes('uncommitted') && !notice.querySelector('button').hidden;
+      return !notice.hidden && notice.textContent.includes('Uncommitted') && !notice.querySelector('button').hidden;
     })()`));
     await user('evaluateInView', `view.querySelector('#workspace-notice button').click() ?? true`);
     await waitFor('the local changes are shown', () => user('evaluateInView', `view.querySelector('#mode').value === 'local' && Boolean(${row})`));
@@ -152,7 +152,7 @@ const tests = {
       await user('evaluateInView', `view.querySelector('#target-branch span').textContent`),
       'origin/feature',
     );
-    assert.match(await user('evaluateInView', `view.querySelector('#workspace-notice').innerText`), /on main, not on this branch/);
+    assert.match(await user('evaluateInView', `view.querySelector('#workspace-notice').innerText`), /not on this branch/);
 
     await user('evaluateInView', `${published}.querySelector('.file').click()`);
     const input = await waitFor('the diff is open', () => {

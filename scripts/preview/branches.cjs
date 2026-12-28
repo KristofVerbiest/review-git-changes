@@ -38,16 +38,16 @@ const controls = {
   hasMoreCommits: false,
 };
 
-/** The message above the files, once with a long name and once with a button. */
+/** The message above the files, without and with a button. */
 const otherBranch = {
   type: 'status',
   message: '',
-  workspaceNotice: { text: `Your workspace is on ${activeBranch}, not on this branch.`, offerLocalChanges: false },
+  workspaceNotice: { text: 'Your workspace is not on this branch.', offerLocalChanges: false },
 };
 const uncommitted = {
   type: 'status',
   message: '',
-  workspaceNotice: { text: '12 files with uncommitted changes are not included.', offerLocalChanges: true },
+  workspaceNotice: { text: 'Uncommitted changes are not included.', offerLocalChanges: true },
 };
 
 module.exports = { branches, controls, otherBranch, uncommitted };
