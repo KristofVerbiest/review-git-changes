@@ -7,7 +7,7 @@ import {
 } from '../core/commentFile';
 import { createAnchor, isAnchorAt, moveLine, splitLines, type TextEdit } from '../core/threadAnchor';
 import type { ThreadPlacement } from '../review/threadPlacement';
-import { getCommentPath, type CommentFiles } from '../storage/commentFiles';
+import { commentFolder, getCommentPath, type CommentFiles } from '../storage/commentFiles';
 
 /** Which stored thread is meant. An ID is only unique in its repository. */
 interface ThreadReference {
@@ -206,15 +206,12 @@ export class ReviewCommentController implements vscode.Disposable {
     if (!reference) {
       throw new Error('Comment not found');
     }
-    const { repositoryPath, id } = reference;
-    const folders = vscode.workspace.workspaceFolders ?? [];
-    // An agent looks for a relative path in the folder that is open.
-    const isRepositoryOpen = folders.length === 1
-      && path.relative(folders[0].uri.fsPath, repositoryPath) === '';
-    const relativePath = getCommentPath(id);
-    await vscode.env.clipboard.writeText(
-      isRepositoryOpen ? relativePath : path.join(repositoryPath, relativePath),
-    );
+    await copyRepositoryPath(reference.repositoryPath, getCommentPath(reference.id));
+  }
+
+  /** Copies the path of the folder with all comments. */
+  async copyFolderPath(repositoryPath: string): Promise<void> {
+    await copyRepositoryPath(repositoryPath, commentFolder);
   }
 
   /** Removes a thread, because the user is done with it. */
@@ -228,10 +225,25 @@ export class ReviewCommentController implements vscode.Disposable {
 
   /** Removes threads with their files. */
   async remove(repositoryPath: string, ids: readonly string[]): Promise<void> {
-    await this.files.remove(repositoryPath, ids);
-    ids.flatMap((id) => this.getLiveThreads({ repositoryPath, id }))
-      .forEach((thread) => this.disposeThread(thread));
-    this.onDidChange();
+    try {
+      await this.files.remove(repositoryPath, ids);
+    } finally {
+      // When this fails halfway, some threads are gone and others are not.
+      const left = new Set(this.files.getThreads(repositoryPath).map(({ id }) => id));
+      ids.filter((id) => !left.has(id))
+        .flatMap((id) => this.getLiveThreads({ repositoryPath, id }))
+        .forEach((thread) => this.disposeThread(thread));
+      this.onDidChange();
+    }
+  }
+
+  /** Puts back the threads that were removed last. */
+  async undoRemove(repositoryPath: string): Promise<void> {
+    try {
+      await this.files.undoRemove(repositoryPath);
+    } finally {
+      this.onDidChange();
+    }
   }
 
   disposeDocument(uri: vscode.Uri): void {
@@ -316,6 +328,17 @@ export class ReviewCommentController implements vscode.Disposable {
     removeFromSet(this.threadsByUri, thread.uri.toString(), thread);
     thread.dispose();
   }
+}
+
+/** Copies a path in a repository, as an agent in the open folder needs it. */
+async function copyRepositoryPath(repositoryPath: string, relativePath: string): Promise<void> {
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  // An agent looks for a relative path in the folder that is open.
+  const isRepositoryOpen = folders.length === 1
+    && path.relative(folders[0].uri.fsPath, repositoryPath) === '';
+  await vscode.env.clipboard.writeText(
+    isRepositoryOpen ? relativePath : path.join(repositoryPath, relativePath),
+  );
 }
 
 function getShownComment(comment: vscode.Comment): ShownComment {

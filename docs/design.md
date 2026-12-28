@@ -130,6 +130,7 @@ What the two sides are in each mode:
 | Comment thread | A comment with its replies, on one side of a file. Called "thread" for short. It exists until the user resolves it |
 | Comment file | The Markdown file with a thread. It says where the comment is, on which branch, and what the code was |
 | Thread anchor | The commented lines and a few lines around them. Stored with the thread, to show it at the right lines after the code changes |
+| Answered thread | A thread whose last comment is from an agent |
 | Outdated thread | A thread whose commented code is gone. It is shown near the lines that were around it |
 
 ### Configuration
@@ -196,6 +197,8 @@ The modules that carry the design. The others support them, and are named after 
 - **`commentFile`** (`core/`): the format of a comment file. Refuses a file that it does not understand completely.
 - **`threadAnchor`** (`core/`): finds commented lines again, and moves lines along with edits.
 - **`threadPlacement`** (`review/`): decides in which files of a review a thread is shown, and where.
+- **`commentSummary`** (`review/`): decides which threads count for a review and which for other branches, and how to
+  say that to the user.
 - **`workspaceDifference`** (`review/`): decides how the workspace differs from the review, and how to say that
   to the user.
 - **`commentFiles`** (`storage/`): owns the comment files. Keeps the threads of a repository in memory, and is the only
@@ -294,6 +297,8 @@ flowchart TD
   the commented code.
 - A thread belongs to the reviews of the branch that it was written on. For local changes, that is the active
   branch. A review of another branch only shows it where a changed file has the commented code.
+- The view counts the threads that belong to the review or are shown in it, and those on other branches apart. A
+  thread is therefore always counted somewhere, also when its branch is gone.
 
 ### An agent answers a comment
 
@@ -317,16 +322,18 @@ sequenceDiagram
   follow the format.
 - The extension only changes a file when the user does something. It then reads the file again first, so that a
   reply that it did not notice yet is kept.
-- A file that is not understood is not shown as a comment and never overwritten. The view says which file it is.
-- The user copies the path of a comment file, and pastes it in the chat with an agent. The extension does not know
+- A file that is not understood is not shown as a comment and never overwritten. The view names it, and opens it as
+  text.
+- The user copies the path of a comment file or of the folder with all of them, and pastes it in the chat with an agent. The extension does not know
   whether an agent is working on it.
 
 ## State
 
 | What | Where | Kept until |
 | --- | --- | --- |
-| Comment threads | A file for each thread, in `.review-git-changes/comments/` in the repository | The user resolves or deletes them |
+| Comment threads | A file for each thread, in `.review-git-changes/comments/` in the repository | The user resolves them |
 | The same threads, as they were last read | `commentFiles`, in memory | A file changes |
+| The files of resolved threads, to undo that | `commentFiles`, in memory | The user undoes it, or VS Code closes |
 | Chosen base of a branch, last opened review with the active branch at that time, active view config | VS Code workspace storage | Another choice |
 | Reviewed files | VS Code global storage | The user removes the tick, or the file changes |
 | Current review and its contents | `reviewSession`, in memory | The next load |
@@ -394,6 +401,9 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
 - **One file for each thread.** The user and an agent then rarely change the same file, and a mistake in one file
   does not affect the others.
 - **A resolved thread is gone.** Comments are reminders for a review that takes minutes. Git has the change itself.
+- **Undo instead of asking for confirmation.** Resolving is done often, so a question each time gets in the way. Undo
+  puts back the file exactly as it was, for the last time that the user resolved something, and then for the time
+  before.
 - **Only the user resolves.** An agent can be wrong about having fixed something.
 - **A thread belongs to a branch, not to a review.** It then stays when local changes are committed.
 - **Find threads by their code, not their line number.** Line numbers are wrong after the

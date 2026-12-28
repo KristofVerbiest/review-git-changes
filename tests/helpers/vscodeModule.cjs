@@ -32,7 +32,7 @@ class EventEmitter {
 }
 
 // Shared by the compiled extension modules, so openView() in vscodeStub.cjs resets it for each test.
-const host = { root: '', folders: undefined, clipboard: '', repository: undefined, commands: [], errors: [], answer: undefined, questions: [], textDocuments: [], progressBars: 0, watchers: new Map() };
+const host = { root: '', folders: undefined, clipboard: '', repository: undefined, commands: [], errors: [], answer: undefined, questions: [], textDocuments: [], shownDocuments: [], progressBars: 0, watchers: new Map() };
 const vscode = {
   Disposable: class { dispose() {} },
   EventEmitter,
@@ -62,6 +62,7 @@ const vscode = {
   },
   window: {
     activeTextEditor: undefined,
+    showTextDocument: async (uri) => { host.shownDocuments.push(uri); },
     showErrorMessage: async (message) => { host.errors.push(message); },
     showInformationMessage: async (message) => { host.questions.push(message); },
     showWarningMessage: async (message, options) => {

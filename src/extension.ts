@@ -53,14 +53,6 @@ export function activate(context: vscode.ExtensionContext): void {
       () => provider.toggleViewConfigMenu(),
     ),
     registerCommentCommand(
-      'reviewGitChanges.deleteReviewComments',
-      () => provider.deleteComments('review'),
-    ),
-    registerCommentCommand(
-      'reviewGitChanges.deleteWorkspaceComments',
-      () => provider.deleteComments('repository'),
-    ),
-    registerCommentCommand(
       'reviewGitChanges.createComment',
       (reply: vscode.CommentReply) => comments.addComment(reply),
     ),
@@ -74,16 +66,7 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     registerCommentCommand(
       'reviewGitChanges.resolveComment',
-      async (thread: vscode.CommentThread) => {
-        const confirmation = await vscode.window.showWarningMessage(
-          'Resolve this comment?',
-          { modal: true, detail: 'This deletes the comment with its replies, and cannot be undone.' },
-          'Resolve',
-        );
-        if (confirmation === 'Resolve') {
-          await comments.resolve(thread);
-        }
-      },
+      (thread: vscode.CommentThread) => comments.resolve(thread),
     ),
     registerCommentCommand(
       'reviewGitChanges.editComment',

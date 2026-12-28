@@ -1,10 +1,11 @@
 /**
  * @import { RenamedPath } from '../src/git/renames'
  * @import { RemoteStatus } from '../src/git/branchBase'
+ * @import { CommentLine } from '../src/review/commentSummary'
  * @import { ComparisonMode, FileChangeStatus, StagingState } from '../src/git/comparison'
  * @import {
- *   BranchList, BranchPurpose, SerializedChangeNode, SerializedTreeNode, ViewConfigList, ViewControls, ViewMessage,
- *   ViewStatus, WebviewMessage,
+ *   BranchList, BranchPurpose, SerializedChangeNode, SerializedTreeNode, ViewComments, ViewConfigList, ViewControls,
+ *   ViewMessage, ViewStatus, WebviewMessage,
  * } from '../src/vscode/webviewMessages'
  */
 
@@ -23,6 +24,11 @@ const viewConfigMenu = /** @type {HTMLElement} */ (document.getElementById('view
 const warning = /** @type {HTMLElement} */ (document.getElementById('warning'));
 const invalidViewConfig = /** @type {HTMLElement} */ (document.getElementById('invalid-view-config'));
 const workspaceNotice = /** @type {HTMLElement} */ (document.getElementById('workspace-notice'));
+const comments = /** @type {HTMLElement} */ (document.getElementById('comments'));
+const reviewComments = /** @type {HTMLElement} */ (document.getElementById('review-comments'));
+const otherComments = /** @type {HTMLElement} */ (document.getElementById('other-comments'));
+const unreadableComments = /** @type {HTMLElement} */ (document.getElementById('unreadable-comments'));
+const resolvedComments = /** @type {HTMLElement} */ (document.getElementById('resolved-comments'));
 const status = /** @type {HTMLElement} */ (document.getElementById('status'));
 const tree = /** @type {HTMLElement} */ (document.getElementById('tree'));
 const tooltip = /** @type {HTMLElement} */ (document.getElementById('tooltip'));
@@ -1015,6 +1021,61 @@ workspaceNotice.querySelector('button')?.addEventListener('click', () => {
   vscode.postMessage({ type: 'mode', mode: 'local' });
 });
 
+/** @param {ViewComments} message */
+function showComments({ review, others, unreadable, resolved }) {
+  const focused = comments.contains(document.activeElement) ? document.activeElement : null;
+  showCommentLine(reviewComments, review);
+  showCommentLine(otherComments, others);
+  showCommentLine(resolvedComments, resolved);
+  unreadableComments.hidden = unreadable.length === 0;
+  unreadableComments.replaceChildren('⚠ Could not read ', ...unreadable.flatMap(({ path, name, canOpen }, index) => {
+    const file = document.createElement(canOpen ? 'button' : 'span');
+    file.textContent = name;
+    file.title = path;
+    if (canOpen) {
+      file.className = 'link';
+      file.setAttribute('type', 'button');
+      file.addEventListener('click', () => vscode.postMessage({ type: 'openUnreadableComment', path }));
+    }
+    return index > 0 ? [', ', file] : [file];
+  }));
+  // The button that was used can be gone. Then go to Undo, or else to the first line.
+  if (focused && (!focused.isConnected || focused.closest('[hidden]'))) {
+    const next = /** @type {HTMLElement | null} */ (
+      comments.querySelector('#resolved-comments:not([hidden]) button') ?? comments.querySelector(':scope > :not([hidden]) button')
+    );
+    next?.focus();
+  }
+}
+
+/**
+ * @param {HTMLElement} element
+ * @param {CommentLine | undefined} line
+ */
+function showCommentLine(element, line) {
+  element.hidden = !line;
+  const text = /** @type {HTMLElement} */ (element.querySelector('.comment-text'));
+  text.textContent = line?.text ?? '';
+  // The text is cut off in a narrow side bar.
+  text.title = [line?.text, line?.details].filter(Boolean).join('\n');
+}
+
+/**
+ * A second click of a double click does nothing. It could undo more than the user wants, or be on
+ * another line that moved to the same place.
+ * @param {HTMLElement} line
+ * @param {readonly WebviewMessage[]} messages The message of each button in the line.
+ */
+function handleCommentButtons(line, messages) {
+  line.querySelectorAll('button').forEach((button, index) => button.addEventListener('click', (event) => {
+    if (event.detail < 2) vscode.postMessage(messages[index]);
+  }));
+}
+
+handleCommentButtons(reviewComments, [{ type: 'copyCommentsPath' }, { type: 'resolveAll', scope: 'review' }]);
+handleCommentButtons(otherComments, [{ type: 'resolveAll', scope: 'others' }]);
+handleCommentButtons(resolvedComments, [{ type: 'undoResolve' }]);
+
 window.addEventListener('message', (event) => {
   /** @type {ViewMessage} */
   const message = event.data;
@@ -1034,6 +1095,8 @@ window.addEventListener('message', (event) => {
     toggleViewConfigs();
   } else if (message.type === 'viewConfigs') {
     showViewConfigs(message);
+  } else if (message.type === 'comments') {
+    showComments(message);
   } else if (message.type === 'nodes') {
     showNodes(message.nodes);
   } else if (message.type === 'status') {

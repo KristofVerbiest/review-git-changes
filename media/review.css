@@ -61,6 +61,20 @@ select, #target-branch { box-sizing: border-box; min-width: 0; color: var(--vsco
 #workspace-notice .codicon { flex: 0 0 auto; font-size: 16px; }
 /* The button follows the text, as a part of the message. */
 #workspace-notice div { min-width: 0; overflow-wrap: anywhere; }
+#comments { margin-top: 6px; }
+#comments > div { display: flex; align-items: center; gap: 2px; min-height: 22px; }
+#comments > [hidden] { display: none; }
+.comment-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#review-comments .comment-text, #other-comments .comment-text { flex: 1; }
+#other-comments, #resolved-comments { color: var(--vscode-descriptionForeground); }
+#comments > #resolved-comments { gap: 6px; }
+/* Names every file, so it can need several lines. */
+#comments > #unreadable-comments:not([hidden]) { display: block; line-height: 22px; overflow-wrap: anywhere; color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
+#unreadable-comments .link { text-align: left; overflow-wrap: anywhere; }
+.icon-button { display: inline-flex; flex: 0 0 22px; align-items: center; justify-content: center; height: 22px; padding: 0; color: var(--vscode-icon-foreground, var(--vscode-foreground)); background: transparent; border: 0; border-radius: 3px; cursor: pointer; }
+.icon-button:hover { background: var(--vscode-toolbar-hoverBackground); }
+.icon-button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.icon-button .codicon { font-size: 16px; }
 #tooltip { position: fixed; z-index: 2; left: 8px; width: max-content; max-width: calc(100% - 16px); box-sizing: border-box; padding: 4px 8px; color: var(--vscode-editorHoverWidget-foreground); background: var(--vscode-editorHoverWidget-background); border: 1px solid var(--vscode-editorHoverWidget-border); border-radius: 3px; pointer-events: none; }
 #tooltip[hidden] { display: none; }
 #tooltip div { display: flex; gap: 8px; }

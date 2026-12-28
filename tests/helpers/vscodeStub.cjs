@@ -41,6 +41,7 @@ async function openView(t, root, context = createContext()) {
   host.inputs = [];
   host.input = undefined;
   host.textDocuments = [];
+  host.shownDocuments = [];
   host.progressBars = 0;
   host.repository = {
     rootUri: Uri.file(root),
@@ -81,7 +82,7 @@ async function openView(t, root, context = createContext()) {
   provider = new ChangeReviewViewProvider(context, comments, commentFiles, storage, documents);
   t.after(() => provider.dispose());
 
-  const shown = { branchList: undefined, controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined, workspaceNotice: undefined, viewConfigs: undefined };
+  const shown = { branchList: undefined, comments: undefined, controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined, workspaceNotice: undefined, viewConfigs: undefined };
   const posted = [];
   let receive;
   provider.resolveWebviewView({
@@ -96,6 +97,7 @@ async function openView(t, root, context = createContext()) {
       postMessage: async (message) => {
         posted.push(message);
         if (message.type === 'controls') shown.controls = message;
+        if (message.type === 'comments') shown.comments = message;
         if (message.type === 'branchList') shown.branchList = message;
         if (message.type === 'viewConfigs') shown.viewConfigs = message;
         if (message.type === 'nodes') shown.nodes = message.nodes;
@@ -130,6 +132,8 @@ async function openView(t, root, context = createContext()) {
     threads,
     /** Opens other folders than the repository. */
     openFolders: (...folders) => { host.folders = folders; },
+    /** The files that were opened as text. */
+    shownDocuments: host.shownDocuments,
     copied: () => host.clipboard,
     send: (message) => receive(message),
     /** Reads a read-only document, as VS Code does to show it. */

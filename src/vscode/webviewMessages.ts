@@ -1,6 +1,7 @@
 import type { BranchSummary } from '../git/branchBase';
 import type { ComparisonMode, FileChangeStatus, StagingState } from '../git/comparison';
 import type { getRenameAction, splitRename } from '../git/renames';
+import type { CommentLine, CommentScope } from '../review/commentSummary';
 import type { ReviewOptions, ReviewSessionState } from '../review/reviewSession';
 import type { WorkspaceNotice } from '../review/workspaceDifference';
 import type { ReviewTarget } from '../storage/reviewIdentity';
@@ -43,6 +44,24 @@ export interface ViewStatus {
   readonly invalidViewConfig?: string;
 }
 
+/** The lines about comments. Each one is only there when there is something to say. */
+export interface ViewComments {
+  readonly type: 'comments';
+  /** The comments of the review. */
+  readonly review?: CommentLine;
+  /** The comments that are not in the review. */
+  readonly others?: CommentLine;
+  /** What could not be read, with paths in the repository. */
+  readonly unreadable: readonly {
+    readonly path: string;
+    readonly name: string;
+    /** False for the folder with comments, which cannot be opened as text. */
+    readonly canOpen: boolean;
+  }[];
+  /** The comments that were resolved last, which can be undone. */
+  readonly resolved?: CommentLine;
+}
+
 export interface ViewConfigList {
   readonly type: 'viewConfigs';
   readonly names: readonly string[];
@@ -59,6 +78,7 @@ export interface ToggleViewConfigMenu {
 export type ViewMessage =
   | BranchList
   | ToggleViewConfigMenu
+  | ViewComments
   | ViewControls
   | ViewConfigList
   | ViewNodes
@@ -76,6 +96,10 @@ export type WebviewMessage =
   | { readonly type: 'useViewConfig'; readonly name?: string }
   | { readonly type: 'openViewConfig'; readonly name: string }
   | { readonly type: 'createViewConfig' }
+  | { readonly type: 'copyCommentsPath' }
+  | { readonly type: 'resolveAll'; readonly scope: CommentScope }
+  | { readonly type: 'undoResolve' }
+  | { readonly type: 'openUnreadableComment'; readonly path: string }
   | { readonly type: 'open'; readonly id: string; readonly pinned: boolean }
   | { readonly type: 'openFile'; readonly id: string }
   | { readonly type: 'openDirectory'; readonly id: string }

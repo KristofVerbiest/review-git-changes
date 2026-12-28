@@ -696,3 +696,69 @@ test('says how the workspace differs, and offers the local changes when these ar
   page.receive({ type: 'status', message: '' });
   assert.equal(notice.hidden, true);
 });
+
+const noComments = { type: 'comments', unreadable: [] };
+const allComments = {
+  ...noComments,
+  review: { text: '3 comments, 1 answered' },
+  others: { text: '2 comments on other branches', details: 'old: 2' },
+  resolved: { text: '1 comment resolved.', details: 'a.ts-1' },
+};
+
+test('only shows the lines about comments that have something to say', (t) => {
+  const page = openPage(t);
+  const shown = () => [...page.document.querySelectorAll('#comments > :not([hidden])')].map(({ id }) => id);
+  assert.deepEqual(shown(), []);
+  page.receive(noComments);
+  assert.deepEqual(shown(), []);
+
+  page.receive(allComments);
+  assert.deepEqual(shown(), ['review-comments', 'other-comments', 'resolved-comments']);
+  assert.equal(page.find('#review-comments .comment-text').textContent, '3 comments, 1 answered');
+  assert.equal(page.find('#other-comments .comment-text').title, '2 comments on other branches\nold: 2');
+});
+
+test('the lines about comments copy, resolve and undo, once for a double click', (t) => {
+  const page = openPage(t);
+  page.receive(allComments);
+  page.takeSent();
+  page.click('#review-comments [title="Copy Path of All Comments"]');
+  page.click('#review-comments [title="Resolve All"]');
+  page.click('#other-comments [title="Resolve All"]');
+  page.click('#other-comments [title="Resolve All"]', 2);
+  page.click('#resolved-comments button', 0);
+  page.click('#resolved-comments button', 2);
+  assert.deepEqual(page.takeSent(), [
+    { type: 'copyCommentsPath' },
+    { type: 'resolveAll', scope: 'review' },
+    { type: 'resolveAll', scope: 'others' },
+    { type: 'undoResolve' },
+  ]);
+});
+
+test('the focus goes to Undo when its button disappears, but is not taken from elsewhere', (t) => {
+  const page = openPage(t);
+  const { review, ...withoutReview } = allComments;
+  page.receive(allComments);
+  page.find('#mode').focus();
+  page.receive(withoutReview);
+  assert.equal(page.document.activeElement, page.find('#mode'));
+
+  page.receive(allComments);
+  page.find('#review-comments [title="Resolve All"]').focus();
+  page.receive(withoutReview);
+  assert.equal(page.document.activeElement, page.find('#resolved-comments button'));
+});
+
+test('names the comment files that cannot be read, and opens them', (t) => {
+  const page = openPage(t);
+  page.takeSent();
+  const unreadable = ['a.ts-1.md', 'b.ts-2.md'].map((name) => ({ path: `comments/${name}`, name, canOpen: true }));
+  page.receive({ ...noComments, unreadable });
+  assert.equal(page.find('#unreadable-comments').textContent, '⚠ Could not read a.ts-1.md, b.ts-2.md');
+  page.click('#unreadable-comments button:last-child');
+  assert.deepEqual(page.takeSent(), [{ type: 'openUnreadableComment', path: 'comments/b.ts-2.md' }]);
+
+  page.receive({ ...noComments, unreadable: [{ path: 'comments', name: 'comments', canOpen: false }] });
+  assert.equal(page.document.querySelector('#unreadable-comments button'), null);
+});

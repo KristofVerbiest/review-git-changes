@@ -83,3 +83,58 @@ test('removes its folder with the last comment, but not the files of someone els
   assert.deepEqual(readdirSync(folder).sort(), ['.gitignore', 'notes.txt']);
   assert.equal(readFileSync(path.join(folder, '.gitignore'), 'utf8'), '*\n');
 });
+
+test('puts removed files back exactly as they were, the last removal first', async (t) => {
+  const { root, folder } = createFolder(t);
+  const files = new CommentFiles();
+  const add = async (startLine) => (await files.add(root, createFile({ startLine }))).id;
+  const [first, second, third] = [await add(0), await add(1), await add(2)];
+  const read = (id) => readFileSync(path.join(folder, `${id}.md`), 'utf8');
+  // Written by an agent, and not loaded yet.
+  const text = read(second).replaceAll('\n', '\r\n').replace(/<!--.*-->/, 'Because');
+  writeFileSync(path.join(folder, `${second}.md`), text);
+
+  await files.remove(root, [first]);
+  await files.remove(root, [second, third]);
+  await files.remove(root, ['missing']);
+  assert.equal(existsSync(folder), false);
+  assert.deepEqual(files.getLastRemoved(root), [second, third]);
+
+  await files.undoRemove(root);
+  assert.deepEqual(ids(files, root), [second, third]);
+  assert.equal(read(second), text);
+  assert.equal(files.getThreads(root)[0].comments.length, 2);
+
+  assert.deepEqual(files.getLastRemoved(root), [first]);
+  await files.undoRemove(root);
+  await files.undoRemove(root);
+  assert.deepEqual(ids(files, root), [first, second, third]);
+  assert.deepEqual(files.getLastRemoved(root), []);
+});
+
+test('undo keeps a new comment that has the name of the removed one', async (t) => {
+  const { root } = createFolder(t);
+  const files = new CommentFiles();
+  const { id } = await files.add(root, createFile());
+  await files.remove(root, [id]);
+  await files.add(root, createFile({ comments: [{ author: 'You', body: 'New' }] }));
+  await files.undoRemove(root);
+  assert.deepEqual(
+    files.getThreads(root).map((thread) => [thread.id, thread.comments[0].body]),
+    [['cart.ts-17', 'New'], ['cart.ts-17-2', 'Why?']],
+  );
+});
+
+test('undo can be tried again when the files cannot be written', async (t) => {
+  const { root, folder } = createFolder(t);
+  const files = new CommentFiles();
+  const { id } = await files.add(root, createFile());
+  await files.remove(root, [id]);
+  // A file where the folder should be.
+  writeFileSync(path.dirname(folder), '');
+  await assert.rejects(files.undoRemove(root));
+  assert.deepEqual(files.getLastRemoved(root), [id]);
+  rmSync(path.dirname(folder));
+  await files.undoRemove(root);
+  assert.deepEqual(ids(files, root), [id]);
+});
