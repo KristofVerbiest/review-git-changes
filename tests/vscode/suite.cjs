@@ -151,9 +151,14 @@ const tests = {
     })()`);
     const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
     const git = (...args) => execFileSync('git', args, { cwd: root, windowsHide: true });
+    const checkOut = async (...args) => {
+      git('switch', '-q', ...args);
+      // The Git extension only notices this by itself while the window really has the focus.
+      await vscode.commands.executeCommand('git.refresh');
+    };
     await choose('mode', 'branch');
     await waitFor('the active branch is shown', shows('main'));
-    git('switch', '-q', '-c', 'another');
+    await checkOut('-c', 'another');
     await waitFor('the new branch is shown', shows('another'));
     await waitFor('the uncommitted changes are mentioned', () => user('evaluateInView', `(() => {
       const notice = view.querySelector('#workspace-notice');
@@ -163,7 +168,7 @@ const tests = {
     await waitFor('the local changes are shown', () => user('evaluateInView', `view.querySelector('#mode').value === 'local' && Boolean(${row})`));
     await choose('mode', 'branch');
     await waitFor('the new branch is shown again', shows('another'));
-    git('switch', '-q', 'main');
+    await checkOut('main');
     await waitFor('the first branch is shown again', shows('main'));
     git('branch', '-q', '-D', 'another');
   },
