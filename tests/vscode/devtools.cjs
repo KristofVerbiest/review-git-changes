@@ -46,6 +46,31 @@ class DevTools {
     return undefined;
   }
 
+  /** The widths of the images that VS Code shows in editors, from left to right in a diff. */
+  async getImageWidths() {
+    const shown = await evaluate(this.window, `[...document.querySelectorAll('.image-viewer.ready img')]
+      .sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x)
+      .map(({ naturalWidth }) => naturalWidth)`);
+    if (shown.length > 0) {
+      return shown;
+    }
+    // Older versions show each image in a webview, which does not know where it is in the window.
+    const images = [];
+    for (const target of await this.findTargets('iframe', 'vscode-webview:')) {
+      const socket = await connect(target);
+      try {
+        images.push(...await evaluate(socket, `(() => {
+          const page = document.getElementById('active-frame')?.contentDocument;
+          return [...page?.querySelectorAll('body.image.ready img') ?? []]
+            .map(({ src, naturalWidth }) => ({ isAfter: !src.includes('before'), naturalWidth }));
+        })()`));
+      } finally {
+        socket.close();
+      }
+    }
+    return images.sort((a, b) => a.isAfter - b.isAfter).map(({ naturalWidth }) => naturalWidth);
+  }
+
   /** Clicks an icon in the title bar of a view with the mouse, which also moves the focus. */
   async clickTitleIcon(label) {
     const position = await evaluate(this.window, `(() => {

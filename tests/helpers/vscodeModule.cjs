@@ -34,7 +34,7 @@ class EventEmitter {
 // Shared by the compiled extension modules, so openView() in vscodeStub.cjs resets it for each test.
 const host = { root: '', folders: undefined, clipboard: '', repository: undefined, commands: [], errors: [], answer: undefined, questions: [], textDocuments: [], shownDocuments: [], progressBars: 0, watchers: new Map() };
 const vscode = {
-  Disposable: class { dispose() {} },
+  Disposable: class { constructor(dispose) { this.dispose = dispose; } },
   EventEmitter,
   FileChangeType: { Changed: 1 },
   FileSystemError: { FileNotFound: (message) => new Error(message), NoPermissions: () => new Error('No permissions') },

@@ -81,6 +81,8 @@ Delete a comment when you are done with it. You can undo that in the view, until
 
 ## Good to know
 
+- Images open in a diff too, with the old and the new one next to each other. They cannot have comments,
+  and are left out when you open the changes of a folder.
 - Click the name of a folder or group to see the changes of all its files together. Without
   groups, **All changes** shows everything.
 - Staged and unstaged files are shown in one tree, not in separate lists as in VS Code, so you

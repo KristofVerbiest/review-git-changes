@@ -65,6 +65,7 @@ export function combineRenames(
         after: addedFile.after,
         lineChanges: similarity === 1 ? { added: 0, removed: 0 } : undefined,
         unsupported: deletedFile.unsupported || addedFile.unsupported,
+        isImage: deletedFile.unsupported && addedFile.isImage,
       });
     }
   }

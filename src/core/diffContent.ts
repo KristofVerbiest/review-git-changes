@@ -1,16 +1,22 @@
 import { TextDecoder } from 'node:util';
 
+/**
+ * The binary images that VS Code can preview. SVG is left out because it is text: a diff of a folder
+ * shows it like that, although a diff of only that file shows the image.
+ */
+const imagePattern = /\.(jpe?g|jpe|png|bmp|gif|ico|webp|avif)$/i;
+
 export class DiffContentStore {
-  private readonly contentByUri = new Map<string, string>();
+  private readonly contentByUri = new Map<string, Buffer>();
 
   /** Returns whether this replaces other content. */
-  set(uri: string, text: string): boolean {
+  set(uri: string, content: Buffer): boolean {
     const previous = this.contentByUri.get(uri);
-    this.contentByUri.set(uri, text);
-    return previous !== undefined && previous !== text;
+    this.contentByUri.set(uri, content);
+    return previous !== undefined && !previous.equals(content);
   }
 
-  get(uri: string): string {
+  get(uri: string): Buffer {
     const content = this.contentByUri.get(uri);
     if (content === undefined) {
       throw new Error('Diff is no longer available');
@@ -40,6 +46,24 @@ export function areContentsSupported({ beforeContent, afterContent }: {
   readonly afterContent: Buffer | undefined;
 }): boolean {
   return isDiffContentSupported(beforeContent) && isDiffContentSupported(afterContent);
+}
+
+export function isImagePath(filePath: string): boolean {
+  return imagePattern.test(filePath);
+}
+
+/**
+ * Says whether a change can be shown as images. The content counts too, because a file with the
+ * name of an image can be text, such as a pointer of Git LFS.
+ */
+export function areImages(filePath: string, { beforeContent, afterContent }: {
+  readonly beforeContent: Buffer | undefined;
+  readonly afterContent: Buffer | undefined;
+}): boolean {
+  const sides = [beforeContent, afterContent].filter((content) => content !== undefined);
+  return isImagePath(filePath)
+    && sides.length > 0
+    && sides.every((content) => !isDiffContentSupported(content));
 }
 
 /** Returns undefined for binary or non-UTF-8 content. */

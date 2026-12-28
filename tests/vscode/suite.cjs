@@ -28,6 +28,20 @@ const tests = {
     );
   },
 
+  async 'a click on an image shows both sides, and an empty one when it is deleted'() {
+    const getWidth = (file) => readFileSync(path.join(__dirname, '..', '..', file)).readUInt32BE(16);
+    const oldWidth = getWidth('media/icon.png');
+    for (const [name, widths] of [
+      ['edited.png', [oldWidth, getWidth('docs/images/groups.png')]],
+      ['deleted.png', [oldWidth, 1]],
+    ]) {
+      await user('evaluateInView', `view.querySelector('.file-row[data-tree-key$="src/${name}"] .file').click() ?? true`);
+      await waitFor(`${name} is shown`, async () =>
+        vscode.window.tabGroups.activeTabGroup.activeTab?.label.startsWith(name)
+          && (await user('getImageWidths')).join() === widths.join());
+    }
+  },
+
   async 'a click opens the diff'() {
     await user('evaluateInView', `${row}.querySelector('.file').click()`);
     const input = await waitFor('the diff is open', () => {

@@ -10,7 +10,7 @@ import {
 } from '../review/commentSummary';
 import type { ThreadPlacement } from '../review/threadPlacement';
 import { GitComparisonEngine, type FileChange } from '../git/comparison';
-import { areContentsSupported } from '../core/diffContent';
+import { areContentsSupported, areImages } from '../core/diffContent';
 import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renames';
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
@@ -408,7 +408,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         showStagingState: fileCounts.get(node.path)! > 1,
         addedLines: node.change.lineChanges?.added,
         removedLines: node.change.lineChanges?.removed,
-        warning: node.change.problem ?? (node.change.unsupported
+        warning: node.change.problem ?? (node.change.unsupported && !node.change.isImage
           ? 'Not UTF-8 text, no diff'
           : undefined),
         canOpenFile: canOpenFile(node.change),
@@ -491,7 +491,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       session,
       () => [this.getFile(session, id)],
     );
-    this.checkText(review, change);
+    this.checkContents(review, change);
     const { after } = this.documents.addDiff(review, change, this.rootPath);
     this.documents.refresh(review);
     await vscode.commands.executeCommand(
@@ -502,13 +502,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     );
   }
 
-  /** Throws when the content of a file cannot be shown as text. */
-  private checkText(review: Review, change: FileChange): void {
+  /** Throws when the content of a file cannot be shown, as text or as an image. */
+  private checkContents(review: Review, change: FileChange): void {
     const contents = review.contents.get(change);
     if (!contents) {
       throw new Error(`Cannot read "${change.path}"`);
     }
-    if (!areContentsSupported(contents)) {
+    if (!areContentsSupported(contents) && !areImages(change.path, contents)) {
       throw new Error(`"${change.path}" is not UTF-8 text`);
     }
   }
@@ -519,10 +519,10 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       session,
       () => [this.getFile(session, id)],
     );
-    if (change.problem || change.unsupported) {
+    if (change.problem || (change.unsupported && !change.isImage)) {
       return;
     }
-    this.checkText(review, change);
+    this.checkContents(review, change);
     const { before, after } = this.documents.addDiff(review, change, this.rootPath);
     this.documents.refresh(review);
     const name = path.posix.basename(change.path);
@@ -542,6 +542,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   private async openDirectoryDiff(session: ReviewSession, id: string): Promise<void> {
     const getTree = () => session.state.review?.tree ?? [];
     const directoryLabel = findNode(getTree(), id)?.label ?? allChangesLabel;
+    // VS Code cannot show images in a diff of more files.
     const { review, changes: allChanges } = await this.loadFiles(session, () =>
       findFileNodes(getTree(), id).filter(({ change }) => !change.unsupported));
 

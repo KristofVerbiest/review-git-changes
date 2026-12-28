@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { splitLines } from '../core/threadAnchor';
 import { placeThreads, type ThreadPlacement } from '../review/threadPlacement';
 import type { FileChange } from '../git/comparison';
-import { decodeText, DiffContentStore } from '../core/diffContent';
+import { areImages, DiffContentStore, isDiffContentSupported } from '../core/diffContent';
 import type { FileContents } from '../git/fileContents';
 import type { ReviewCommentController } from './reviewComments';
 import type { Review } from '../review/reviewSession';
@@ -15,6 +15,12 @@ export const diffScheme = 'review-git-changes-diff';
 
 type Side = 'before' | 'after';
 
+/** One transparent pixel, for the side where an image does not exist. VS Code cannot show an empty file. */
+const emptyImage = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR42gEFAPr/AP///wAI/AL+Sr4t6gAAAABJRU5ErkJggg==',
+  'base64',
+);
+
 /** One side of a diff. */
 interface ReviewDocument {
   readonly uri: vscode.Uri;
@@ -24,6 +30,8 @@ interface ReviewDocument {
   readonly side: Side;
   /** True for the file itself, which can be edited. Other documents are read-only. */
   readonly isWorkingFile: boolean;
+  /** True when VS Code shows it as an image. It is then never opened as a text document. */
+  readonly isImage: boolean;
 }
 
 /** What the URI of a read-only document says, to load it again after a restart. */
@@ -65,6 +73,8 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
   /** The last content from Git or disk. An open document can have newer content. */
   private readonly contents = new DiffContentStore();
   private readonly changeTimes = new Map<string, number>();
+  /** How often VS Code watches each document. */
+  private readonly watchCounts = new Map<string, number>();
   private readonly restoring = new Map<string, Promise<LoadedReview>>();
   /** The current review, and the last state of other reviews with open documents. */
   private readonly reviews = new Map<string, Review>();
@@ -81,11 +91,22 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     if (!this.documents.has(uri.toString()) || this.listed.has(uri.toString())) {
       await this.restore(uri);
     }
-    return Buffer.from(this.contents.get(uri.toString()));
+    return this.contents.get(uri.toString());
   }
 
-  watch(): vscode.Disposable {
-    return new vscode.Disposable(() => undefined);
+  /** VS Code watches an image for as long as it is shown. Nothing else tells when it is closed. */
+  watch(uri: vscode.Uri): vscode.Disposable {
+    const uriKey = uri.toString();
+    this.watchCounts.set(uriKey, (this.watchCounts.get(uriKey) ?? 0) + 1);
+    return new vscode.Disposable(() => {
+      const count = (this.watchCounts.get(uriKey) ?? 0) - 1;
+      if (count > 0) {
+        this.watchCounts.set(uriKey, count);
+      } else {
+        this.watchCounts.delete(uriKey);
+        this.imageClosed(uriKey);
+      }
+    });
   }
 
   readDirectory(): [string, vscode.FileType][] {
@@ -124,10 +145,13 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     change: FileChange,
     rootPath: string,
   ): { readonly before: vscode.Uri; readonly after: vscode.Uri } {
-    return {
-      before: this.add(review, change, 'before'),
-      after: this.add(review, change, 'after', getWorkingFilePath(review, change, rootPath)),
-    };
+    const before = this.add(review, change, 'before');
+    const workingFilePath = getWorkingFilePath(review, change, rootPath);
+    // VS Code reads and watches an image on disk itself, and it has no comments to show.
+    const after = workingFilePath !== undefined && isImage(review, change)
+      ? vscode.Uri.file(workingFilePath)
+      : this.add(review, change, 'after', workingFilePath);
+    return { before, after };
   }
 
   /**
@@ -220,12 +244,7 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     if (vscode.workspace.textDocuments.includes(document)) {
       return;
     }
-    this.forget(document.uri.toString());
-    this.forgetUnusedReviews();
-    if (this.currentKey !== undefined) {
-      // Its comments stay in the panel.
-      this.showComments(this.currentKey);
-    }
+    this.forgetClosed([document.uri.toString()]);
   }
 
   dispose(): void {
@@ -264,6 +283,31 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     this.showComments(reviewKey);
   }
 
+  /** Forgets both sides of an image, unless the other one is still shown. */
+  private imageClosed(uriKey: string): void {
+    const closed = this.documents.get(uriKey);
+    if (!closed?.isImage) {
+      return;
+    }
+    const getId = (document: ReviewDocument): string =>
+      getChangeId(document.reviewKey, document, 'before');
+    this.forgetClosed([...this.documents]
+      .filter(([key, document]) => document.isImage
+        && getId(document) === getId(closed)
+        && !this.watchCounts.has(key)
+        && !this.listed.has(key))
+      .map(([key]) => key));
+  }
+
+  private forgetClosed(uriKeys: readonly string[]): void {
+    uriKeys.forEach((uriKey) => this.forget(uriKey));
+    this.forgetUnusedReviews();
+    if (this.currentKey !== undefined) {
+      // Its comments stay in the panel.
+      this.showComments(this.currentKey);
+    }
+  }
+
   private forget(uriKey: string): void {
     const document = this.documents.get(uriKey);
     if (document) {
@@ -298,6 +342,7 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
       stagingState: change.stagingState,
       side,
       isWorkingFile: workingFilePath !== undefined,
+      isImage: isImage(review, change),
     };
     this.documents.set(uri.toString(), document);
     this.listed.delete(uri.toString());
@@ -317,12 +362,16 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
   }
 
   private updateContent(document: ReviewDocument, contents: FileContents | undefined): void {
-    const text = contents && decodeText(getSide(contents, document.side));
-    if (text === undefined) {
+    const content = contents && getShownContent(document.path, contents, document.side);
+    if (!content) {
       return;
     }
     const uriKey = document.uri.toString();
-    if (this.contents.set(uriKey, text) && !document.isWorkingFile) {
+    if (document.isImage && !this.changeTimes.has(uriKey)) {
+      // VS Code keeps images, and recognizes a new one with the same size only by its time.
+      this.changeTimes.set(uriKey, Date.now());
+    }
+    if (this.contents.set(uriKey, content) && !document.isWorkingFile) {
       this.changeTimes.set(uriKey, Date.now());
       this.filesChanged.fire([{ type: vscode.FileChangeType.Changed, uri: document.uri }]);
     }
@@ -402,8 +451,26 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     const uriKey = uri.toString();
     return vscode.workspace.textDocuments
       .find((document) => document.uri.toString() === uriKey)?.getText()
-      ?? this.contents.get(uriKey);
+      ?? this.contents.get(uriKey).toString();
   }
+}
+
+function isImage(review: Review, change: FileChange): boolean {
+  const contents = review.contents.get(change);
+  return contents !== undefined && areImages(change.path, contents);
+}
+
+/** Returns undefined when VS Code cannot show the content. */
+function getShownContent(
+  filePath: string,
+  contents: FileContents,
+  side: Side,
+): Buffer | undefined {
+  const content = getSide(contents, side);
+  if (areImages(filePath, contents)) {
+    return content ?? emptyImage;
+  }
+  return isDiffContentSupported(content) ? content ?? Buffer.alloc(0) : undefined;
 }
 
 /** Returns the path of the file itself, when that is what the after side of a change shows. */

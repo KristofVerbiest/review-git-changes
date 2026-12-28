@@ -7,7 +7,7 @@ import {
   type BranchBase,
   type BranchSummary,
 } from './branchBase';
-import { areContentsSupported } from '../core/diffContent';
+import { areContentsSupported, areImages, isImagePath } from '../core/diffContent';
 import {
   countLines,
   getWorkingFile,
@@ -47,6 +47,8 @@ export interface FileChange {
   readonly lineChanges?: LineChangeCounts;
   /** True for binary files. Other files can still turn out not to be UTF-8 when read. */
   readonly unsupported?: boolean;
+  /** True for a binary file that can be shown as an image. */
+  readonly isImage?: boolean;
   /** True for a submodule, or another repository inside this one. */
   readonly isRepository?: boolean;
   /** Says why the content of this file cannot be shown. */
@@ -327,7 +329,11 @@ export class GitComparisonEngine {
       for (const [change, contents] of await readContents(repositoryRoot, chunk)) {
         checked.set(change, contents instanceof ComparisonError
           ? { ...change, problem: contents.message }
-          : { ...change, unsupported: !areContentsSupported(contents) });
+          : {
+            ...change,
+            unsupported: !areContentsSupported(contents),
+            isImage: areImages(change.path, contents),
+          });
       }
     }
     return changes.map((change) => checked.get(change) ?? change);
@@ -435,6 +441,7 @@ export class GitComparisonEngine {
           after,
           lineChanges: added === undefined ? undefined : { added, removed: 0 },
           unsupported: added === undefined,
+          isImage: added === undefined && isImagePath(filePath),
         };
       } catch (error) {
         if (error instanceof ComparisonError) {

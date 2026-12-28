@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
+const { inflateSync } = require('node:zlib');
 const { moveLine } = require('../out/core/threadAnchor.js');
 const { createRepository } = require('./helpers/gitRepository.cjs');
 const { createContext, openView } = require('./helpers/vscodeStub.cjs');
@@ -193,4 +194,91 @@ test('moves lines along with edits', () => {
   assert.equal(moveLine(5, [edit(3, 0, 8, 0, 'one\n')]), 4);
   assert.equal(moveLine(5, [edit(6, 0, 7, 0, '')]), 5);
   assert.equal(moveLine(5, [edit(7, 0, 7, 0, 'x\n'), edit(1, 0, 1, 0, 'x\ny\n')]), 7);
+});
+
+const image = (...bytes) => Buffer.from([0x89, 0, ...bytes]);
+
+function createChangedImages(t) {
+  const repository = createRepository(t);
+  repository.write('edited.png', image(1));
+  repository.write('deleted.png', image(2));
+  repository.write('data.bin', image(3));
+  repository.commitAll('Initial');
+  repository.write('edited.png', image(4));
+  repository.write('data.bin', image(5));
+  repository.write('added.png', image(6));
+  repository.git('rm', '-q', 'deleted.png');
+  return repository;
+}
+
+const readBytes = async (view, uri) => Buffer.from(await view.documents.readFile(uri));
+const getFile = (view, name) => view.files().find((file) => file.path === name);
+/** Checks the pixel itself: its data starts after the header, and ends with how opaque it is. */
+const isTransparentPixel = (bytes) => bytes.subarray(1, 4).toString() === 'PNG'
+  && bytes.readUInt32BE(16) === 1 && bytes.readUInt32BE(20) === 1
+  && inflateSync(bytes.subarray(41, 41 + bytes.readUInt32BE(33))).at(-1) === 0;
+
+test('shows both sides of an image, and an empty image where it does not exist', async (t) => {
+  const { root } = createChangedImages(t);
+  const view = await openView(t, root);
+  assert.deepEqual(
+    view.files().filter(({ warning }) => warning).map((file) => file.path),
+    ['data.bin'],
+  );
+
+  const edited = await view.open(getFile(view, 'edited.png'));
+  assert.deepEqual(await readBytes(view, edited.before), image(1));
+  assert.equal(edited.after.fsPath, path.join(root, 'edited.png'));
+  const added = await view.open(getFile(view, 'added.png'));
+  assert.ok(isTransparentPixel(await readBytes(view, added.before)));
+  assert.equal(added.after.fsPath, path.join(root, 'added.png'));
+  const deleted = await view.open(getFile(view, 'deleted.png'));
+  assert.deepEqual(await readBytes(view, deleted.before), image(2));
+  assert.ok(isTransparentPixel(await readBytes(view, deleted.after)));
+  assert.deepEqual(view.errors, []);
+});
+
+test('updates an image while it is shown, and forgets it when it is closed', async (t) => {
+  const { root, git, write, commitAll } = createChangedImages(t);
+  const view = await openView(t, root);
+  const { before } = await view.open(getFile(view, 'edited.png'));
+  const isOpen = () => {
+    const { review } = view.provider.session.state;
+    return view.documents.findOpenChanges(review.key)({ path: 'edited.png', stagingState: 'unstaged' });
+  };
+  const watchers = [view.documents.watch(before), view.documents.watch(before)];
+  const changed = [];
+  view.documents.onDidChangeFile((events) => changed.push(...events.map(({ uri }) => uri.toString())));
+  const { mtime } = await view.documents.stat(before);
+  assert.ok(mtime > 0);
+
+  git('add', '--all');
+  commitAll('Second');
+  write('edited.png', image(7));
+  view.repositoryChanged();
+  await view.waitFor(() => changed.length > 0, 'the image is updated');
+  assert.deepEqual(changed, [before.toString()]);
+  assert.deepEqual(await readBytes(view, before), image(4));
+
+  watchers[0].dispose();
+  assert.equal(isOpen(), true);
+  watchers[1].dispose();
+  assert.equal(isOpen(), false);
+  // VS Code can open it again without the view.
+  assert.deepEqual(await readBytes(view, before), image(4));
+});
+
+test('opens an image of a branch, and restores it after a restart', async (t) => {
+  const { root, git, commitAll } = createChangedImages(t);
+  git('switch', '-q', '-c', 'feature');
+  commitAll('Second');
+  const context = createContext();
+  const first = await openView(t, root, context);
+  first.send({ type: 'mode', mode: 'branch' });
+  await first.waitFor(() => first.shown.controls.mode === 'branch' && first.files().length > 0, 'the branch is loaded');
+  const { before, after } = await first.open(getFile(first, 'edited.png'));
+
+  const second = await openView(t, root, context);
+  assert.deepEqual(await readBytes(second, before), image(1));
+  assert.deepEqual(await readBytes(second, after), image(4));
 });

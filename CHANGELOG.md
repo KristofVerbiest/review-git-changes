@@ -12,6 +12,7 @@ Versions with an odd second number, such as 0.5.2, are pre-releases.
 - The view counts the comments of the review, how many are answered, and those on other branches. Click the
   number to see all comments of the review in the **Comments** panel of VS Code.
 - Deleting comments can be undone in the view.
+- Changed images open in a diff, with the old and the new image next to each other.
 
 ### Changed
 

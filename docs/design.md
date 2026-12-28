@@ -273,6 +273,8 @@ sequenceDiagram
 
 - For local changes that are not staged, the after side is the file itself, so that it can be
   edited. All other sides are read-only documents.
+- An image opens in VS Code's own image preview, with both sides next to each other. The documents then have the
+  bytes of the image, or one transparent pixel for a side where it does not exist.
 - A restored diff can belong to another review than the one in the view. That review is then
   loaded separately, without changing the view.
 
@@ -340,7 +342,7 @@ sequenceDiagram
 | Chosen base of a branch, last opened review with the active branch at that time, active view config | VS Code workspace storage | Another choice |
 | Reviewed files | VS Code global storage | The user removes the tick, or the file changes |
 | Current review and its contents | `reviewSession`, in memory | The next load |
-| Text of open diffs | `reviewDocuments`, in memory | The document is closed |
+| Text and images of open diffs | `reviewDocuments`, in memory | The document is closed |
 | Which review a diff belongs to | The address of its read-only document | The tab is closed |
 | Selected row, and which folders and groups are closed | The view's own state | VS Code discards it |
 
@@ -391,6 +393,11 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   documents after a restart.
 - **Give a document the same address after a refresh.** Its tab is then reused and updated,
   instead of opened again.
+
+- **Show images with VS Code's own preview.** It is what people know from VS Code. The cost is that there are no
+  comments on images, no overlay of both sides, and no images in a diff of a folder.
+- **Forget an image when VS Code stops watching it.** An image is never opened as a text document, and VS Code does
+  not say what is in the tab of an image diff.
 
 ### Commenting
 

@@ -43,7 +43,9 @@ change by hand:
    reply appears in the diff, and that the view counts it as answered. Reopen the diff, check that the comments are
    still there, delete them, and undo that in the view.
    Close the diffs, and click the line about comments: the Comments panel should still list them.
-4. Create a view config with the layers icon in the title bar of the view. Change its groups, and check
+4. Open a changed, an added and a deleted image. Check that both sides are shown, and that the side where the
+   image does not exist is empty.
+5. Create a view config with the layers icon in the title bar of the view. Change its groups, and check
    that the view follows when you save. Then choose **Default view** again.
 
 ### When a test in VS Code fails

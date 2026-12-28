@@ -77,3 +77,29 @@ test('counts lines of every kind of local change', async (t) => {
     },
   );
 });
+
+test('recognizes images in every kind of local change', async (t) => {
+  const { root, git, write, commitAll } = createRepository(t);
+  const image = (...bytes) => Buffer.from([0x89, 0, ...bytes]);
+  for (const name of ['edited.png', 'deleted.gif', 'moved.jpg', 'other.bin']) write(name, image(...Buffer.from(name)));
+  write('text.png', 'text\n');
+  commitAll('Initial');
+  for (const name of ['edited.png', 'other.bin']) write(name, image(1));
+  write('text.png', 'changed\n');
+  git('rm', '-q', 'deleted.gif');
+  require('node:fs').renameSync(`${root}/moved.jpg`, `${root}/new-name.jpg`);
+  write('untracked.webp', image(2));
+
+  const { files } = await new GitComparisonEngine(root).getLocalChanges();
+  assert.deepEqual(
+    Object.fromEntries(files.map(({ path, status, isImage }) => [path, [status, Boolean(isImage)]])),
+    {
+      'edited.png': ['modified', true],
+      'deleted.gif': ['deleted', true],
+      'new-name.jpg': ['renamed', true],
+      'other.bin': ['modified', false],
+      'text.png': ['modified', false],
+      'untracked.webp': ['added', true],
+    },
+  );
+});
