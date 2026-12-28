@@ -38,4 +38,16 @@ const controls = {
   hasMoreCommits: false,
 };
 
-module.exports = { branches, controls };
+/** The message above the files, without and with a button. */
+const otherBranch = {
+  type: 'status',
+  message: '',
+  workspaceNotice: { text: 'Your workspace is not on this branch.', offerLocalChanges: false },
+};
+const uncommitted = {
+  type: 'status',
+  message: '',
+  workspaceNotice: { text: 'Uncommitted changes are not included.', offerLocalChanges: true },
+};
+
+module.exports = { branches, controls, otherBranch, uncommitted };

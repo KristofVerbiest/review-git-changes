@@ -4,7 +4,7 @@
  * @import { ComparisonMode, FileChangeStatus, StagingState } from '../src/git/comparison'
  * @import {
  *   BranchList, BranchPurpose, SerializedChangeNode, SerializedTreeNode, ViewConfigList, ViewControls, ViewMessage,
- *   WebviewMessage,
+ *   ViewStatus, WebviewMessage,
  * } from '../src/vscode/webviewMessages'
  */
 
@@ -23,6 +23,7 @@ const fetchAgain = /** @type {HTMLElement} */ (document.getElementById('fetch-ag
 const viewConfigMenu = /** @type {HTMLElement} */ (document.getElementById('view-config-menu'));
 const warning = /** @type {HTMLElement} */ (document.getElementById('warning'));
 const invalidViewConfig = /** @type {HTMLElement} */ (document.getElementById('invalid-view-config'));
+const workspaceNotice = /** @type {HTMLElement} */ (document.getElementById('workspace-notice'));
 const status = /** @type {HTMLElement} */ (document.getElementById('status'));
 const tree = /** @type {HTMLElement} */ (document.getElementById('tree'));
 const tooltip = /** @type {HTMLElement} */ (document.getElementById('tooltip'));
@@ -1048,6 +1049,20 @@ function showInvalidViewConfig(name) {
   /** @type {HTMLElement} */ (open).onclick = () => vscode.postMessage({ type: 'openViewConfig', name });
 }
 
+/** @param {ViewStatus['workspaceNotice']} notice */
+function showWorkspaceNotice(notice) {
+  workspaceNotice.hidden = !notice;
+  if (!notice) return;
+  const text = /** @type {HTMLElement} */ (workspaceNotice.querySelector(':scope > div > span'));
+  const show = /** @type {HTMLElement} */ (workspaceNotice.querySelector('button'));
+  text.textContent = notice.text;
+  show.hidden = !notice.offerLocalChanges;
+}
+
+workspaceNotice.querySelector('button')?.addEventListener('click', () => {
+  vscode.postMessage({ type: 'mode', mode: 'local' });
+});
+
 window.addEventListener('message', (event) => {
   /** @type {ViewMessage} */
   const message = event.data;
@@ -1076,6 +1091,7 @@ window.addEventListener('message', (event) => {
     warning.textContent = message.warning ? '⚠ ' + message.warning.text : '';
     warning.title = message.warning ? message.warning.details : '';
     showInvalidViewConfig(message.invalidViewConfig);
+    showWorkspaceNotice(message.workspaceNotice);
   }
 });
 

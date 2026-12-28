@@ -698,3 +698,24 @@ test('the menu closes with a second click, and when the focus goes elsewhere', (
   toggle();
   assert.equal(isOpen(), false);
 });
+
+test('says how the workspace differs, and offers the local changes when these are missing', (t) => {
+  const page = openPage(t);
+  page.takeSent();
+  const notice = page.find('#workspace-notice');
+  const show = page.find('#workspace-notice button');
+  assert.equal(notice.hidden, true);
+
+  page.receive({ type: 'status', message: '', workspaceNotice: { text: 'On another branch.', offerLocalChanges: false } });
+  assert.equal(notice.hidden, false);
+  assert.equal(page.find('#workspace-notice > div > span').textContent, 'On another branch.');
+  assert.equal(show.hidden, true);
+
+  page.receive({ type: 'status', message: '', workspaceNotice: { text: 'Not included.', offerLocalChanges: true } });
+  assert.equal(show.hidden, false);
+  page.click('#workspace-notice button');
+  assert.deepEqual(page.takeSent(), [{ type: 'mode', mode: 'local' }]);
+
+  page.receive({ type: 'status', message: '' });
+  assert.equal(notice.hidden, true);
+});

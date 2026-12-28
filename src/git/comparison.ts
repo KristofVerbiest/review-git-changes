@@ -18,6 +18,7 @@ import {
 import { ComparisonError, mapLimited, runGit, splitIntoChunks } from './gitCommand';
 import { parseLineCounts, type LineChangeCounts } from './lineChanges';
 import { canBeSimilarOnDisk, combineRenames, combineStagedRenames } from './renames';
+import { parseWorkspaceState, workspaceStateArgs, type WorkspaceState } from './workspace';
 
 export { ComparisonError };
 
@@ -124,6 +125,12 @@ export class GitComparisonEngine {
       }
       throw error;
     }
+  }
+
+  /** Reads what is checked out, and whether there are uncommitted changes. */
+  async readWorkspaceState(): Promise<WorkspaceState> {
+    const output = await this.git(await this.getRepositoryRoot(), workspaceStateArgs);
+    return parseWorkspaceState(output.toString('utf8'));
   }
 
   /** Lists the latest commits of a branch, or of HEAD. */

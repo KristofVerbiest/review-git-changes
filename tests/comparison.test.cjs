@@ -257,3 +257,28 @@ test('lists local branches and recent commits for review selection', async (t) =
   assert.equal(await engine.findCommitOnBranch(mainOnlyCommit, 'feature/selector-test'), undefined);
   assert.equal(await engine.findCommitOnBranch('0'.repeat(40), 'feature/selector-test'), undefined);
 });
+
+test('reads what is checked out, and whether there are uncommitted changes', async (t) => {
+  const repositoryPath = await createRepository(t);
+  const engine = new GitComparisonEngine(repositoryPath);
+  assert.deepEqual(await engine.readWorkspaceState(), { commit: undefined, branch: 'main', hasUncommittedChanges: false });
+
+  await writeRepositoryFile(repositoryPath, '.gitignore', 'ignored.txt\n');
+  await writeRepositoryFile(repositoryPath, 'a.txt', 'one\n');
+  const commit = await commitFiles(repositoryPath, 'Initial');
+  await writeRepositoryFile(repositoryPath, 'ignored.txt', 'ignored\n');
+  const clean = { commit, branch: 'main', hasUncommittedChanges: false };
+  assert.deepEqual(await engine.readWorkspaceState(), clean);
+
+  const changed = { ...clean, hasUncommittedChanges: true };
+  await writeRepositoryFile(repositoryPath, 'a.txt', 'two\n');
+  assert.deepEqual(await engine.readWorkspaceState(), changed);
+  git(repositoryPath, ['add', '--all']);
+  assert.deepEqual(await engine.readWorkspaceState(), changed);
+  git(repositoryPath, ['reset', '--hard']);
+  await writeRepositoryFile(repositoryPath, 'folder/untracked.txt', 'new\n');
+  assert.deepEqual(await engine.readWorkspaceState(), changed);
+
+  git(repositoryPath, ['checkout', '--detach']);
+  assert.deepEqual(await engine.readWorkspaceState(), { ...changed, branch: undefined });
+});

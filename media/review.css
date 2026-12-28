@@ -57,6 +57,11 @@ select, #target-branch { box-sizing: border-box; min-width: 0; color: var(--vsco
 .link:hover { text-decoration: underline; }
 .link:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 #warning, #invalid-view-config { margin-top: 6px; color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
+#workspace-notice { display: flex; gap: 6px; margin-top: 6px; color: var(--vscode-descriptionForeground); }
+#workspace-notice[hidden], #workspace-notice [hidden] { display: none; }
+#workspace-notice .codicon { flex: 0 0 auto; font-size: 16px; }
+/* The button follows the text, as a part of the message. */
+#workspace-notice div { min-width: 0; overflow-wrap: anywhere; }
 #tooltip { position: fixed; z-index: 2; left: 8px; width: max-content; max-width: calc(100% - 16px); box-sizing: border-box; padding: 4px 8px; color: var(--vscode-editorHoverWidget-foreground); background: var(--vscode-editorHoverWidget-background); border: 1px solid var(--vscode-editorHoverWidget-border); border-radius: 3px; pointer-events: none; }
 #tooltip[hidden] { display: none; }
 #tooltip div { display: flex; gap: 8px; }

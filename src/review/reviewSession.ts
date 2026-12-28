@@ -29,6 +29,7 @@ import {
   type FileNode,
   type ReviewTreeNode,
 } from './reviewTree';
+import { findWorkspaceDifference, type WorkspaceDifference } from './workspaceDifference';
 
 export type ReviewEngine = Pick<
   GitComparisonEngine,
@@ -43,6 +44,7 @@ export type ReviewEngine = Pick<
   | 'listLocalBranches'
   | 'readContents'
   | 'readUnchangedFiles'
+  | 'readWorkspaceState'
 >;
 
 /** What the user can choose from, and what the chosen branch is compared with. */
@@ -71,6 +73,8 @@ export interface Review {
   /** Identifies the stored comments and reviewed files. */
   readonly key: string;
   readonly changes: readonly FileChange[];
+  /** Undefined when the workspace has the reviewed code. */
+  readonly workspaceDifference?: WorkspaceDifference;
   /** The changes in their folders, which are in groups if there are group rules. */
   readonly tree: readonly ReviewTreeNode[];
   /** Files that are not changed in this review, but still had open comments. */
@@ -406,8 +410,17 @@ export class ReviewSession {
         };
       }
 
-      const comparison = await this.compare(target, options.base);
-      const review = comparison && await this.createReview(target, comparison);
+      const [comparison, workspace] = await Promise.all([
+        this.compare(target, options.base),
+        // The review is still useful when this fails.
+        target.mode === 'local'
+          ? undefined
+          : this.engine.readWorkspaceState().catch(() => undefined),
+      ]);
+      const review = comparison && {
+        ...await this.createReview(target, comparison),
+        workspaceDifference: findWorkspaceDifference(comparison, workspace),
+      };
       if (generation === this.generation) {
         this.optionsOutdated &&= !optionsRead;
         this.setState({

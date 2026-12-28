@@ -56,6 +56,13 @@ export function getWebviewHtml(
     <span></span>
     <button class="link" type="button">Open</button>
   </div>
+  <div id="workspace-notice" role="status" hidden>
+    <span class="codicon codicon-info" aria-hidden="true"></span>
+    <div>
+      <span></span>
+      <button class="link" type="button" aria-label="Show local changes">Show</button>
+    </div>
+  </div>
   <div id="status" role="status" aria-live="polite"></div>
   <div id="tree"></div>
   <div id="tooltip" role="tooltip" hidden></div>

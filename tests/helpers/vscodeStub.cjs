@@ -77,7 +77,7 @@ async function openView(t, root, context = createContext()) {
   provider = new ChangeReviewViewProvider(context, comments, storage, documents);
   t.after(() => provider.dispose());
 
-  const shown = { branchList: undefined, controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined, viewConfigs: undefined };
+  const shown = { branchList: undefined, controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined, workspaceNotice: undefined, viewConfigs: undefined };
   const posted = [];
   let receive;
   provider.resolveWebviewView({
@@ -99,6 +99,7 @@ async function openView(t, root, context = createContext()) {
           shown.status = message.message;
           shown.warning = message.warning;
           shown.invalidViewConfig = message.invalidViewConfig;
+          shown.workspaceNotice = message.workspaceNotice;
         }
       },
     },
