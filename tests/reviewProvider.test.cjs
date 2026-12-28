@@ -647,3 +647,60 @@ test('compares with a branch that was just published', async (t) => {
   await view.waitFor(() => view.shown.controls.base?.name === 'origin/feature', 'the base is used');
   assert.deepEqual(view.errors, []);
 });
+
+test('says that another branch is checked out, also to agents, and opens the reviewed files', async (t) => {
+  const { root, git, write, commitAll } = createCommittedRepository(t);
+  git('switch', '-c', 'feature');
+  write('a.txt', 'feature\n');
+  commitAll('Feature');
+  const view = await openView(t, root);
+  const open = async () => {
+    view.commands.length = 0;
+    view.send({ type: 'openFile', id: view.files()[0].id });
+    const find = () => view.commands.find(([command]) => command === 'vscode.open');
+    await view.waitFor(find, 'the file is opened');
+    return find()[1];
+  };
+
+  view.send({ type: 'mode', mode: 'branch' });
+  await view.waitFor(() => view.paths().length === 1, 'the branch is shown');
+  assert.equal(view.shown.workspaceNotice, undefined);
+  assert.equal((await view.provider.getReviewComments()).workspace, undefined);
+  assert.equal((await open()).scheme, 'file');
+
+  // Follows a checkout, so choose the branch again.
+  git('switch', 'main');
+  view.repositoryChanged();
+  await view.waitFor(() => view.shown.controls.targetBranch === 'main', 'the checkout is followed');
+  view.send({ type: 'target', targetBranch: 'feature' });
+  await view.waitFor(() => view.shown.workspaceNotice, 'the message is shown');
+  assert.deepEqual(view.shown.workspaceNotice, {
+    text: 'Your workspace is on main, not on this branch.', offerLocalChanges: false,
+  });
+  assert.match((await view.provider.getReviewComments()).workspace, /on main, not on the reviewed branch/);
+  assert.equal(await view.read(await open()), 'feature\n');
+
+  git('switch', 'feature');
+  view.repositoryChanged();
+  await view.waitFor(() => !view.shown.workspaceNotice, 'the message is gone');
+});
+
+test('says that uncommitted changes are not in a branch review', async (t) => {
+  const { root, git, write } = createCommittedRepository(t);
+  git('switch', '-c', 'feature');
+  const view = await openView(t, root);
+  view.send({ type: 'mode', mode: 'branch' });
+  await view.waitFor(() => view.shown.status === 'No changes vs main', 'the branch is shown');
+  assert.equal(view.shown.workspaceNotice, undefined);
+
+  write('new.txt', 'new\n');
+  view.repositoryChanged();
+  await view.waitFor(() => view.shown.workspaceNotice, 'the message is shown');
+  assert.deepEqual(view.shown.workspaceNotice, {
+    text: '1 file with uncommitted changes is not included.', offerLocalChanges: true,
+  });
+
+  view.send({ type: 'mode', mode: 'local' });
+  await view.waitFor(() => view.paths().includes('new.txt'), 'the local changes are shown');
+  assert.equal(view.shown.workspaceNotice, undefined);
+});

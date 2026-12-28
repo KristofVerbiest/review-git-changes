@@ -1,13 +1,13 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { getBranchName, isRemoteBranch } from '../git/branchBase';
+import { getBranchName } from '../git/branchBase';
 import type { ThreadPlacement } from '../review/threadPlacement';
 import { GitComparisonEngine, type FileChange } from '../git/comparison';
 import { areContentsSupported } from '../core/diffContent';
 import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renames';
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
-import type { ReviewCommentReport } from './reviewCommentTools';
+import type { ReviewCommentsReport } from './reviewCommentTools';
 import type { ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import {
@@ -21,6 +21,7 @@ import {
   type Review,
   type ReviewSessionState,
 } from '../review/reviewSession';
+import { describeWorkspaceForAgent, getWorkspaceNotice } from '../review/workspaceDifference';
 import { ViewConfigs, type LoadedViewConfigs } from './viewConfigs';
 import { getWebviewHtml } from './webview';
 import type {
@@ -176,12 +177,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         return;
       case 'openFile': {
         const node = this.getFile(session, message.id);
-        const { mode, targetBranch } = session.state.target;
         if (!canOpenFile(node.change)) {
           return;
         }
-        if (mode === 'branch' && targetBranch && isRemoteBranch(targetBranch)) {
-          await this.openRemoteFile(session, message.id);
+        if (isOtherBranch(session.state.review)) {
+          await this.openReviewedFile(session, message.id);
         } else {
           await vscode.commands.executeCommand(
             'vscode.open',
@@ -457,10 +457,10 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   }
 
   /**
-   * Opens a file as it is in the remote branch. The file on disk belongs to the branch that is
-   * checked out, so it can be different or missing.
+   * Opens a file as it is in the reviewed branch. The file on disk belongs to what is checked
+   * out, so it can be different or missing.
    */
-  private async openRemoteFile(session: ReviewSession, id: string): Promise<void> {
+  private async openReviewedFile(session: ReviewSession, id: string): Promise<void> {
     const { review, changes: [change] } = await this.loadFiles(
       session,
       () => [this.getFile(session, id)],
@@ -626,13 +626,12 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
   }
 
-  async getReviewComments(
-    includeResolved = false,
-  ): Promise<{ readonly comparison: string; readonly threads: readonly ReviewCommentReport[] }> {
+  async getReviewComments(includeResolved = false): Promise<ReviewCommentsReport> {
     const review = await this.getLoadedReview();
     const placements = this.documents.placeThreads(review);
     return {
       comparison: review.title,
+      workspace: describeWorkspaceForAgent(review.target, review.workspaceDifference),
       threads: this.storage.getThreads(review.key)
         .filter((thread) => includeResolved || !thread.resolved)
         .map(({ anchor, ...thread }) => {
@@ -697,6 +696,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       type: 'status',
       message: state ? state.message : this.openingMessage,
       warning: state?.warning,
+      workspaceNotice: state?.review
+        && getWorkspaceNotice(state.review.target, state.review.workspaceDifference),
       invalidViewConfig: state && isInvalid ? active : undefined,
     });
     this.showLoading(state ? state.loading ?? false : this.isOpening);
@@ -735,6 +736,12 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
 function toLoadedReview(session: ReviewSession, rootPath: string): LoadedReview {
   const review = session.state.review!;
   return { review, rootPath, loadContents: (change) => session.loadContents(review, [change]) };
+}
+
+/** Whether the review is of a branch whose files are not the ones in the workspace. */
+function isOtherBranch(review: Review | undefined): boolean {
+  const difference = review?.workspaceDifference;
+  return review?.mode === 'branch' && difference !== undefined && difference.kind !== 'uncommitted';
 }
 
 function canOpenFile({ status, isRepository }: FileChange): boolean {

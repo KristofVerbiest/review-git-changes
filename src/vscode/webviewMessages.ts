@@ -2,6 +2,7 @@ import type { BranchSummary } from '../git/branchBase';
 import type { ComparisonMode, FileChangeStatus, StagingState } from '../git/comparison';
 import type { getRenameAction, splitRename } from '../git/renames';
 import type { ReviewOptions, ReviewSessionState } from '../review/reviewSession';
+import type { WorkspaceNotice } from '../review/workspaceDifference';
 import type { ReviewTarget } from '../storage/reviewIdentity';
 
 // The messages between the extension and media/review.js, which is checked against these
@@ -36,6 +37,8 @@ export interface ViewStatus {
   readonly type: 'status';
   readonly message: string;
   readonly warning?: ReviewSessionState['warning'];
+  /** Says how the workspace differs from the review. */
+  readonly workspaceNotice?: WorkspaceNotice;
   /** The name of the view config, when it is chosen but cannot be used. */
   readonly invalidViewConfig?: string;
 }

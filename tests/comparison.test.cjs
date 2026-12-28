@@ -257,3 +257,29 @@ test('lists local branches and recent commits for review selection', async (t) =
   assert.equal(await engine.findCommitOnBranch(mainOnlyCommit, 'feature/selector-test'), undefined);
   assert.equal(await engine.findCommitOnBranch('0'.repeat(40), 'feature/selector-test'), undefined);
 });
+
+test('reads what is checked out, and counts each uncommitted file once', async (t) => {
+  const repositoryPath = await createRepository(t);
+  const engine = new GitComparisonEngine(repositoryPath);
+  assert.deepEqual(await engine.readWorkspaceState(), { commit: undefined, branch: 'main', uncommittedFiles: 0 });
+
+  await writeRepositoryFile(repositoryPath, '.gitignore', 'ignored.txt\n');
+  await writeRepositoryFile(repositoryPath, 'partial.txt', 'one\n');
+  await writeRepositoryFile(repositoryPath, 'old.txt', 'a file that is renamed\n');
+  const commit = await commitFiles(repositoryPath, 'Initial');
+  assert.deepEqual(await engine.readWorkspaceState(), { commit, branch: 'main', uncommittedFiles: 0 });
+
+  await writeRepositoryFile(repositoryPath, 'partial.txt', 'staged\n');
+  git(repositoryPath, ['add', '--all']);
+  await writeRepositoryFile(repositoryPath, 'partial.txt', 'unstaged\n');
+  git(repositoryPath, ['mv', 'old.txt', '1 new.txt']);
+  await writeRepositoryFile(repositoryPath, 'folder/untracked 1.txt', 'new\n');
+  await writeRepositoryFile(repositoryPath, 'folder/untracked 2.txt', 'new\n');
+  await writeRepositoryFile(repositoryPath, 'ignored.txt', 'ignored\n');
+  assert.equal((await engine.readWorkspaceState()).uncommittedFiles, 4);
+
+  git(repositoryPath, ['checkout', '--detach']);
+  const detached = await engine.readWorkspaceState();
+  assert.equal(detached.branch, undefined);
+  assert.equal(detached.commit, commit);
+});

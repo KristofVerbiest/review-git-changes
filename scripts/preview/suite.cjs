@@ -2,7 +2,7 @@
 const path = require('node:path');
 const vscode = require('vscode');
 const { collapseOtherViews, runSteps, user, waitFor } = require('../../tests/vscode/client.cjs');
-const { branches, controls } = require('./branches.cjs');
+const { branches, controls, otherBranch, uncommitted } = require('./branches.cjs');
 const { nodes } = require('./tree.cjs');
 
 const folder = path.join(__dirname, '..', '..', 'out', 'preview');
@@ -44,6 +44,19 @@ const steps = {
     await capture('branches-narrow.png');
     await user('evaluateInView', `view.querySelector('#branch-search').dispatchEvent(
       new view.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await setWidth('100%');
+  },
+
+  async 'workspace.png'() {
+    await receive(otherBranch);
+    await capture('workspace.png');
+  },
+
+  async 'workspace-narrow.png'() {
+    await setWidth('200px');
+    await capture('workspace-narrow.png');
+    await receive(uncommitted);
+    await capture('uncommitted-narrow.png');
     await setWidth('100%');
   },
 

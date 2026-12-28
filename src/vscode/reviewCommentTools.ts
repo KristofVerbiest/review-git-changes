@@ -8,10 +8,17 @@ export interface ReviewCommentReport extends Omit<StoredReviewCommentThread, 'an
   readonly outdated: boolean;
 }
 
+export interface ReviewCommentsReport {
+  readonly comparison: string;
+  /** Says how the workspace differs from the reviewed code. Left out when it does not. */
+  readonly workspace?: string;
+  readonly threads: readonly ReviewCommentReport[];
+}
+
 interface ReviewCommentToolHost {
   getReviewComments(
     includeResolved?: boolean,
-  ): Promise<{ readonly comparison: string; readonly threads: readonly ReviewCommentReport[] }>;
+  ): Promise<ReviewCommentsReport>;
   replyToReviewComment(threadId: string, reply: string): Promise<void>;
 }
 
@@ -34,6 +41,7 @@ class GetReviewCommentsTool implements vscode.LanguageModelTool<GetReviewComment
     const result = await this.host.getReviewComments(options.input.includeResolved);
     const formatted = {
       comparison: result.comparison,
+      workspace: result.workspace,
       threads: result.threads.map(({ startLine, endLine, ...thread }) => ({
         ...thread,
         lineRange: { start: startLine + 1, end: endLine + 1 },

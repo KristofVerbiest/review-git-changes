@@ -2,6 +2,19 @@
 
 Versions with an odd second number, such as 0.5.2, are pre-releases.
 
+## Unreleased
+
+### Added
+
+- A branch review says when your workspace is on another branch, and when you have uncommitted changes
+  that are not included.
+- Copilot is told when the workspace differs from the code that you review.
+
+### Fixed
+
+- **Open file** opens the reviewed version of a file when its branch is not checked out, instead of the
+  file in your workspace.
+
 ## 0.5.2 (pre-release) - 2026-12-27
 
 ### Added

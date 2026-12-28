@@ -39,6 +39,7 @@ function createSession(overrides = {}, fetchBranch = async () => {}) {
     findBranchBase: async (branch, chosenRef) => bases.find(({ ref }) => ref === (chosenRef ?? 'refs/heads/main')),
     listAllBranches: async () => bases,
     compareBranches: async (targetBranch, base) => ({ ...comparison('branch', 'branch.txt'), targetBranch, baseBranch: base.name }),
+    readWorkspaceState: async () => ({ commit: 'target', branch: 'feature', uncommittedFiles: 0 }),
     readUnchangedFiles: async (filePaths) => filePaths.map((path) => ({ ...change(path), status: 'unchanged' })),
     compareCommit: async (commit) => ({ ...comparison('commit', 'commit.txt'), commit }),
     ...overrides,
@@ -609,4 +610,12 @@ test('ticking a group ticks all its files, and nothing else', async () => {
     session.getFiles().filter(({ id }) => session.state.review.reviewedFiles.has(id)).map(({ path }) => path),
     ['a.txt', 'b.txt'],
   );
+});
+
+test('a branch is still reviewed when the state of the workspace cannot be read', async () => {
+  const { session } = createSession({ readWorkspaceState: async () => { throw new Error('Failed'); } });
+  await session.select({ mode: 'branch' });
+
+  assert.deepEqual(paths(session), ['branch.txt']);
+  assert.deepEqual(session.state.review.workspaceDifference, { kind: 'unknown' });
 });

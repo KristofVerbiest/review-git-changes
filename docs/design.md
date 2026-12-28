@@ -108,6 +108,7 @@ flowchart TD
 | Active branch | The local branch that is checked out. There is none during a rebase, for example |
 | Upstream | The remote branch that Git links a local branch to. The list of branches says how many commits they differ |
 | Base | The branch that a branch is compared with |
+| Workspace difference | How the files in the workspace differ from the reviewed code: another commit is checked out, or there are uncommitted changes |
 
 #### 2 Reviewing the changes
 
@@ -197,6 +198,8 @@ The modules that carry the design. The others support them, and are named after 
   comparison.
 - **`threadAnchor`** (`core/`): finds commented lines again, and moves lines along with edits.
 - **`threadPlacement`** (`review/`): decides in which files a thread is shown, and where.
+- **`workspaceDifference`** (`review/`): decides how the workspace differs from the review, and how to say that
+  to the user and to agents.
 - **`reviewStorage`** (`storage/`): reads and writes what is remembered about reviews, and checks its version.
 - **`reviewSession`** (`review/`): owns the current review of one repository. The only module that decides
   when to load, refresh or fetch it, and which result is still wanted.
@@ -236,6 +239,8 @@ sequenceDiagram
   one instead.
 - A change during a refresh does not restart it, but causes one more refresh afterwards.
 - Choosing a target during a load replaces that load, and the old result is ignored.
+- What is checked out is read together with the comparison, except for local changes. When that fails, the
+  review is shown without a message about the workspace.
 - What is known locally is shown first, and then the remote is fetched. If that fails, the review stays,
   with a warning.
 - A view config only changes how the tree is arranged, so choosing or editing one loads nothing again.
@@ -311,6 +316,7 @@ sequenceDiagram
 ```
 
 - The tools use the review in the view. If none is loaded, the last one is opened, or else the local changes.
+- The tools also say how the workspace differs from the reviewed code, because an agent does not see the view.
 - A reply opens a resolved thread again, also when an agent writes it.
 
 ## State
@@ -348,6 +354,12 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   branch that they chose instead stays selected. The view marks the active branch, so that it is clear why
   the review changes. Without an active branch, the last known one counts, so that the review does not
   jump during a rebase.
+- **Say when the workspace has other code than the review.** Searching, navigating and agents use the
+  workspace, so they can give answers about other code. The view shows at most one message, and only for a
+  branch: an older commit clearly is not the workspace. Agents are told for a commit too.
+- **Compare commits to find out, not names.** Another branch at the same commit has the same code. The files
+  of a branch are opened from the workspace when it is at the same commit, so that they can be edited, and
+  otherwise as they are in the branch.
 - **Compare a local branch with its upstream, and not with its base.** The list then shows the same as
   VS Code does for the active branch. A branch without a remote gets a mark, and one that is the
   same as its remote does not, so that the differences stand out. Counting commits can be slow, so this is only
