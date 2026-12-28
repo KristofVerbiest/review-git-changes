@@ -1,4 +1,7 @@
-/** An in-memory version of VS Code's Memento, which stores values as JSON. */
+/**
+ * An in-memory version of VS Code's Memento, which stores values as JSON.
+ * Pass the same one twice to simulate a restart.
+ */
 function createMemento() {
   const values = new Map();
   return {

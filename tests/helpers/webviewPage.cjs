@@ -7,7 +7,10 @@ const { getWebviewHtml } = require('../../out/vscode/webview.js');
 
 const script = readFileSync(path.join(__dirname, '..', '..', 'media', 'review.js'), 'utf8');
 
-/** Runs the script of the view in its own HTML. Pass a saved state to open the view again. */
+/**
+ * Runs the script of the view in its own HTML, and records the messages that it sends.
+ * Pass a saved state to open the view again.
+ */
 function openPage(t, savedState) {
   const uri = { scheme: 'file', path: '/extension' };
   const html = getWebviewHtml({ asWebviewUri: (value) => value, cspSource: 'test' }, uri);

@@ -3,7 +3,10 @@ const path = require('node:path');
 
 const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
 
-/** Controls the window of VS Code through its debugging port, as a user would. */
+/**
+ * Controls the window of VS Code through its debugging port, as a user would.
+ * Extensions cannot click, type or take pictures themselves.
+ */
 class DevTools {
   constructor(port) {
     this.port = port;

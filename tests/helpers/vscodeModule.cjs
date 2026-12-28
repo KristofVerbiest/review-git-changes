@@ -1,3 +1,4 @@
+// Replaces the vscode module. Does not load the extension, so that package.test.cjs can load a copy of it.
 const Module = require('node:module');
 
 class Uri {

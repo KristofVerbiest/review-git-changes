@@ -19,10 +19,10 @@ From fast and isolated to slow and realistic:
 | Level | Proves | Real | Fake | Tests |
 | --- | --- | --- | --- | --- |
 | Static | Both sides of the webview messages agree, and layers are respected | | | `npm run compile`, `layers` |
-| Pure logic | Rules for text, trees, groups, anchors, threads, keys and versions | | | `threadPlacement`, `commentFile`, `commentSummary`, `diffContent`, `renames`, `repository`, `reviewGroups`, `reviewIdentity`, `reviewTree`, `version`, `viewConfig`, `workspaceDifference` |
+| Pure logic | Rules for text, trees, groups, anchors, threads, keys and versions | | | Usually one file per module, with its name |
 | Webview script | The view shows what it receives, and reports what the user does | The script and HTML of the view | Browser (jsdom), the extension | `webview` |
-| Storage | What is stored, refused and deleted | Files | VS Code storage | `commentFiles`, `reviewStorage`, `viewConfigFiles` |
-| Git | Git's output is understood correctly | Git, files | | `branchBase`, `comparison`, `lineChanges` |
+| Storage | What is stored, refused and deleted | Files | VS Code storage | One file per module that stores something |
+| Git | Git's output is understood correctly | Git, files | | One file per subject, with a real repository |
 | Session | Loads, refreshes and fetches that overlap | | Git engine, storage | `reviewSession` |
 | Extension | The parts work together, from message to view, diff and storage | Git, files | VS Code | `reviewProvider`, `reviewDocuments`, `reviewPersistence` |
 | Package | The VSIX has every file that it needs, and nothing extra | The files that vsce packages | VS Code | `package` |
@@ -70,24 +70,9 @@ Writing it:
 
 ## Test tools
 
-In `tests/helpers/`:
-
-- **`gitRepository`**: makes a temporary repository, and removes it after the test.
-- **`vscodeModule`**: replaces the `vscode` module. It does not load the extension, so that
-  `package` can load a copy of it.
-- **`vscodeStub`**: uses `vscodeModule`, opens the view, and acts as the user, the
-  editor and the Git extension.
-- **`webviewPage`**: runs the real script and HTML of the view in jsdom, and records the messages
-  that it sends.
-- **`memento`**: VS Code storage in memory. Pass the same one twice to simulate a restart.
-
-In `tests/vscode/`:
-
-- **`run`**: creates the repositories for the tests, and starts them.
-- **`suite`**: the tests, which run inside VS Code.
-- **`launch`**: starts VS Code with a new profile, and runs a suite in it.
-- **`client`**: what a suite uses to act as the user, and to wait for a result.
-- **`devtools`**: clicks, types and takes pictures in the window, because extensions cannot do that.
+`tests/helpers/` has what the tests of `npm test` share, such as temporary repositories and the stub of
+VS Code. `tests/vscode/` has the tests in a real VS Code, and what controls it. A comment in each file says
+what it is for.
 
 ### Controlling VS Code
 

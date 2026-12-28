@@ -1,3 +1,4 @@
+// Opens the view without VS Code, and acts as the user, the editor and the Git extension.
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { createMemento } = require('./memento.cjs');
