@@ -1053,7 +1053,8 @@ function showInvalidViewConfig(name) {
 function showWorkspaceNotice(notice) {
   workspaceNotice.hidden = !notice;
   if (!notice) return;
-  const [, text, show] = /** @type {HTMLCollectionOf<HTMLElement>} */ (workspaceNotice.children);
+  const text = /** @type {HTMLElement} */ (workspaceNotice.querySelector(':scope > div > span'));
+  const show = /** @type {HTMLElement} */ (workspaceNotice.querySelector('button'));
   text.textContent = notice.text;
   show.hidden = !notice.offerLocalChanges;
 }

@@ -708,7 +708,7 @@ test('says how the workspace differs, and offers the local changes when these ar
 
   page.receive({ type: 'status', message: '', workspaceNotice: { text: 'On another branch.', offerLocalChanges: false } });
   assert.equal(notice.hidden, false);
-  assert.match(notice.textContent, /On another branch\./);
+  assert.equal(page.find('#workspace-notice > div > span').textContent, 'On another branch.');
   assert.equal(show.hidden, true);
 
   page.receive({ type: 'status', message: '', workspaceNotice: { text: 'Not included.', offerLocalChanges: true } });
