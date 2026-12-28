@@ -42,6 +42,7 @@ change by hand:
 3. Click the copy icon of the comment, and ask an agent to respond to the path that you paste. Check that its
    reply appears in the diff, and that the view counts it as answered. Reopen the diff, check that the comments are
    still there, resolve them, and undo that in the view.
+   Close the diffs, and click the line about comments: the Comments panel should still list them.
 4. Create a view config with the layers icon in the title bar of the view. Change its groups, and check
    that the view follows when you save. Then choose **Default view** again.
 

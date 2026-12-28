@@ -4,7 +4,7 @@
  * @import { CommentLine } from '../src/review/commentSummary'
  * @import { ComparisonMode, FileChangeStatus, StagingState } from '../src/git/comparison'
  * @import {
- *   BranchList, BranchPurpose, SerializedChangeNode, SerializedTreeNode, ViewComments, ViewConfigList, ViewControls,
+ *   BranchList, BranchPurpose, SerializedTreeNode, ViewComments, ViewConfigList, ViewControls,
  *   ViewMessage, ViewStatus, WebviewMessage,
  * } from '../src/vscode/webviewMessages'
  */
@@ -177,7 +177,7 @@ function setRowIndent(element, depth) {
  * @param {readonly SerializedTreeNode[]} nodes
  * @param {HTMLElement} parent
  */
-function renderNodes(nodes, parent, depth = 0, reviewable = true) {
+function renderNodes(nodes, parent, depth = 0) {
   const list = document.createElement('ul');
   for (const node of nodes) {
     const item = document.createElement('li');
@@ -185,13 +185,12 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
     if (node.kind === 'group' && node.fileCount === 0) {
       item.append(createEmptyGroup(node, depth));
     } else if (node.kind !== 'file') {
-      const isComments = node.kind === 'comments';
       // The root with all changes always stays open.
       const isRoot = node.kind === 'directory' && node.path === '';
       const startsClosed = node.kind === 'group' && node.collapsed;
       const directoryRow = document.createElement('div');
       directoryRow.className = 'directory-row';
-      if (!isComments) directoryRow.append(createReviewCheckbox(node, depth));
+      directoryRow.append(createReviewCheckbox(node, depth));
       const details = document.createElement('details');
       details.className = 'directory-details';
       details.open = isRoot || (startsClosed ? expandedKeys.has(node.id) : !collapsedKeys.has(node.id));
@@ -219,12 +218,10 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       const label = document.createElement('span');
       label.className = 'directory-label';
       label.textContent = node.label;
-      if (!isComments) {
-        summary.dataset.id = node.id;
-        summary.title = isRoot
-          ? 'Open all changes'
-          : 'Open ' + (node.kind === 'group' ? 'group' : 'folder') + ' changes';
-      }
+      summary.dataset.id = node.id;
+      summary.title = isRoot
+        ? 'Open all changes'
+        : 'Open ' + (node.kind === 'group' ? 'group' : 'folder') + ' changes';
       if (!isRoot) summary.append(chevron);
       if (node.kind === 'group') {
         summary.classList.add('group');
@@ -233,7 +230,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
         summary.append(label);
       }
       details.append(summary);
-      renderNodes(node.children, details, depth + 1, !isComments);
+      renderNodes(node.children, details, depth + 1);
       directoryRow.append(details);
       item.append(directoryRow);
     } else {
@@ -246,7 +243,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       setRowIndent(row, depth);
       row.setAttribute('aria-selected', String(node.id === selectedKey));
       if (node.id === selectedKey) row.classList.add('selected');
-      if (reviewable) row.append(createReviewCheckbox(node, depth));
+      row.append(createReviewCheckbox(node, depth));
       const button = document.createElement('button');
       button.className = 'file';
       button.type = 'button';
@@ -328,7 +325,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
 }
 
 /**
- * @param {Extract<SerializedChangeNode, { kind: 'group' }>} group
+ * @param {Extract<SerializedTreeNode, { kind: 'group' }>} group
  * @param {HTMLElement} label
  */
 function createGroupLabel(group, label) {
@@ -345,7 +342,7 @@ function createGroupLabel(group, label) {
 
 /**
  * A group without files has nothing to open, tick or fold.
- * @param {Extract<SerializedChangeNode, { kind: 'group' }>} group
+ * @param {Extract<SerializedTreeNode, { kind: 'group' }>} group
  * @param {number} depth
  */
 function createEmptyGroup(group, depth) {
@@ -372,7 +369,7 @@ function createStatusBadge(status, description, stagingState) {
   badge.className = 'status';
   badge.dataset.status = status;
   if (stagingState) badge.dataset.stagingState = stagingState;
-  badge.textContent = status === 'unchanged' ? '' : status === 'added'
+  badge.textContent = status === 'added'
     ? (stagingState === 'untracked' ? 'U' : 'A')
     : (statusLetters[status] ?? status.slice(0, 1).toUpperCase());
   badge.title = description.charAt(0).toUpperCase() + description.slice(1)
@@ -413,7 +410,7 @@ function createOptional(detail) {
 }
 
 /**
- * @param {SerializedChangeNode} node
+ * @param {SerializedTreeNode} node
  * @param {number} depth
  */
 function createReviewCheckbox(node, depth) {
@@ -1072,7 +1069,7 @@ function handleCommentButtons(line, messages) {
   }));
 }
 
-handleCommentButtons(reviewComments, [{ type: 'copyCommentsPath' }, { type: 'resolveAll', scope: 'review' }]);
+handleCommentButtons(reviewComments, [{ type: 'showCommentsPanel' }, { type: 'copyCommentsPath' }, { type: 'resolveAll', scope: 'review' }]);
 handleCommentButtons(otherComments, [{ type: 'resolveAll', scope: 'others' }]);
 handleCommentButtons(resolvedComments, [{ type: 'undoResolve' }]);
 

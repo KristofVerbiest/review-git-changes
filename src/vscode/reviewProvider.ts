@@ -35,7 +35,6 @@ import { ViewConfigs, type LoadedViewConfigs } from './viewConfigs';
 import { getWebviewHtml } from './webview';
 import type {
   BranchPurpose,
-  SerializedChangeNode,
   SerializedTreeNode,
   ViewComments,
   ViewMessage,
@@ -179,6 +178,9 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       }
       case 'openViewConfig':
         await this.viewConfigs.open(this.rootPath, message.name);
+        return;
+      case 'showCommentsPanel':
+        await vscode.commands.executeCommand('workbench.action.focusCommentsPanel');
         return;
       case 'copyCommentsPath':
         await this.comments.copyFolderPath(this.rootPath);
@@ -346,16 +348,6 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         children,
       });
     }
-    const commentedFiles = review.commentedFiles.filter(({ change }) =>
-      placements.has(change));
-    if (commentedFiles.length > 0) {
-      nodes.push({
-        kind: 'comments',
-        id: 'comments:other-files',
-        label: 'Unchanged files with open comments',
-        children: this.serializeNodes(commentedFiles, review, placements),
-      });
-    }
     return nodes;
   }
 
@@ -363,14 +355,14 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     nodes: readonly ReviewTreeNode[],
     review: Review,
     placements: ReadonlyMap<FileChange, readonly ThreadPlacement[]>,
-  ): SerializedChangeNode[] {
+  ): SerializedTreeNode[] {
     const fileCounts = new Map<string, number>();
     for (const node of nodes) {
       if (node.kind === 'file') {
         fileCounts.set(node.path, (fileCounts.get(node.path) ?? 0) + 1);
       }
     }
-    return nodes.map((node): SerializedChangeNode => {
+    return nodes.map((node): SerializedTreeNode => {
       if (node.kind === 'group') {
         const children = this.serializeNodes(node.children, review, placements);
         return {
@@ -396,8 +388,6 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         };
       }
 
-      const isMissing = node.change.status === 'unchanged'
-        && node.change.after === undefined;
       return {
         kind: 'file',
         id: node.id,
@@ -413,7 +403,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
           }
           : undefined,
         checked: review.reviewedFiles.has(node.id),
-        status: isMissing ? 'deleted' : node.change.status,
+        status: node.change.status,
         stagingState: node.change.stagingState,
         showStagingState: fileCounts.get(node.path)! > 1,
         addedLines: node.change.lineChanges?.added,
@@ -537,17 +527,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     this.documents.refresh(review);
     const name = path.posix.basename(change.path);
     const options: vscode.TextDocumentShowOptions = { preview: !pinned };
-    if (change.status === 'unchanged') {
-      await vscode.commands.executeCommand('vscode.open', after, options, `${name} (comments)`);
-    } else {
-      await vscode.commands.executeCommand(
-        'vscode.diff',
-        before,
-        after,
-        `${name} (${change.stagingState ?? review.shortTitle})`,
-        options,
-      );
-    }
+    await vscode.commands.executeCommand(
+      'vscode.diff',
+      before,
+      after,
+      `${name} (${change.stagingState ?? review.shortTitle})`,
+      options,
+    );
     if (this.documents.placeThreads(review).has(change)) {
       await vscode.commands.executeCommand('editor.action.nextCommentThreadAction');
     }
@@ -690,8 +676,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       });
       this.post({ type: 'viewConfigs', names, active });
     }
+    this.documents.refresh(state?.review);
     if (state?.review) {
-      this.documents.refresh(state.review);
       const { target } = state.review;
       const { lastActiveBranch: activeBranch } = state.options;
       const last = this.storage.getLastReview(this.rootPath);

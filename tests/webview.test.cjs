@@ -480,15 +480,6 @@ test('shows names as text, not as HTML', (t) => {
   assert.equal(page.document.querySelector('#tree img'), null);
 });
 
-test('files with only comments cannot be ticked', (t) => {
-  const page = openTree(t, [{ kind: 'comments', id: 'comments', label: 'Open comments', children: [file('a.txt', { status: 'unchanged' })] }]);
-  assert.equal(page.document.querySelector('.review-checkbox'), null);
-  page.click('summary[data-tree-key="comments"] .directory-label');
-  assert.deepEqual(page.takeSent(), []);
-  page.click(`${row('a.txt')} .file`);
-  assert.deepEqual(page.takeSent(), [{ type: 'open', id: 'file:a.txt', pinned: false }]);
-});
-
 test('shows both paths of a renamed file in a tooltip', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const rename = {
@@ -718,10 +709,11 @@ test('only shows the lines about comments that have something to say', (t) => {
   assert.equal(page.find('#other-comments .comment-text').title, '2 comments on other branches\nold: 2');
 });
 
-test('the lines about comments copy, resolve and undo, once for a double click', (t) => {
+test('the lines about comments open the panel, copy, resolve and undo, once for a double click', (t) => {
   const page = openPage(t);
   page.receive(allComments);
   page.takeSent();
+  page.click('#review-comments .comment-text');
   page.click('#review-comments [title="Copy Path of All Comments"]');
   page.click('#review-comments [title="Resolve All"]');
   page.click('#other-comments [title="Resolve All"]');
@@ -729,6 +721,7 @@ test('the lines about comments copy, resolve and undo, once for a double click',
   page.click('#resolved-comments button', 0);
   page.click('#resolved-comments button', 2);
   assert.deepEqual(page.takeSent(), [
+    { type: 'showCommentsPanel' },
     { type: 'copyCommentsPath' },
     { type: 'resolveAll', scope: 'review' },
     { type: 'resolveAll', scope: 'others' },

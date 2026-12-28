@@ -208,7 +208,8 @@ The modules that carry the design. The others support them, and are named after 
   when to load, refresh or fetch it, and which result is still wanted.
 - **`reviewProvider`** (`vscode/`): connects the session to the view. Sends the state to it, and carries out
   what the user does there.
-- **`reviewDocuments`** (`vscode/`): owns the documents in diffs. Keeps their content and threads up to date.
+- **`reviewDocuments`** (`vscode/`): owns the documents in diffs. Keeps their content and threads up to date. Also
+  lists the threads in files that are not open.
 - **`reviewComments`** (`vscode/`): owns the comment threads on the screen, and saves what the user writes in them.
 
 ## Flows
@@ -282,7 +283,7 @@ flowchart TD
   add[User adds a comment] --> save[Save the thread in a file, with its anchor]
   save --> change[The file changes, or the review is refreshed]
   change --> listed{Is the file still<br/>in the comparison?}
-  listed -->|no| extra[List it under unchanged files,<br/>if the thread belongs to the review]
+  listed -->|no| extra[Only list it in the Comments panel,<br/>if the thread belongs to the review]
   listed -->|yes| found{Is the commented<br/>code found?}
   extra --> found
   found -->|yes| move[Show the thread at its new lines]
@@ -295,6 +296,8 @@ flowchart TD
   searching for the code.
 - When a file is listed as both staged and unstaged, a thread is shown in each one that has
   the commented code.
+- VS Code gets all threads of the review in the view, also those in files that are not open, so that its Comments
+  panel lists them. A thread in an unopened file is only listed once.
 - A thread belongs to the reviews of the branch that it was written on. For local changes, that is the active
   branch. A review of another branch only shows it where a changed file has the commented code.
 - The view counts the threads that belong to the review or are shown in it, and those on other branches apart. A
@@ -401,6 +404,9 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
 - **One file for each thread.** The user and an agent then rarely change the same file, and a mistake in one file
   does not affect the others.
 - **A resolved thread is gone.** Comments are reminders for a review that takes minutes. Git has the change itself.
+- **VS Code's Comments panel is the list of comments.** It can already filter and go to a comment. The cost is that
+  VS Code decides what a click opens: the diff when it is the active editor, and otherwise the file itself with the
+  comment in it.
 - **Undo instead of asking for confirmation.** Resolving is done often, so a question each time gets in the way. Undo
   puts back the file exactly as it was, for the last time that the user resolved something, and then for the time
   before.

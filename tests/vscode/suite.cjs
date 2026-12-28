@@ -93,6 +93,27 @@ const tests = {
     assert.equal(readFileSync(file, 'utf8'), text);
   },
 
+  async 'the line about comments opens the panel, which lists comments of files that are not open'() {
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await vscode.commands.executeCommand('workbench.action.closePanel');
+    await user('evaluateInView', `view.querySelector('#review-comments button.comment-text').click() ?? true`);
+    await waitFor('the panel has the focus', () => user('evaluateInWindow', `Boolean(document.activeElement.closest('.comments-panel'))`));
+    const comment = `[...document.querySelectorAll('.comments-panel .monaco-list-row')].find((row) => row.textContent.includes('First'))`;
+    await waitFor('the comment is listed', () => user('evaluateInWindow', `Boolean(${comment})`));
+
+    await user('evaluateInWindow', `(() => {
+      const row = ${comment};
+      const { x, y } = row.getBoundingClientRect();
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        row.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1, clientX: x + 60, clientY: y + 8, view: window }));
+      }
+      return true;
+    })()`);
+    await waitFor('the file is open with the comment', async () =>
+      vscode.window.activeTextEditor?.document.uri.fsPath.endsWith('a.txt')
+        && await user('evaluateInWindow', `document.querySelectorAll('.review-widget .review-comment').length === 2`));
+  },
+
   async 'a new view config is opened, and its groups follow the file, also when Git ignores it'() {
     const [folder] = vscode.workspace.workspaceFolders;
     const root = folder.uri.fsPath;

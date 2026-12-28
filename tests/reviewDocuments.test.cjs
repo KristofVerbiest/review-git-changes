@@ -99,8 +99,8 @@ test('shown comments move with edits and become outdated when their code is gone
   const { after } = await view.open(view.files()[0]);
   await view.addComment(view.files()[0], 2);
   view.openDocument(after, text).close();
-  assert.equal(view.threads.length, 0);
-  // Opening the file again shows the stored comment.
+  // It stays in the panel, and opening the file again shows it.
+  assert.equal(view.threads.length, 1);
   await view.open(view.files()[0]);
   const document = view.openDocument(after, text);
   const [thread] = view.threads;

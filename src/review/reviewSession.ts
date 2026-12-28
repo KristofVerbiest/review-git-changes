@@ -248,8 +248,7 @@ export class ReviewSession {
   }
 
   getFile(id: string): FileNode | undefined {
-    return [...this.getFiles(), ...this.currentState.review?.commentedFiles ?? []]
-      .find((file) => file.id === id);
+    return this.getFiles().find((file) => file.id === id);
   }
 
   /** Returns all changed files. */

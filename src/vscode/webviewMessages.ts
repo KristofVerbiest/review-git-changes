@@ -96,6 +96,7 @@ export type WebviewMessage =
   | { readonly type: 'useViewConfig'; readonly name?: string }
   | { readonly type: 'openViewConfig'; readonly name: string }
   | { readonly type: 'createViewConfig' }
+  | { readonly type: 'showCommentsPanel' }
   | { readonly type: 'copyCommentsPath' }
   | { readonly type: 'resolveAll'; readonly scope: CommentScope }
   | { readonly type: 'undoResolve' }
@@ -106,16 +107,6 @@ export type WebviewMessage =
   | { readonly type: 'check'; readonly id: string; readonly checked: boolean };
 
 export type SerializedTreeNode =
-  | SerializedChangeNode
-  | {
-    /** Groups files that are not changed, but still have open comments. */
-    readonly kind: 'comments';
-    readonly id: string;
-    readonly label: string;
-    readonly children: readonly SerializedChangeNode[];
-  };
-
-export type SerializedChangeNode =
   | {
     /** Changed files that belong together according to the view config. */
     readonly kind: 'group';
@@ -125,7 +116,7 @@ export type SerializedChangeNode =
     readonly collapsed: boolean;
     readonly fileCount: number;
     readonly checked: boolean;
-    readonly children: readonly SerializedChangeNode[];
+    readonly children: readonly SerializedTreeNode[];
   }
   | {
     readonly kind: 'directory';
@@ -133,7 +124,7 @@ export type SerializedChangeNode =
     readonly label: string;
     readonly path: string;
     readonly checked: boolean;
-    readonly children: readonly SerializedChangeNode[];
+    readonly children: readonly SerializedTreeNode[];
   }
   | {
     readonly kind: 'file';

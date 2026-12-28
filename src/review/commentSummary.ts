@@ -37,7 +37,10 @@ export function describeReviewComments(threads: readonly CommentThread[]): Comme
   }
   const answered = threads.filter(({ comments }) => comments.at(-1)?.author === 'Agent').length;
   const text = countComments(threads.length);
-  return { text: answered > 0 ? `${text}, ${answered} answered` : text };
+  return {
+    text: answered > 0 ? `${text}, ${answered} answered` : text,
+    details: 'Show in the Comments panel',
+  };
 }
 
 /** Counts the comments that are not in the review. Returns undefined when there are none. */

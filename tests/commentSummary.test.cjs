@@ -16,10 +16,10 @@ test('a comment is in the review because of its branch, or because it is shown',
 
 test('a comment is answered when the last message is from the agent', () => {
   assert.equal(describeReviewComments([]), undefined);
-  assert.deepEqual(describeReviewComments([thread('a')]), { text: '1 comment' });
-  assert.deepEqual(
-    describeReviewComments([thread('a', 'main', 'Agent'), thread('b', 'main', 'Agent', 'You'), thread('c')]),
-    { text: '3 comments, 1 answered' },
+  assert.equal(describeReviewComments([thread('a')]).text, '1 comment');
+  assert.equal(
+    describeReviewComments([thread('a', 'main', 'Agent'), thread('b', 'main', 'Agent', 'You'), thread('c')]).text,
+    '3 comments, 1 answered',
   );
 });
 

@@ -42,7 +42,8 @@ export interface LoadedReview {
 }
 
 /**
- * The documents that are shown in diffs, with their comments. A document keeps its URI, so
+ * The documents that are shown in diffs, with their comments. Documents that are not open can also
+ * be here, so that the Comments panel lists all comments of the current review. A document keeps its URI, so
  * opening it again reuses its tab, and its content can be updated while it is open.
  *
  * This is a read-only file system, because VS Code does not reopen tabs with other virtual
@@ -59,6 +60,8 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
   private readonly filesChanged = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
   readonly onDidChangeFile = this.filesChanged.event;
   private readonly documents = new Map<string, ReviewDocument>();
+  /** The documents that are not open, and only here for the comments in the panel. */
+  private readonly listed = new Set<string>();
   /** The last content from Git or disk. An open document can have newer content. */
   private readonly contents = new DiffContentStore();
   private readonly changeTimes = new Map<string, number>();
@@ -74,7 +77,8 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
   }
 
   async readFile(uri: vscode.Uri): Promise<Uint8Array> {
-    if (!this.documents.has(uri.toString())) {
+    // A listed document may not have been readable, so that is checked when it is opened.
+    if (!this.documents.has(uri.toString()) || this.listed.has(uri.toString())) {
       await this.restore(uri);
     }
     return Buffer.from(this.contents.get(uri.toString()));
@@ -120,20 +124,23 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     change: FileChange,
     rootPath: string,
   ): { readonly before: vscode.Uri; readonly after: vscode.Uri } {
-    const filePath = path.join(rootPath, change.path);
-    const isWorkingFile = review.mode === 'local'
-      && change.stagingState !== 'staged'
-      // A symbolic link would open the file that it points to.
-      && review.contents.get(change)?.isRegularFile === true;
     return {
       before: this.add(review, change, 'before'),
-      after: this.add(review, change, 'after', isWorkingFile ? filePath : undefined),
+      after: this.add(review, change, 'after', getWorkingFilePath(review, change, rootPath)),
     };
   }
 
-  /** Updates the open documents and their comments to the current state of the review. */
-  refresh(review: Review): void {
-    this.currentKey = review.key;
+  /**
+   * Updates the open documents and their comments to the current state of the review. Without a
+   * review, only the comments in open documents stay.
+   */
+  refresh(review: Review | undefined): void {
+    this.currentKey = review?.key;
+    if (!review) {
+      this.listed.forEach((uriKey) => this.forget(uriKey));
+      this.forgetUnusedReviews();
+      return;
+    }
     this.reviews.set(review.key, review);
     this.forgetUnusedReviews();
     const changes = getChangesById(review);
@@ -191,6 +198,7 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
   documentOpened(document: vscode.TextDocument): void {
     const opened = this.documents.get(document.uri.toString());
     if (opened) {
+      this.listed.delete(document.uri.toString());
       this.showComments(opened.reviewKey);
     }
   }
@@ -212,12 +220,12 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     if (vscode.workspace.textDocuments.includes(document)) {
       return;
     }
-    const uriKey = document.uri.toString();
-    this.documents.delete(uriKey);
-    this.contents.release(uriKey);
-    this.changeTimes.delete(uriKey);
-    this.comments.disposeDocument(document.uri);
+    this.forget(document.uri.toString());
     this.forgetUnusedReviews();
+    if (this.currentKey !== undefined) {
+      // Its comments stay in the panel.
+      this.showComments(this.currentKey);
+    }
   }
 
   dispose(): void {
@@ -256,6 +264,17 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     this.showComments(reviewKey);
   }
 
+  private forget(uriKey: string): void {
+    const document = this.documents.get(uriKey);
+    if (document) {
+      this.documents.delete(uriKey);
+      this.listed.delete(uriKey);
+      this.contents.release(uriKey);
+      this.changeTimes.delete(uriKey);
+      this.comments.disposeDocument(document.uri);
+    }
+  }
+
   private forgetUnusedReviews(): void {
     const usedKeys = new Set([...this.documents.values()].map(({ reviewKey }) => reviewKey));
     for (const key of this.reviews.keys()) {
@@ -271,9 +290,7 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     side: Side,
     workingFilePath?: string,
   ): vscode.Uri {
-    const uri = workingFilePath === undefined
-      ? createDiffUri(review, change, side)
-      : vscode.Uri.file(workingFilePath);
+    const uri = getDocumentUri(review, change, side, workingFilePath);
     const document: ReviewDocument = {
       uri,
       reviewKey: review.key,
@@ -283,6 +300,7 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
       isWorkingFile: workingFilePath !== undefined,
     };
     this.documents.set(uri.toString(), document);
+    this.listed.delete(uri.toString());
     this.updateContent(document, review.contents.get(change));
     this.allowComments(document, review);
     return uri;
@@ -317,16 +335,67 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     }
     const placements = this.placeThreads(review);
     const changes = getChangesById(review);
+    const listed = reviewKey === this.currentKey
+      ? this.listThreads(review, placements)
+      : new Map<string, ThreadPlacement[]>();
     for (const document of this.documents.values()) {
       const change = changes.get(getDocumentId(document));
       if (change) {
         this.comments.showThreads(
           document.uri,
-          (placements.get(change) ?? []).filter(({ thread }) => thread.side === document.side),
+          listed.get(document.uri.toString())
+            ?? (placements.get(change) ?? []).filter(({ thread }) => thread.side === document.side),
           splitLines(this.getText(document.uri)),
         );
       }
     }
+  }
+
+  /**
+   * Adds documents for the threads that no open document shows, so that the panel lists these too.
+   * Returns which threads to show in them: a thread is only listed once, also when its file has
+   * both staged and unstaged changes.
+   */
+  private listThreads(
+    review: Review,
+    placements: ReadonlyMap<FileChange, readonly ThreadPlacement[]>,
+  ): Map<string, ThreadPlacement[]> {
+    const openIds = new Set([...this.documents]
+      .filter(([uriKey]) => !this.listed.has(uriKey))
+      .map(([, document]) => getDocumentId(document)));
+    const all = [...placements].flatMap(([change, placed]) =>
+      placed.map((placement) => ({ change, placement, side: placement.thread.side })));
+    const shown = new Set(all
+      .filter(({ change, side }) => openIds.has(getChangeId(review.key, change, side)))
+      .map(({ placement }) => placement.thread.id));
+    // The staged version is the older one.
+    const isStaged = ({ change }: { change: FileChange }): number =>
+      Number(change.stagingState === 'staged');
+
+    const result = new Map<string, ThreadPlacement[]>();
+    for (const { change, placement, side } of all.sort((a, b) => isStaged(a) - isStaged(b))) {
+      if (shown.has(placement.thread.id)) {
+        continue;
+      }
+      shown.add(placement.thread.id);
+      const filePath = side === 'after'
+        ? getWorkingFilePath(review, change, review.repositoryPath)
+        : undefined;
+      const uriKey = getDocumentUri(review, change, side, filePath).toString();
+      if (!this.documents.has(uriKey)) {
+        this.add(review, change, side, filePath);
+        // The file can already be open, outside a diff. Then it is like any open document.
+        if (!vscode.workspace.textDocuments.some(({ uri }) => uri.toString() === uriKey)) {
+          this.listed.add(uriKey);
+        }
+      }
+      if (this.listed.has(uriKey)) {
+        result.set(uriKey, [...result.get(uriKey) ?? [], placement]);
+      }
+    }
+    [...this.listed].filter((uriKey) => !result.has(uriKey))
+      .forEach((uriKey) => this.forget(uriKey));
+    return result;
   }
 
   private getText(uri: vscode.Uri): string {
@@ -335,6 +404,30 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
       .find((document) => document.uri.toString() === uriKey)?.getText()
       ?? this.contents.get(uriKey);
   }
+}
+
+/** Returns the path of the file itself, when that is what the after side of a change shows. */
+function getWorkingFilePath(
+  review: Review,
+  change: FileChange,
+  rootPath: string,
+): string | undefined {
+  const isWorkingFile = review.mode === 'local'
+    && change.stagingState !== 'staged'
+    // A symbolic link would open the file that it points to.
+    && review.contents.get(change)?.isRegularFile === true;
+  return isWorkingFile ? path.join(rootPath, change.path) : undefined;
+}
+
+function getDocumentUri(
+  review: Review,
+  change: FileChange,
+  side: Side,
+  workingFilePath: string | undefined,
+): vscode.Uri {
+  return workingFilePath === undefined
+    ? createDiffUri(review, change, side)
+    : vscode.Uri.file(workingFilePath);
 }
 
 function createDiffUri(review: Review, change: FileChange, side: Side): vscode.Uri {

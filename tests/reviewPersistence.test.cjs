@@ -37,37 +37,89 @@ test('comments are still there after a commit and a reload', async (t) => {
   assert.deepEqual(second.threads.map(({ range }) => range.start.line), [2]);
 });
 
-test('files with comments are listed when they are no longer changed', async (t) => {
-  const { root, commitAll } = createChangedRepository(t);
-  const view = await openView(t, root);
-  await view.addComment(view.files()[0], 2);
+/** What the Comments panel lists: the scheme and path of each document, and the line. */
+const listed = (view) => view.threads
+  .map(({ uri, range }) => `${uri.scheme}:${path.basename(uri.path)}:${range.start.line + 1}`).sort();
 
-  commitAll('Commit the change');
-  await refresh(view, () => view.shown.status !== '', 'the change is committed');
+test('the panel lists the comments of a review without opening a diff', async (t) => {
+  const { root, git, write, commitAll } = createChangedRepository(t);
+  write('b.txt', lines('new'));
+  const context = createContext();
+  const first = await openView(t, root, context);
+  await first.addComment(first.files()[0], 2);
+  await first.addComment(first.files()[1], 0);
 
-  const [group] = view.shown.nodes;
-  assert.equal(group.kind, 'comments');
-  assert.equal(group.label, 'Unchanged files with open comments');
-  assert.deepEqual(group.children.map(({ path, status }) => [path, status]), [['a.txt', 'unchanged']]);
-  await view.open(group.children[0]);
-  const shownThread = view.threads.find(({ range }) => range.start.line === 2);
-  await view.comments.resolve(shownThread);
-  assert.deepEqual(view.shown.nodes, []);
+  const view = await openView(t, root, context);
+  assert.deepEqual(listed(view), ['file:a.txt:3', 'file:b.txt:1']);
+  view.send({ type: 'showCommentsPanel' });
+  await view.waitFor(() => view.commands.some(([command]) => command === 'workbench.action.focusCommentsPanel'), 'the panel is shown');
+
+  // Resolving and undoing also work for files that are not open.
+  view.send({ type: 'resolveAll', scope: 'review' });
+  await view.waitFor(() => view.threads.length === 0, 'the comments are gone');
+  view.send({ type: 'undoResolve' });
+  await view.waitFor(() => view.threads.length === 2, 'the comments are back');
+
+  // The comments of another branch are not in the panel.
+  commitAll('Commit the changes');
+  git('switch', '-q', '-c', 'other', 'HEAD~1');
+  write('c.txt', lines('new'));
+  await refresh(view, () => view.paths()[0] === 'c.txt', 'the other branch is shown');
+  assert.equal(view.shown.comments.others.text, '2 comments on other branches');
+  assert.deepEqual(view.threads, []);
 });
 
-test('comments on a deleted file are listed', async (t) => {
+test('the panel lists a comment once when its file is staged and changed again', async (t) => {
+  const { root, git, write } = createChangedRepository(t);
+  const context = createContext();
+  const first = await openView(t, root, context);
+  await first.addComment(first.files()[0], 2);
+  git('add', '--all');
+  write('a.txt', lines(...original, 'one more'));
+
+  const view = await openView(t, root, context);
+  assert.deepEqual(view.files().map(({ commentCount }) => commentCount), [1, 1]);
+  assert.deepEqual(listed(view), ['file:a.txt:3']);
+});
+
+test('a listed file that is opened gets its reply and follows edits, and stays listed when it closes', async (t) => {
+  const { root } = createChangedRepository(t);
+  const context = createContext();
+  const first = await openView(t, root, context);
+  await first.addComment(first.files()[0], 2, 'Why?');
+
+  const view = await openView(t, root, context);
+  const [thread] = view.threads;
+  // A click in the panel opens the file itself.
+  const document = view.openDocument(thread.uri, lines(...original));
+  assert.deepEqual(view.threads, [thread]);
+  document.edit(0, 0, 'new first\n');
+  assert.equal(thread.range.start.line, 3);
+  await view.comments.addComment({ thread, text: 'Any news?' });
+  assert.equal(thread.comments.length, 2);
+  document.close();
+  assert.deepEqual(listed(view), ['file:a.txt:3']);
+});
+
+test('comments in files that are no longer changed are only in the panel', async (t) => {
   const { root, git, commitAll } = createChangedRepository(t);
-  const view = await openView(t, root);
-  await view.addComment(view.files()[0], 2);
+  const context = createContext();
+  const first = await openView(t, root, context);
+  await first.addComment(first.files()[0], 2);
   commitAll('Commit the change');
+
+  const view = await openView(t, root, context);
+  assert.deepEqual(view.shown.nodes, []);
+  assert.equal(view.shown.comments.review.text, '1 comment');
+  assert.deepEqual(listed(view), ['file:a.txt:3']);
+
   git('rm', '-q', 'a.txt');
   git('commit', '-qm', 'Delete');
-  await refresh(view, () => view.shown.nodes[0]?.kind === 'comments', 'the file is gone');
-
-  const [file] = view.files();
-  assert.equal(file.status, 'deleted');
-  await view.open(file);
-  assert.match(view.threads.at(-1).label, /^Outdated.*gamma problem/);
+  await refresh(view, () => view.threads[0]?.label !== undefined, 'the file is gone');
+  assert.match(view.threads[0].label, /^Outdated.*gamma problem/);
+  assert.equal(view.threads.length, 1);
+  assert.equal(await view.read(view.threads[0].uri), '');
+  assert.deepEqual(view.errors, []);
 });
 
 test('staging a file keeps its comments and its tick', async (t) => {
