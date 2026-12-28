@@ -714,8 +714,9 @@ test('the lines about comments open the panel, copy, delete and undo, once for a
   page.receive(allComments);
   page.takeSent();
   page.click('#review-comments .comment-text');
-  page.click('#review-comments [title="Copy Path of All Comments"]');
+  page.click('#review-comments [title="Copy Path of These Comments"]');
   page.click('#review-comments [title="Delete All"]');
+  page.click('#other-comments .comment-text');
   page.click('#other-comments [title="Delete All"]');
   page.click('#other-comments [title="Delete All"]', 2);
   page.click('#deleted-comments button', 0);
@@ -725,6 +726,7 @@ test('the lines about comments open the panel, copy, delete and undo, once for a
     { type: 'showCommentsPanel' },
     { type: 'copyCommentsPath' },
     { type: 'deleteAll', scope: 'review' },
+    { type: 'showOtherComments' },
     { type: 'deleteAll', scope: 'others' },
     { type: 'undoDelete' },
     { type: 'dismissDeleted' },

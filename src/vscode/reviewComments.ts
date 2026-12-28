@@ -7,7 +7,12 @@ import {
 } from '../core/commentFile';
 import { createAnchor, isAnchorAt, moveLine, splitLines, type TextEdit } from '../core/threadAnchor';
 import type { ThreadPlacement } from '../review/threadPlacement';
-import { commentFolder, getCommentPath, type CommentFiles } from '../storage/commentFiles';
+import {
+  getCommentPath,
+  getPathsForAgent,
+  getThreadFolder,
+  type CommentFiles,
+} from '../storage/commentFiles';
 
 /** Which stored thread is meant. An ID is only unique in its repository. */
 interface ThreadReference {
@@ -206,12 +211,21 @@ export class ReviewCommentController implements vscode.Disposable {
     if (!reference) {
       throw new Error('Comment not found');
     }
-    await copyRepositoryPath(reference.repositoryPath, getCommentPath(reference.id));
+    await copyRepositoryPaths(reference.repositoryPath, [getCommentPath(reference.id)]);
   }
 
-  /** Copies the path of the folder with all comments. */
-  async copyFolderPath(repositoryPath: string): Promise<void> {
-    await copyRepositoryPath(repositoryPath, commentFolder);
+  /** Copies where some threads are, but not those of others. Usually that is one folder. */
+  async copyPaths(repositoryPath: string, threads: readonly CommentThread[]): Promise<void> {
+    const all = this.files.getThreads(repositoryPath);
+    await copyRepositoryPaths(repositoryPath, getPathsForAgent(threads, all));
+  }
+
+  /** Shows where the files of threads are, so that the user can look at them and delete them. */
+  async showFiles(repositoryPath: string, threads: readonly CommentThread[]): Promise<void> {
+    if (threads.length > 0) {
+      const relativePath = getThreadFolder(threads[0].id);
+      await revealPath(vscode.Uri.file(path.join(repositoryPath, relativePath)));
+    }
   }
 
   /** Removes a thread, because the user is done with it. */
@@ -336,14 +350,28 @@ export class ReviewCommentController implements vscode.Disposable {
   }
 }
 
-/** Copies a path in a repository, as an agent in the open folder needs it. */
-async function copyRepositoryPath(repositoryPath: string, relativePath: string): Promise<void> {
+/** Shows a file or folder in the Explorer, or in the file manager when the Explorer cannot. */
+async function revealPath(uri: vscode.Uri): Promise<void> {
+  // The Explorer does nothing for what it does not list, and Git ignores the comments.
+  const isListed = vscode.workspace.getWorkspaceFolder(uri) !== undefined
+    && !vscode.workspace.getConfiguration('explorer', uri).get<boolean>('excludeGitIgnore');
+  await vscode.commands.executeCommand(isListed ? 'revealInExplorer' : 'revealFileInOS', uri);
+}
+
+/** Copies paths in a repository, each on its own line, as an agent in the open folder needs them. */
+async function copyRepositoryPaths(
+  repositoryPath: string,
+  relativePaths: readonly string[],
+): Promise<void> {
   const folders = vscode.workspace.workspaceFolders ?? [];
   // An agent looks for a relative path in the folder that is open.
   const isRepositoryOpen = folders.length === 1
     && path.relative(folders[0].uri.fsPath, repositoryPath) === '';
   await vscode.env.clipboard.writeText(
-    isRepositoryOpen ? relativePath : path.join(repositoryPath, relativePath),
+    relativePaths
+      .map((relativePath) =>
+        isRepositoryOpen ? relativePath : path.join(repositoryPath, relativePath))
+      .join('\n'),
   );
 }
 

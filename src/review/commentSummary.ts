@@ -55,7 +55,7 @@ export function describeOtherComments(threads: readonly CommentThread[]): Commen
   }
   return {
     text: `${countComments(threads.length)} on other branches`,
-    details: [...counts].map(([name, count]) => `${name}: ${count}`).join('\n'),
+    details: [...[...counts].map(([name, count]) => `${name}: ${count}`), 'Show the files'].join('\n'),
   };
 }
 

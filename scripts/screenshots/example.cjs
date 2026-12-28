@@ -53,7 +53,7 @@ const viewConfig = `{
 
 /** Fills a new repository, and returns its folder. */
 function createExample(repository) {
-  repository.write('.review-git-changes/By impact.jsonc', viewConfig);
+  repository.write('.review-git-changes/views/By impact.jsonc', viewConfig);
   repository.write('README.md', '# Shop\n\nA small web shop.\n');
   repository.write('specs/discounts.md', '# Discounts\n');
   repository.write('src/cart/cart.ts', cart);

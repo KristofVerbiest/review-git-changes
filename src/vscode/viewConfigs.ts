@@ -8,7 +8,6 @@ import {
   getViewConfigPath,
   listViewConfigs,
   readViewConfig,
-  viewConfigExtension,
   viewConfigFolder,
 } from '../storage/viewConfigFiles';
 import { watchFiles } from './fileWatcher';
@@ -57,7 +56,8 @@ export class ViewConfigs {
 
   /** Calls back when a view config was saved, added or deleted, also when Git ignores it. */
   watch(repositoryPath: string, onDidChange: () => void): vscode.Disposable {
-    return watchFiles(repositoryPath, `${viewConfigFolder}/*${viewConfigExtension}`, onDidChange);
+    // Everything in it, because deleting the folder is not reported for each file in it.
+    return watchFiles(repositoryPath, `${viewConfigFolder}/**`, onDidChange);
   }
 
   /** Opens the file of a view config in the editor. */

@@ -1,8 +1,10 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-/** The folder in the root of a repository with its view configs. */
-export const viewConfigFolder = '.review-git-changes';
+/** The folder in the root of a repository with all files of this extension. */
+export const extensionFolder = '.review-git-changes';
+/** The folder with view configs. */
+export const viewConfigFolder = `${extensionFolder}/views`;
 export const viewConfigExtension = '.jsonc';
 
 /** Returns the names of the view configs in a repository. */

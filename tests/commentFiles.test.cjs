@@ -3,7 +3,7 @@ const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, w
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { CommentFiles } = require('../out/storage/commentFiles.js');
+const { CommentFiles, getPathsForAgent } = require('../out/storage/commentFiles.js');
 
 function createFolder(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'review-comments-'));
@@ -26,8 +26,41 @@ test('names files after the commented line, and never overwrites one', async (t)
   await files.add(root, createFile({ path: 'docs/my notes?.md', startLine: 0 }));
   await files.add(root, createFile({ startLine: 1 }));
   const expected = ['cart.ts-2', 'cart.ts-17', 'cart.ts-17-2', 'cart.ts-17-3', 'my-notes-.md-1'];
-  assert.deepEqual(ids(files, root), expected);
-  assert.deepEqual(readdirSync(folder).sort(), ['.gitignore', ...expected.map((id) => `${id}.md`)].sort());
+  assert.deepEqual(ids(files, root), expected.map((name) => `main/${name}`));
+  assert.deepEqual(readdirSync(folder).sort(), ['.gitignore', 'main']);
+  assert.deepEqual(readdirSync(path.join(folder, 'main')).sort(), expected.map((name) => `${name}.md`).sort());
+});
+
+test('has a folder for each branch, but believes what the file says', async (t) => {
+  const { root, folder } = createFolder(t);
+  const files = new CommentFiles();
+  const branches = {
+    'feature/cart': 'feature-cart',
+    'feature-cart': 'feature-cart',
+    'refs/remotes/origin/feature/cart': 'origin-feature-cart',
+    'aux': 'branch-aux',
+  };
+  for (const [branch, name] of Object.entries(branches)) {
+    const { id } = await files.add(root, createFile({ branch }));
+    assert.equal(path.posix.dirname(id), name);
+  }
+  assert.equal((await files.add(root, createFile({ branch: undefined }))).id, 'no-branch/cart.ts-17');
+  await files.load(root);
+  assert.deepEqual(
+    files.getThreads(root).map(({ branch }) => branch).sort(),
+    [...Object.keys(branches), undefined].sort(),
+  );
+});
+
+test('gives an agent the folder of a branch, unless it has other comments too', () => {
+  const threads = ['a/x-1', 'a/x-2', 'b/x-1', 'b/x-2'].map((id) => ({ id }));
+  const getPaths = (...included) =>
+    getPathsForAgent(threads.filter(({ id }) => included.includes(id)), threads)
+      .map((file) => file.replace('.review-git-changes/comments/', ''));
+  assert.deepEqual(getPaths('a/x-1', 'a/x-2'), ['a']);
+  assert.deepEqual(getPaths('a/x-1', 'a/x-2', 'b/x-2'), ['a', 'b/x-2.md']);
+  assert.deepEqual(getPaths('a/x-1'), ['a/x-1.md']);
+  assert.deepEqual(getPaths(), []);
 });
 
 test('loads what others wrote, and says whether something changed', async (t) => {
@@ -42,10 +75,10 @@ test('loads what others wrote, and says whether something changed', async (t) =>
   await other.load(root);
   assert.deepEqual(other.getThreads(root), files.getThreads(root));
 
-  writeFileSync(path.join(folder, 'notes.md'), 'My notes');
+  writeFileSync(path.join(folder, 'main', 'notes.md'), 'My notes');
   writeFileSync(path.join(folder, 'notes.txt'), 'Something else');
   assert.equal(await files.load(root), true);
-  assert.deepEqual(files.getUnreadable(root), ['.review-git-changes/comments/notes.md']);
+  assert.deepEqual(files.getUnreadable(root), ['.review-git-changes/comments/main/notes.md']);
   assert.deepEqual(ids(files, root), [id]);
 
   rmSync(path.join(folder, `${id}.md`));
@@ -121,7 +154,7 @@ test('undo keeps a new comment that has the name of the removed one', async (t) 
   await files.undoRemove(root);
   assert.deepEqual(
     files.getThreads(root).map((thread) => [thread.id, thread.comments[0].body]),
-    [['cart.ts-17', 'New'], ['cart.ts-17-2', 'Why?']],
+    [['main/cart.ts-17', 'New'], ['main/cart.ts-17-2', 'Why?']],
   );
 });
 
