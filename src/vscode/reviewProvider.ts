@@ -260,7 +260,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       throw error;
     }
     if (!selected) {
-      this.setOpeningMessage('No Git repository found. Refresh to try again.');
+      this.setOpeningMessage('No Git repository found or selected. Refresh to try again.');
       return;
     }
 

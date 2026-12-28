@@ -34,8 +34,7 @@ It works on the Git repository on your computer: no account or pull request is n
 
    <img src="docs/images/open-diff.png" alt="The diff of a file, next to the changed files" width="800">
 
-4. To comment, click the **+** beside a line number. Press Enter to submit, or
-   Shift+Enter for a new line.
+4. To comment, click the **+** beside a line number.
 
    <img src="docs/images/add-comment.png" alt="Writing a comment below a line in the diff" width="514">
 

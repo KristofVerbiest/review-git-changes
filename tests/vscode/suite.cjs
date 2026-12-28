@@ -38,13 +38,13 @@ const tests = {
     assert.equal((await vscode.workspace.openTextDocument(input.modified)).getText(), 'one\nchanged\nthree\n');
   },
 
-  async 'Shift+Enter adds a line to a comment, and Enter submits it'() {
+  async 'Enter adds a line to a comment, and Ctrl+Enter submits it'() {
     await openCommentBox();
     await user('typeText', 'First');
-    await user('pressEnter', { shift: true });
+    await user('pressEnter');
     await user('typeText', 'Second');
     await waitForComment('First\nSecond');
-    await user('pressEnter');
+    await user('pressCtrlEnter');
     const [thread] = await waitFor('the comment is stored', async () => {
       const { threads } = await getComments();
       return threads.length > 0 && threads;
@@ -54,26 +54,6 @@ const tests = {
     assert.deepEqual(thread.comments.map(({ body }) => body.replaceAll('\r\n', '\n')), ['First\nSecond']);
     await waitFor('the comment is counted in the view', () =>
       user('evaluateInView', `Boolean(${row}.querySelector('.comment-count.unresolved'))`));
-  },
-
-  async 'Enter does not submit the comments of other extensions'() {
-    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-    const controller = vscode.comments.createCommentController('other-extension', 'Other');
-    try {
-      controller.commentingRangeProvider = {
-        provideCommentingRanges: (document) => [new vscode.Range(0, 0, document.lineCount - 1, 0)],
-      };
-      const [folder] = vscode.workspace.workspaceFolders;
-      // This extension does not offer comments in a file outside the review.
-      await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder.uri.fsPath, 'unchanged.txt')));
-      await openCommentBox();
-      await user('typeText', 'First');
-      await user('pressEnter');
-      await user('typeText', 'Second');
-      await waitForComment('First\nSecond');
-    } finally {
-      controller.dispose();
-    }
   },
 
   async 'a new view config is opened, and its groups follow the file, also when Git ignores it'() {

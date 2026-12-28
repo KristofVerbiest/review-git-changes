@@ -5,7 +5,6 @@ const { launch } = require('./launch.cjs');
 function prepare(createRepository) {
   const repository = createRepository();
   repository.write('src/a.txt', 'one\ntwo\nthree\n');
-  repository.write('unchanged.txt', 'text\n');
   repository.commitAll('First');
   // Someone else published a branch that was not fetched yet.
   const remote = createRepository();

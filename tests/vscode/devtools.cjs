@@ -1,6 +1,8 @@
 const { mkdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 
+const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+
 /** Controls the window of VS Code through its debugging port, as a user would. */
 class DevTools {
   constructor(port) {
@@ -106,9 +108,17 @@ class DevTools {
     return send(this.window, 'Input.insertText', { text });
   }
 
-  async pressEnter({ shift = false } = {}) {
-    const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: shift ? 8 : 0 };
-    await send(this.window, 'Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', ...key });
+  pressEnter() {
+    return this.pressKey({ text: '\r', ...enter });
+  }
+
+  /** Presses Cmd+Enter on a Mac, as VS Code does for its own shortcuts. */
+  pressCtrlEnter() {
+    return this.pressKey({ ...enter, modifiers: process.platform === 'darwin' ? 4 : 2 });
+  }
+
+  async pressKey({ text, ...key }) {
+    await send(this.window, 'Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', text, ...key });
     await send(this.window, 'Input.dispatchKeyEvent', { type: 'keyUp', ...key });
   }
 

@@ -135,21 +135,6 @@
         "title": "Cancel"
       }
     ],
-    "keybindings": [
-      {
-        "command": "editor.action.submitComment",
-        "key": "enter",
-        "when": "commentEditorFocused && commentController == review-git-changes.comments"
-      },
-      {
-        "command": "type",
-        "args": {
-          "text": "\n"
-        },
-        "key": "shift+enter",
-        "when": "commentEditorFocused && commentController == review-git-changes.comments"
-      }
-    ],
     "menus": {
       "commandPalette": [
         {
