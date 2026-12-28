@@ -23,6 +23,8 @@ the layers, modules, concepts, flows and design decisions.
 
 ## Rules
 
+- Check a change in behavior against the [product principles](docs/principles.md), and say when it
+  goes against one.
 - Keep Git, storage and review logic in modules that do not import `vscode`, so that it
   can be tested without VS Code. `tests/layers.test.cjs` checks this.
 - The messages between `media/review.js` and `src/vscode/reviewProvider.ts` are defined in

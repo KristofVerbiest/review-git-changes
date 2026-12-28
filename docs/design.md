@@ -1,9 +1,10 @@
 # Design
 
-How the extension is built, and why. For how it is tested, see [testing.md](testing.md).
+How the extension is built, and why. For what we think makes it a good extension, see the
+[product principles](principles.md). For how it is tested, see [testing.md](testing.md).
 For setup, see [CONTRIBUTING.md](../CONTRIBUTING.md), and for publishing, see [releasing.md](releasing.md).
 
-- [Principles](#principles)
+- [Design principles](#design-principles)
 - [Context](#context)
 - [Concepts](#concepts)
 - [Layers](#layers)
@@ -11,17 +12,10 @@ For setup, see [CONTRIBUTING.md](../CONTRIBUTING.md), and for publishing, see [r
 - [State](#state)
 - [Design decisions](#design-decisions)
 
-## Principles
+## Design principles
 
-- **Everything is local.** There is no server, and comments are not posted to a Git host.
-- **Leave the user's work alone.** Reviewing a branch does not check it out, and the extension does not
-  change code.
-- **Comments survive changes.** They stay with their review when the code changes, when there are new
-  commits and after a restart, until the user deletes them.
-- **Rather outdated than wrong.** When it is not certain where a comment belongs, say so instead of
-  guessing.
-- **Use what VS Code has.** Diff editors, comment threads and signing in to a remote are not built again.
-- **Keep logic apart from VS Code.** The view only draws, and most code can be tested without VS Code.
+- **Use what VS Code has.** Do not build again what it already offers.
+- **Keep logic apart from VS Code.** Most code can then be tested without it.
 
 ## Context
 
@@ -345,6 +339,7 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
 
 ### Choosing what to review
 
+- **Review a branch without checking it out.** The files and the active branch of the user stay as they are.
 - **A review key does not depend on commits or the base.** Comment threads and reviewed
   files therefore survive new commits on a branch, and choosing another base.
 - **A remote branch is another review than the local branch with the same name.** Their commits can
@@ -377,6 +372,8 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
 
 ### Commenting
 
+- **Keep comments on the user's computer.** There is no server, and comments are not posted to a Git host.
+  They stay until the user deletes them.
 - **Find threads by their code, not their line number.** Line numbers are wrong after the
   first edit, for example by an agent that fixes the comment.
 - **Rather outdated than wrong.** Code that occurs more than once, or says little, only counts
