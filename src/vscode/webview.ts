@@ -29,14 +29,12 @@ export function getWebviewHtml(
     <select id="mode" aria-label="Review mode">
       <option value="local">Local changes</option>
       <option value="branch">Branch</option>
-      <option value="commit">Commit</option>
     </select>
     <button id="target-branch" type="button" aria-haspopup="dialog" aria-expanded="false" hidden>
       <span></span>
       <span class="active-branch" hidden>active</span>
       <span class="codicon codicon-chevron-down" aria-hidden="true"></span>
     </button>
-    <select id="commit" aria-label="Commit" hidden></select>
     <div id="branch-picker" role="dialog" hidden>
       <input id="branch-search" type="text" role="combobox" aria-label="Search branches" placeholder="Search branches" aria-controls="branch-list" aria-haspopup="tree" aria-expanded="true" aria-autocomplete="list" spellcheck="false">
       <div id="branch-list" role="tree" aria-label="Branches" tabindex="-1"></div>

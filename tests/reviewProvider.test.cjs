@@ -136,39 +136,30 @@ test('a refresh never shows an empty tree in between', async (t) => {
 });
 
 test('shows a progress bar until another review is loaded', async (t) => {
-  const { root } = createCommittedRepository(t);
+  const { root, git, write, commitAll } = createCommittedRepository(t);
+  git('switch', '-q', '-c', 'feature');
+  write('a.txt', 'changed\n');
+  commitAll('Feature');
   const view = await openView(t, root);
   await view.waitFor(() => !view.isProgressShown(), 'the progress bar of the first review is gone');
 
-  view.send({ type: 'mode', mode: 'commit' });
+  view.send({ type: 'mode', mode: 'branch' });
   assert.equal(view.isProgressShown(), true);
   assert.deepEqual(view.shown.nodes, []);
   assert.equal(view.shown.status, '');
 
-  await view.waitFor(() => view.paths().length === 2, 'the commit is shown');
+  await view.waitFor(() => view.paths().length === 1, 'the branch is shown');
   await view.waitFor(() => !view.isProgressShown(), 'the progress bar is gone');
 });
 
 test('ends the progress bar when the view closes while loading', async (t) => {
   const { root } = createCommittedRepository(t);
   const view = await openView(t, root);
-  view.send({ type: 'mode', mode: 'commit' });
+  view.send({ type: 'mode', mode: 'branch' });
   assert.equal(view.isProgressShown(), true);
 
   view.provider.dispose();
   await view.waitFor(() => !view.isProgressShown(), 'the progress bar is gone');
-});
-
-test('offers a new commit for review after a refresh', async (t) => {
-  const { root, write, commitAll } = createCommittedRepository(t);
-  const view = await openView(t, root);
-
-  write('a.txt', 'changed\n');
-  commitAll('Second');
-  view.repositoryChanged();
-  await view.waitFor(() => view.shown.controls.commits.length === 2, 'the new commit is offered');
-
-  assert.equal(view.shown.controls.commits[0].subject, 'Second');
 });
 
 test('a branch review leaves out what others already pushed', async (t) => {
@@ -254,15 +245,16 @@ test('names the staging state only when a file is listed twice', async (t) => {
   );
 });
 
-test('marks a renamed file as edited in a commit review too', async (t) => {
+test('marks a renamed file as edited in a branch review too', async (t) => {
   const { root, git, write, commitAll } = createCommittedRepository(t);
+  git('switch', '-q', '-c', 'feature');
   git('mv', 'a.txt', 'c.txt');
   git('mv', 'b.txt', 'd.txt');
   write('c.txt', 'one\ntwo\nthree\n');
   commitAll('Rename');
   const view = await openView(t, root);
-  view.send({ type: 'mode', mode: 'commit' });
-  await view.waitFor(() => view.files().length === 2, 'the commit is shown');
+  view.send({ type: 'mode', mode: 'branch' });
+  await view.waitFor(() => view.files().length === 2, 'the branch is shown');
 
   assert.deepEqual(view.files().map(({ path: file, rename }) => [file, rename.edited]), [
     ['c.txt', true],
@@ -286,17 +278,6 @@ test('shows an error in the view only, and not also in a message', async (t) => 
   view.send({ type: 'open', id: 'missing', pinned: false });
   await view.waitFor(() => view.errors.length > 0, 'an error without a place in the view');
   assert.match(view.errors[0], /no longer in the review/);
-});
-
-test('reviews the first commit', async (t) => {
-  const { root } = createCommittedRepository(t);
-  const view = await openView(t, root);
-  view.send({ type: 'mode', mode: 'commit' });
-  await view.waitFor(() => view.files().length === 2, 'the commit is shown');
-  assert.match((await view.provider.getReviewComments()).comparison, /first commit/);
-  const { before, after } = await view.open(view.files()[0]);
-  assert.equal(await view.read(before), '');
-  assert.equal(await view.read(after), 'one\ntwo\n');
 });
 
 test('one file that cannot be read does not block the others', async (t) => {
@@ -598,6 +579,9 @@ test('reviews a branch that someone else published, without checking it out', as
   await view.addComment(view.files()[0], 1);
   const { after } = await view.open(view.files()[0]);
   assert.equal(await view.read(after), 'one\nby someone else\n');
+  const added = await view.open(view.files()[1]);
+  assert.equal(await view.read(added.before), '');
+  assert.equal(await view.read(added.after), 'new\n');
 
   // The author replaces the commit, as after a rebase.
   remote.write('late.txt', 'late\n');

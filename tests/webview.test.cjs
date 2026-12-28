@@ -8,9 +8,6 @@ const controls = {
   targetBranch: 'feature',
   targetBranchName: 'feature',
   base: { ref: 'refs/remotes/origin/main', name: 'origin/main' },
-  commits: [{ revision: '2222222222', subject: 'Two' }, { revision: '1111111111', subject: 'One' }],
-  hasMoreCommits: true,
-  selectedCommit: '2222222222',
 };
 
 function file(path, properties = {}) {
@@ -59,7 +56,7 @@ test('asks for the review when it starts', (t) => {
 
 test('only shows the controls of the chosen mode', (t) => {
   const page = openPage(t);
-  const visible = () => ['target-branch', 'branch-base', 'commit']
+  const visible = () => ['target-branch', 'branch-base']
     .filter((id) => !page.find(`#${id}`).hidden);
 
   page.receive(controls);
@@ -68,9 +65,6 @@ test('only shows the controls of the chosen mode', (t) => {
   assert.deepEqual(visible(), ['target-branch', 'branch-base']);
   assert.equal(page.find('#target-branch span').textContent, 'feature');
   assert.equal(page.find('#base-name').textContent, 'vs origin/main');
-  page.receive({ ...controls, mode: 'commit' });
-  assert.deepEqual(visible(), ['commit']);
-  assert.equal(page.find('#commit').value, '2222222222');
 });
 
 test('reports what is chosen', (t) => {
@@ -82,12 +76,10 @@ test('reports what is chosen', (t) => {
   assert.equal(page.find('#target-branch').hidden, false);
   page.click('#target-branch');
   page.click('#change-base');
-  page.choose('#commit', '1111111111');
   assert.deepEqual(page.takeSent(), [
     { type: 'mode', mode: 'branch' },
     { type: 'listBranches', purpose: 'review', signIn: false },
     { type: 'listBranches', purpose: 'base', signIn: false },
-    { type: 'target', commit: '1111111111' },
   ]);
 });
 
@@ -369,19 +361,6 @@ test('a branch can be chosen when none is chosen yet', (t) => {
   const { page, active } = openBranches(t, [remote('origin/main')], { targetBranch: undefined, targetBranchName: undefined });
   assert.equal(page.find('#target-branch span').textContent, 'Choose a branch');
   assert.equal(active(), 'origin');
-});
-
-test('loading more commits keeps the selected one', (t) => {
-  const page = openPage(t);
-  page.receive({ ...controls, mode: 'commit' });
-  page.takeSent();
-
-  page.choose('#commit', 'more');
-  assert.deepEqual(page.takeSent(), [{ type: 'moreCommits' }]);
-  assert.equal(page.find('#commit').value, '2222222222');
-
-  page.receive({ ...controls, mode: 'commit', hasMoreCommits: false });
-  assert.equal(page.document.querySelector('#commit option[value="more"]'), null);
 });
 
 test('shows messages and warnings', (t) => {

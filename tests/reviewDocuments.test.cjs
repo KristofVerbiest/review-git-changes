@@ -30,12 +30,13 @@ test('opens the file itself for changes that are not staged', async (t) => {
   }
 });
 
-test('commits stay read-only', async (t) => {
-  const { root, commitAll } = createChangedRepository(t);
+test('the files of a branch stay read-only', async (t) => {
+  const { root, git, commitAll } = createChangedRepository(t);
+  git('switch', '-q', '-c', 'feature');
   commitAll('Second');
   const view = await openView(t, root);
-  view.send({ type: 'mode', mode: 'commit' });
-  await view.waitFor(() => view.files().length === 1, 'the commit is loaded');
+  view.send({ type: 'mode', mode: 'branch' });
+  await view.waitFor(() => view.shown.controls.mode === 'branch' && view.files().length === 1, 'the branch is loaded');
 
   const { after } = await view.open(view.files()[0]);
   assert.notEqual(after.scheme, 'file');

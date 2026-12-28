@@ -7,7 +7,7 @@ request.
 It adds these features to VS Code:
 
 - **Review a whole branch:** see everything that changed in a branch, just like your local
-  changes or a single commit.
+  changes.
 - **Review the work of others:** review a branch that someone else pushed, without having to check it out.
 - **Track your progress:** tick off files and folders as you review them. When a file changes
   again, its tick disappears.
@@ -25,7 +25,7 @@ It works on the Git repository on your computer: no account or pull request is n
 
    <img src="docs/images/open-view.png" alt="The Review Git Changes view in Source Control" width="348">
 
-2. Choose **Local changes**, **Branch**, or **Commit**.
+2. Choose **Local changes** or **Branch**.
 
    <img src="docs/images/choose-review.png" alt="A branch review with its changed files" width="300">
 

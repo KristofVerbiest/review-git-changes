@@ -9,7 +9,7 @@ function change(path) {
 }
 
 function comparison(mode, ...paths) {
-  return { mode, baseRevision: 'base', targetRevision: 'target', commit: 'c2', files: paths.map(change) };
+  return { mode, baseRevision: 'base', targetRevision: 'target', files: paths.map(change) };
 }
 
 const bases = ['feature', 'main', 'release/1'].map((name) => ({ ref: `refs/heads/${name}`, name }));
@@ -28,8 +28,6 @@ function createSession(overrides = {}, fetchBranch = async () => {}) {
   const engine = {
     listLocalBranches: async () => ['feature', 'main'],
     getCurrentBranch: async () => 'feature',
-    listCommitsOnBranch: async () => ({ commits: [{ revision: 'c2', subject: 'Two' }, { revision: 'c1', subject: 'One' }], hasMore: false }),
-    findCommitOnBranch: async () => undefined,
     readContents: async (files) => new Map(files.map((file) => [file, {
       beforeContent: Buffer.from(file.before.objectId),
       afterContent: Buffer.from(file.after.objectId ?? 'disk'),
@@ -41,7 +39,6 @@ function createSession(overrides = {}, fetchBranch = async () => {}) {
     compareBranches: async (targetBranch, base) => ({ ...comparison('branch', 'branch.txt'), targetBranch, baseBranch: base.name }),
     readWorkspaceState: async () => ({ commit: 'target', branch: 'feature', hasUncommittedChanges: false }),
     readUnchangedFiles: async (filePaths) => filePaths.map((path) => ({ ...change(path), status: 'unchanged' })),
-    compareCommit: async (commit) => ({ ...comparison('commit', 'commit.txt'), commit }),
     ...overrides,
   };
   const storage = new ReviewStorage(createMemento(), createMemento());
@@ -62,11 +59,7 @@ test('selects sensible defaults on the first load', async () => {
   const { session } = createSession();
   await session.select({});
 
-  const { target: { mode, targetBranch, selectedCommit }, options: { currentBranch } } = session.state;
-  assert.deepEqual(
-    { mode, currentBranch, targetBranch, selectedCommit },
-    { mode: 'local', currentBranch: 'feature', targetBranch: 'feature', selectedCommit: 'c2' },
-  );
+  assert.deepEqual(session.state.target, { mode: 'local', targetBranch: 'feature' });
   assert.deepEqual(paths(session), ['local.txt']);
 });
 
@@ -78,12 +71,12 @@ test('switching mode during a refresh discards the result of the refresh', async
 
   const refresh = session.refresh();
   await gate.started;
-  await session.select({ mode: 'commit' });
+  await session.select({ mode: 'branch' });
   gate.release();
   await refresh;
 
-  assert.deepEqual(paths(session), ['commit.txt']);
-  assert.equal(session.state.review.title, 'Commit c2 vs first parent');
+  assert.deepEqual(paths(session), ['branch.txt']);
+  assert.equal(session.state.review.title, 'feature vs main');
 });
 
 test('switching mode during a refresh still picks up new branches', async () => {
@@ -95,7 +88,7 @@ test('switching mode during a refresh still picks up new branches', async () => 
 
   const refresh = session.refresh();
   await gate.started;
-  await session.select({ mode: 'commit' });
+  await session.select({ mode: 'branch' });
   gate.release();
   await refresh;
 
@@ -147,8 +140,8 @@ test('a target that cannot be loaded rejects, shows the reason, and keeps the op
   assert.equal(session.state.review, undefined);
   assert.equal(session.state.message, 'Cannot read.');
   assert.deepEqual(session.state.options.branches, ['feature', 'main']);
-  await session.select({ mode: 'commit' });
-  assert.deepEqual(paths(session), ['commit.txt']);
+  await session.select({ mode: 'branch' });
+  assert.deepEqual(paths(session), ['branch.txt']);
 });
 
 test('a failed refresh does not keep the review of a deleted branch', async () => {
@@ -508,25 +501,6 @@ test('files with a problem can be listed and ticked', async () => {
   await session.setReviewed('directory:all-changes', true);
   await session.refresh();
   assert.equal(session.state.review.reviewedFiles.size, 2);
-});
-
-test('lists more commits on request, and keeps an older one that is selected', async () => {
-  const all = Array.from({ length: 250 }, (_, index) => ({ revision: `c${index}`, subject: '' }));
-  const { session } = createSession({
-    listCommitsOnBranch: async (_branch, limit) => ({ commits: all.slice(0, limit), hasMore: all.length > limit }),
-    findCommitOnBranch: async (revision) => all.find((commit) => commit.revision === revision),
-  });
-  await session.select({ mode: 'commit', selectedCommit: 'c220' });
-  const { target, options } = session.state;
-  assert.equal(target.selectedCommit, 'c220');
-  assert.equal(options.commits.length, 101);
-  assert.equal(options.hasMoreCommits, true);
-
-  await session.loadMoreCommits();
-  await session.loadMoreCommits();
-  assert.equal(session.state.options.commits.length, 250);
-  assert.equal(session.state.options.hasMoreCommits, false);
-  assert.equal(session.state.target.selectedCommit, 'c220');
 });
 
 test('a disposed session ignores late results and does not block waiting', async () => {

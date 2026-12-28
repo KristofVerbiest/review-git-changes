@@ -10,6 +10,10 @@ Versions with an odd second number, such as 0.5.2, are pre-releases.
   that are not included.
 - Copilot is told when the workspace differs from the code that you review.
 
+### Removed
+
+- Reviewing a single commit. Review its branch instead.
+
 ### Fixed
 
 - **Open file** opens the reviewed version of a file when its branch is not checked out, instead of the

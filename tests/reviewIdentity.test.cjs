@@ -20,8 +20,6 @@ test('different reviews have different keys', () => {
     getReviewKey('/repo', { mode: 'branch', targetBranch: 'a' }),
     getReviewKey('/repo', { mode: 'branch', targetBranch: 'b' }),
     getReviewKey('/repo', { mode: 'branch', targetBranch: 'refs/remotes/origin/a' }),
-    getReviewKey('/repo', { mode: 'commit', commit: 'one' }),
-    getReviewKey('/repo', { mode: 'commit', commit: 'two' }),
   ];
   assert.equal(new Set(keys).size, keys.length);
 });

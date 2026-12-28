@@ -136,14 +136,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       case 'mode':
         await session.select({ mode: message.mode });
         return;
-      case 'target': {
-        const { target } = session.state;
-        await session.select({
-          targetBranch: message.targetBranch || target.targetBranch,
-          selectedCommit: message.commit || target.selectedCommit,
-        });
+      case 'target':
+        if (message.targetBranch) {
+          await session.select({ targetBranch: message.targetBranch });
+        }
         return;
-      }
       case 'listBranches':
         await this.showBranches(session, message.purpose, message.signIn);
         return;
@@ -168,9 +165,6 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       }
       case 'openViewConfig':
         await this.viewConfigs.open(this.rootPath, message.name);
-        return;
-      case 'moreCommits':
-        await session.loadMoreCommits();
         return;
       case 'open':
         await this.openDiff(session, message.id, message.pinned);
@@ -631,7 +625,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     const placements = this.documents.placeThreads(review);
     return {
       comparison: review.title,
-      workspace: describeWorkspaceForAgent(review.target, review.workspaceDifference),
+      workspace: describeWorkspaceForAgent(review.workspaceDifference),
       threads: this.storage.getThreads(review.key)
         .filter((thread) => includeResolved || !thread.resolved)
         .map(({ anchor, ...thread }) => {
@@ -669,14 +663,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     const state: ReviewSessionState | undefined = this.session?.state;
     if (state) {
       const { targetBranch } = state.target;
-      const { commits, hasMoreCommits, currentBranch, activeBranch, base } = state.options;
+      const { activeBranch, base } = state.options;
       this.post({
         type: 'controls',
         ...state.target,
         targetBranchName: targetBranch && getBranchName(targetBranch),
-        commits,
-        hasMoreCommits,
-        currentBranch,
         activeBranch,
         base,
       });
@@ -696,8 +687,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       type: 'status',
       message: state ? state.message : this.openingMessage,
       warning: state?.warning,
-      workspaceNotice: state?.review
-        && getWorkspaceNotice(state.review.target, state.review.workspaceDifference),
+      workspaceNotice: getWorkspaceNotice(state?.review?.workspaceDifference),
       invalidViewConfig: state && isInvalid ? active : undefined,
     });
     this.showLoading(state ? state.loading ?? false : this.isOpening);
@@ -741,7 +731,7 @@ function toLoadedReview(session: ReviewSession, rootPath: string): LoadedReview 
 /** Whether the review is of a branch whose files are not the ones in the workspace. */
 function isOtherBranch(review: Review | undefined): boolean {
   const difference = review?.workspaceDifference;
-  return review?.mode === 'branch' && difference !== undefined && difference.kind !== 'uncommitted';
+  return difference !== undefined && difference.kind !== 'uncommitted';
 }
 
 function canOpenFile({ status, isRepository }: FileChange): boolean {
@@ -750,8 +740,7 @@ function canOpenFile({ status, isRepository }: FileChange): boolean {
 
 function isSameTarget(first: ReviewTarget | undefined, second: ReviewTarget): boolean {
   return first?.mode === second.mode
-    && first.targetBranch === second.targetBranch
-    && first.selectedCommit === second.selectedCommit;
+    && first.targetBranch === second.targetBranch;
 }
 
 /** Shows a progress bar in the view while the task runs. */

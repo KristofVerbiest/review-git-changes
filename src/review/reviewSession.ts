@@ -8,7 +8,6 @@ import {
 } from '../git/branchBase';
 import { isThreadOnFile } from './threadPlacement';
 import type {
-  CommitSummary,
   ComparisonMode,
   FileChange,
   GitComparison,
@@ -34,13 +33,10 @@ import { findWorkspaceDifference, type WorkspaceDifference } from './workspaceDi
 export type ReviewEngine = Pick<
   GitComparisonEngine,
   | 'compareBranches'
-  | 'compareCommit'
   | 'findBranchBase'
-  | 'findCommitOnBranch'
   | 'getCurrentBranch'
   | 'getLocalChanges'
   | 'listAllBranches'
-  | 'listCommitsOnBranch'
   | 'listLocalBranches'
   | 'readContents'
   | 'readUnchangedFiles'
@@ -51,11 +47,6 @@ export type ReviewEngine = Pick<
 export interface ReviewOptions {
   /** The local branches. The remote ones are only listed on request. */
   readonly branches: readonly string[];
-  readonly commits: readonly CommitSummary[];
-  /** True when there are older commits that are not listed yet. */
-  readonly hasMoreCommits: boolean;
-  /** The branch whose commits are listed: the active one, or else the first one. */
-  readonly currentBranch?: string;
   /** The local branch that is checked out. Undefined during a rebase, for example. */
   readonly activeBranch?: string;
   /** The last known active branch. While this is the target, the target follows the active branch. */
@@ -89,7 +80,7 @@ export interface Review {
 }
 
 export interface ReviewSessionState {
-  /** What is chosen. Also remembers the branch and the commit while another mode is chosen. */
+  /** What is chosen. Also remembers the branch while another mode is chosen. */
   readonly target: ReviewTarget;
   readonly options: ReviewOptions;
   /** Undefined while a new target is loading, or when it cannot be loaded. */
@@ -105,8 +96,6 @@ export type FetchBranch = (ref: string, silent: boolean) => Promise<void>;
 
 /** Opening a review does not fetch a branch again within this time. */
 const fetchIntervalMilliseconds = 60_000;
-/** How many commits are listed at first, and added on request. */
-const commitsPerPage = 100;
 /** Limits how many files are in memory at once when only their hash is needed. */
 const filesPerRead = 50;
 
@@ -117,7 +106,7 @@ const filesPerRead = 50;
 export class ReviewSession {
   private currentState: ReviewSessionState = {
     target: { mode: 'local' },
-    options: { branches: [], commits: [], hasMoreCommits: false },
+    options: { branches: [] },
     message: '',
   };
   /** Identifies the latest load. Results of earlier loads are discarded. */
@@ -125,7 +114,6 @@ export class ReviewSession {
   private activeLoad: Promise<void> | undefined;
   private optionsOutdated = true;
   private groupRules: readonly GroupRule[] = [];
-  private commitLimit = commitsPerPage;
   private refreshQueued = false;
   private disposed = false;
   /** The last fetch of each remote branch, by its full name. */
@@ -193,12 +181,6 @@ export class ReviewSession {
     if (review) {
       this.setState({ ...this.currentState, review: this.addTree(review) });
     }
-  }
-
-  /** Lists more of the older commits. */
-  async loadMoreCommits(): Promise<void> {
-    this.commitLimit += commitsPerPage;
-    await this.refresh();
   }
 
   /** Lists what a branch can be compared with. */
@@ -449,8 +431,8 @@ export class ReviewSession {
   }
 
   /**
-   * Lists the options again. Chosen branches and commits that no longer exist are replaced, and
-   * the target branch follows the active branch if it was the active one.
+   * Lists the options again. A chosen branch that no longer exists is replaced, and the target
+   * branch follows the active branch if it was the active one.
    */
   private async readOptions(
     target: ReviewTarget,
@@ -458,37 +440,15 @@ export class ReviewSession {
   ): Promise<Pick<ReviewSessionState, 'target' | 'options'>> {
     const branches = await this.engine.listLocalBranches();
     const head = await this.engine.getCurrentBranch();
-    const hasCommits = head === undefined || branches.includes(head);
-    const currentBranch = head !== undefined && hasCommits ? head : branches[0];
-    const listed = hasCommits || currentBranch
-      ? await this.engine.listCommitsOnBranch(currentBranch, this.commitLimit)
-      : { commits: [], hasMore: false };
-    // The selected commit can be older than the ones that are listed.
-    const { selectedCommit } = target;
-    const older = selectedCommit && listed.hasMore
-      && !listed.commits.some(({ revision }) => revision === selectedCommit)
-      ? await this.engine.findCommitOnBranch(selectedCommit, currentBranch)
-      : undefined;
-    const commits = older ? [...listed.commits, older] : listed.commits;
-
     const activeBranch = head !== undefined && branches.includes(head) ? head : undefined;
     const isFollowing = target.targetBranch === options.lastActiveBranch;
     const wantedBranch = isFollowing && activeBranch ? activeBranch : target.targetBranch;
     const isAvailable = wantedBranch !== undefined && await this.hasBranch(wantedBranch, branches);
-    const targetBranch = isAvailable ? wantedBranch : currentBranch;
+    const targetBranch = isAvailable ? wantedBranch : activeBranch ?? branches[0];
     return {
-      target: {
-        mode: target.mode,
-        targetBranch,
-        selectedCommit: commits.some(({ revision }) => revision === selectedCommit)
-          ? selectedCommit
-          : commits[0]?.revision,
-      },
+      target: { mode: target.mode, targetBranch },
       options: {
         branches,
-        commits,
-        hasMoreCommits: listed.hasMore,
-        currentBranch,
         activeBranch,
         // The user did not choose a replacement, so that one follows the active branch too.
         lastActiveBranch: activeBranch ?? (isAvailable ? options.lastActiveBranch : targetBranch),
@@ -505,7 +465,7 @@ export class ReviewSession {
 
   /** Returns undefined when there is nothing to compare, such as without a base. */
   private async compare(
-    { mode, targetBranch, selectedCommit }: ReviewTarget,
+    { mode, targetBranch }: ReviewTarget,
     base: BranchBase | undefined,
   ): Promise<GitComparison | undefined> {
     switch (mode) {
@@ -515,8 +475,6 @@ export class ReviewSession {
         return targetBranch && base
           ? this.engine.compareBranches(targetBranch, base)
           : undefined;
-      case 'commit':
-        return selectedCommit ? this.engine.compareCommit(selectedCommit) : undefined;
     }
   }
 
@@ -642,9 +600,6 @@ export class ReviewSession {
 
 function getMessage(target: ReviewTarget, comparison: GitComparison | undefined): string {
   if (!comparison) {
-    if (target.mode !== 'branch') {
-      return 'No commits';
-    }
     return target.targetBranch
       ? 'No base branch found. Use Change to pick one.'
       : 'No local branches';
@@ -661,30 +616,18 @@ function getTargetIdentity(target: ReviewTarget, base: BranchBase | undefined): 
       return JSON.stringify([target.mode]);
     case 'branch':
       return JSON.stringify([target.mode, target.targetBranch, base?.ref]);
-    case 'commit':
-      return JSON.stringify([target.mode, target.selectedCommit]);
   }
 }
 
-/** Leaves out the branch or commit that is only remembered for another mode. */
-function withoutOtherModes(target: ReviewTarget): ReviewTarget {
-  const { mode, targetBranch, selectedCommit } = target;
-  switch (mode) {
-    case 'local':
-      return { mode };
-    case 'branch':
-      return { mode, targetBranch };
-    case 'commit':
-      return { mode, selectedCommit };
-  }
+/** Leaves out the branch when it is only remembered for another mode. */
+function withoutOtherModes({ mode, targetBranch }: ReviewTarget): ReviewTarget {
+  return mode === 'branch' ? { mode, targetBranch } : { mode };
 }
 
 function getShortTitle(comparison: GitComparison): string {
   switch (comparison.mode) {
     case 'branch':
       return getBranchName(comparison.targetBranch ?? '');
-    case 'commit':
-      return comparison.commit?.slice(0, 8) ?? '';
     case 'local':
       return 'local changes';
   }
@@ -694,9 +637,6 @@ function getComparisonTitle(comparison: GitComparison): string {
   switch (comparison.mode) {
     case 'branch':
       return `${getBranchName(comparison.targetBranch ?? '')} vs ${comparison.baseBranch}`;
-    case 'commit':
-      return `Commit ${comparison.commit?.slice(0, 8)} ${
-        comparison.baseRevision ? 'vs first parent' : '(first commit)'}`;
     case 'local':
       return 'Local changes';
   }
