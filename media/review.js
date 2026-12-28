@@ -213,9 +213,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       const label = document.createElement('span');
       label.className = 'directory-label';
       label.textContent = node.label;
-      if (isComments) {
-        summary.title = 'Unchanged files with open comments';
-      } else {
+      if (!isComments) {
         summary.dataset.id = node.id;
         summary.title = isRoot
           ? 'Open all changes'
