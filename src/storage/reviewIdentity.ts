@@ -7,17 +7,16 @@ export interface ReviewTarget {
   readonly mode: ComparisonMode;
   /** A local branch, or the full name of a remote one, such as `refs/remotes/origin/feature`. */
   readonly targetBranch?: string;
-  readonly selectedCommit?: string;
 }
 
 type ComparisonIdentity = Pick<
   GitComparison,
-  'mode' | 'baseRevision' | 'targetRevision' | 'targetBranch' | 'commit'
+  'mode' | 'baseRevision' | 'targetRevision' | 'targetBranch'
 >;
 
 /**
- * Identifies a review across new commits: the local changes of a repository, a branch,
- * or one commit. What a branch is compared with does not matter.
+ * Identifies a review across new commits: the local changes of a repository, or a
+ * branch. What a branch is compared with does not matter.
  */
 export function getReviewKey(repositoryPath: string, comparison: ComparisonIdentity): string {
   switch (comparison.mode) {
@@ -25,8 +24,6 @@ export function getReviewKey(repositoryPath: string, comparison: ComparisonIdent
       return hashIdentity(repositoryPath, ['local']);
     case 'branch':
       return hashIdentity(repositoryPath, ['branch', comparison.targetBranch ?? null]);
-    case 'commit':
-      return hashIdentity(repositoryPath, ['commit', comparison.commit ?? null]);
   }
 }
 

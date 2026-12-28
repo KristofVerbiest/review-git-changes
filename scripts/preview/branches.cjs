@@ -34,8 +34,6 @@ const controls = {
   targetBranchName: activeBranch,
   activeBranch,
   base: { ref: 'refs/remotes/origin/main', name: 'origin/main' },
-  commits: [],
-  hasMoreCommits: false,
 };
 
 /** The message above the files, without and with a button. */

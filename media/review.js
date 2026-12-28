@@ -14,7 +14,6 @@ const targetBranch = /** @type {HTMLButtonElement} */ (document.getElementById('
 const branchBase = /** @type {HTMLElement} */ (document.getElementById('branch-base'));
 const baseName = /** @type {HTMLElement} */ (document.getElementById('base-name'));
 const changeBase = /** @type {HTMLElement} */ (document.getElementById('change-base'));
-const commit = /** @type {HTMLSelectElement} */ (document.getElementById('commit'));
 const branchPicker = /** @type {HTMLElement} */ (document.getElementById('branch-picker'));
 const branchSearch = /** @type {HTMLInputElement} */ (document.getElementById('branch-search'));
 const branchList = /** @type {HTMLElement} */ (document.getElementById('branch-list'));
@@ -54,7 +53,6 @@ function saveState() {
 function updateVisibility() {
   targetBranch.hidden = mode.value !== 'branch';
   branchBase.hidden = mode.value !== 'branch';
-  commit.hidden = mode.value !== 'commit';
 }
 
 /** @param {ViewControls} controls */
@@ -71,39 +69,6 @@ function showTarget({ targetBranch: branch, targetBranchName, activeBranch: acti
     activeBranch = active;
     if (!branchPicker.hidden) drawBranchRows();
   }
-}
-
-/** The value of the last item in the list of commits, which lists more of them. */
-const moreCommits = 'more';
-let selectedCommit = '';
-
-/** @param {ViewControls} controls */
-function showCommits({ commits, hasMoreCommits, currentBranch, selectedCommit: selected }) {
-  setOptions(commit, commits, selected, (value) => value.revision, (value) => value.subject + ' — ' + value.revision.slice(0, 8));
-  selectedCommit = commit.value;
-  if (hasMoreCommits) commit.append(new Option('More…', moreCommits));
-  commit.setAttribute('aria-label', currentBranch ? 'Commit on ' + currentBranch : 'Commit');
-}
-
-/**
- * @template T
- * @param {HTMLSelectElement} select
- * @param {readonly T[]} items
- * @param {string | undefined} selected
- * @param {(item: T) => string} getValue
- * @param {(item: T) => string} getLabel
- */
-function setOptions(select, items, selected, getValue, getLabel) {
-  const previous = select.value;
-  select.replaceChildren();
-  for (const item of items) {
-    const option = document.createElement('option');
-    option.value = getValue(item);
-    option.textContent = getLabel(item);
-    select.append(option);
-  }
-  select.value = selected !== undefined && items.some((item) => getValue(item) === selected) ? selected : previous;
-  if (!select.value && items.length) select.selectedIndex = 0;
 }
 
 /**
@@ -470,15 +435,6 @@ function createReviewCheckbox(node, depth) {
 mode.addEventListener('change', () => {
   updateVisibility();
   vscode.postMessage({ type: 'mode', mode: /** @type {ComparisonMode} */ (mode.value) });
-});
-commit.addEventListener('change', () => {
-  if (commit.value === moreCommits) {
-    commit.value = selectedCommit;
-    vscode.postMessage({ type: 'moreCommits' });
-    return;
-  }
-  selectedCommit = commit.value;
-  vscode.postMessage({ type: 'target', commit: commit.value });
 });
 tree.addEventListener('click', (event) => {
   const checkbox = /** @type {HTMLInputElement | null} */ (
@@ -1072,7 +1028,6 @@ window.addEventListener('message', (event) => {
     showTarget(message);
     baseName.textContent = message.base ? 'vs ' + message.base.name : '';
     baseName.title = baseName.textContent;
-    showCommits(message);
   } else if (message.type === 'branchList') {
     // The other list can still arrive after opening this one.
     if (message.purpose !== branchPurpose) return;

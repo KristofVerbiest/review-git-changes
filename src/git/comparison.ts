@@ -22,7 +22,7 @@ import { parseWorkspaceState, workspaceStateArgs, type WorkspaceState } from './
 
 export { ComparisonError };
 
-export type ComparisonMode = 'branch' | 'commit' | 'local';
+export type ComparisonMode = 'branch' | 'local';
 export type FileChangeStatus =
   | 'added'
   | 'copied'
@@ -70,19 +70,7 @@ export interface GitComparison {
   readonly baseBranch?: string;
   /** A local branch, or the full name of a remote one. */
   readonly targetBranch?: string;
-  readonly commit?: string;
   readonly files: readonly FileChange[];
-}
-
-export interface CommitSummary {
-  readonly revision: string;
-  readonly subject: string;
-}
-
-export interface CommitList {
-  readonly commits: readonly CommitSummary[];
-  /** True when the branch has older commits that are not listed. */
-  readonly hasMore: boolean;
 }
 
 /** More paths than this could make a command too long. */
@@ -133,56 +121,6 @@ export class GitComparisonEngine {
     return parseWorkspaceState(output.toString('utf8'));
   }
 
-  /** Lists the latest commits of a branch, or of HEAD. */
-  async listCommitsOnBranch(branch: string | undefined, limit: number): Promise<CommitList> {
-    const repositoryRoot = await this.getRepositoryRoot();
-    const revision = branch
-      ? await this.resolveBranch(repositoryRoot, branch)
-      : 'HEAD';
-    const commits = await this.readCommits(repositoryRoot, revision, limit + 1);
-    return { commits: commits.slice(0, limit), hasMore: commits.length > limit };
-  }
-
-  /** Finds a commit that can be too old to be listed. Returns undefined if it is not on the branch. */
-  async findCommitOnBranch(
-    revision: string,
-    branch: string | undefined,
-  ): Promise<CommitSummary | undefined> {
-    const repositoryRoot = await this.getRepositoryRoot();
-    const tip = branch ? getBranchRef(branch) : 'HEAD';
-    try {
-      await this.git(repositoryRoot, ['merge-base', '--is-ancestor', revision, tip]);
-      return (await this.readCommits(repositoryRoot, revision, 1))[0];
-    } catch (error) {
-      if (error instanceof ComparisonError) {
-        return undefined;
-      }
-      throw error;
-    }
-  }
-
-  private async readCommits(
-    repositoryRoot: string,
-    revision: string,
-    limit: number,
-  ): Promise<CommitSummary[]> {
-    const output = await this.git(repositoryRoot, [
-      'log',
-      '--no-show-signature',
-      `--max-count=${limit}`,
-      '--format=%H%x09%s',
-      revision,
-      '--',
-    ]);
-    return output.toString('utf8').split(/\r?\n/).filter(Boolean).map((line) => {
-      const separatorIndex = line.indexOf('\t');
-      return {
-        revision: line.slice(0, separatorIndex),
-        subject: separatorIndex < 0 ? '' : line.slice(separatorIndex + 1),
-      };
-    });
-  }
-
   /** Determines what a branch should be compared with. See {@link findBranchBase}. */
   async findBranchBase(branch: string, chosenRef?: string): Promise<BranchBase | undefined> {
     const repositoryRoot = await this.getRepositoryRoot();
@@ -220,46 +158,6 @@ export class GitComparisonEngine {
       targetRevision,
       baseBranch: base.name,
       targetBranch,
-      files: changes,
-    };
-  }
-
-  /** Compares a commit with its first parent. The first commit has no base revision. */
-  async compareCommit(revision: string): Promise<GitComparison> {
-    const repositoryRoot = await this.getRepositoryRoot();
-    let commit: string;
-
-    try {
-      commit = await this.gitText(repositoryRoot, [
-        'rev-parse',
-        '--verify',
-        '--end-of-options',
-        `${revision}^{commit}`,
-      ]);
-    } catch (error) {
-      throw new ComparisonError(
-        'invalid-commit',
-        `Commit "${revision}" not found`,
-        error instanceof ComparisonError ? error.exitCode : undefined,
-        { cause: error },
-      );
-    }
-
-    const commitDetails = await this.gitText(repositoryRoot, ['cat-file', 'commit', commit]);
-    const parent = commitDetails
-      .split(/\r?\n/)
-      .find((line) => line.startsWith('parent '))
-      ?.slice('parent '.length);
-
-    // The first commit is compared with an empty tree. Git always knows that object.
-    const base = parent
-      ?? await this.gitText(repositoryRoot, ['hash-object', '-t', 'tree', '--stdin']);
-    const changes = await this.readRevisionChanges(repositoryRoot, base, commit);
-    return {
-      mode: 'commit',
-      baseRevision: parent,
-      targetRevision: commit,
-      commit,
       files: changes,
     };
   }

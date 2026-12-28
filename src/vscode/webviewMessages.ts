@@ -68,16 +68,11 @@ export type ViewMessage =
 export type WebviewMessage =
   | { readonly type: 'ready' }
   | { readonly type: 'mode'; readonly mode: ComparisonMode }
-  | {
-    readonly type: 'target';
-    readonly targetBranch?: string;
-    readonly commit?: string;
-  }
+  | { readonly type: 'target'; readonly targetBranch?: string }
   /** Asks for a list of branches. The user is only asked to sign in when that is allowed. */
   | { readonly type: 'listBranches'; readonly purpose: BranchPurpose; readonly signIn: boolean }
   /** Without a full name, the base is determined automatically. */
   | { readonly type: 'chooseBase'; readonly ref?: string }
-  | { readonly type: 'moreCommits' }
   | { readonly type: 'useViewConfig'; readonly name?: string }
   | { readonly type: 'openViewConfig'; readonly name: string }
   | { readonly type: 'createViewConfig' }

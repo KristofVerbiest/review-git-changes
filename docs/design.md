@@ -102,8 +102,8 @@ flowchart TD
 
 | Term | Meaning |
 | --- | --- |
-| Mode | The kind of review: local changes, a branch or a commit |
-| Review target | What the user chose to review: the mode, with the branch or commit. Enough to open the same review again |
+| Mode | The kind of review: local changes or a branch |
+| Review target | What the user chose to review: the mode, and the branch if there is one. Enough to open the same review again |
 | Remote branch | A branch as it was last fetched from a remote. It can be reviewed without checking it out |
 | Active branch | The local branch that is checked out. There is none during a rebase, for example |
 | Upstream | The remote branch that Git links a local branch to. The list of branches says how many commits they differ |
@@ -125,7 +125,6 @@ What the two sides are in each mode:
 | --- | --- | --- |
 | Local changes | The last commit for staged changes, and the index for the rest | The index for staged changes, and the files on disk for the rest |
 | Branch | Where the branch split off from its base | The last commit of the branch |
-| Commit | Its first parent, or nothing for the first commit | The commit |
 
 #### 3 Commenting
 
@@ -194,7 +193,7 @@ layer can use `core/`.
 
 The modules that carry the design. The others support them, and are named after what they do.
 
-- **`comparison`** (`git/`): the entry point to Git for the other layers. Builds the three kinds of
+- **`comparison`** (`git/`): the entry point to Git for the other layers. Builds the two kinds of
   comparison.
 - **`threadAnchor`** (`core/`): finds commented lines again, and moves lines along with edits.
 - **`threadPlacement`** (`review/`): decides in which files a thread is shown, and where.
@@ -224,7 +223,7 @@ sequenceDiagram
 
   V->>P: other review target, or repository changed
   P->>S: select or refresh
-  S->>G: branches, commits and comparison
+  S->>G: branches and comparison
   G-->>S: changed files, without content
   S->>St: threads and reviewed files
   S->>G: contents of reviewed, commented and open files
@@ -355,8 +354,8 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   the review changes. Without an active branch, the last known one counts, so that the review does not
   jump during a rebase.
 - **Say when the workspace has other code than the review.** Searching, navigating and agents use the
-  workspace, so they can give answers about other code. The view shows at most one message, and only for a
-  branch: an older commit clearly is not the workspace. Agents are told for a commit too.
+  workspace, so they can give answers about other code. The view shows at most one message. Agents are
+  told too.
 - **Compare commits to find out, not names.** Another branch at the same commit has the same code. The files
   of a branch are opened from the workspace when it is at the same commit, so that they can be edited, and
   otherwise as they are in the branch.

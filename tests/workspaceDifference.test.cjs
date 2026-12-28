@@ -9,8 +9,8 @@ function review(target, workspace) {
   const comparison = { targetRevision: 'c2', files: [], ...target };
   const difference = findWorkspaceDifference(comparison, workspace && { hasUncommittedChanges: false, ...workspace });
   return {
-    notice: getWorkspaceNotice(target, difference),
-    agent: describeWorkspaceForAgent(target, difference),
+    notice: getWorkspaceNotice(difference),
+    agent: describeWorkspaceForAgent(difference),
   };
 }
 
@@ -48,12 +48,6 @@ test('says that uncommitted changes are not in the review', () => {
 
 test('a new commit on the reviewed branch is not another branch', () => {
   assert.deepEqual(review(feature, { commit: 'c3', branch: 'feature' }), nothing);
-});
-
-test('only agents are told about the workspace in a review of a commit', () => {
-  const { notice, agent } = review({ mode: 'commit' }, { commit: 'c3', branch: 'main' });
-  assert.equal(notice, undefined);
-  assert.match(agent, /on main, at another commit than the reviewed one/);
 });
 
 test('says nothing about local changes, or when the workspace cannot be read', () => {

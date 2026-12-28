@@ -9,7 +9,6 @@ export const maximumFileSize = 256 * 1024 * 1024;
 export type ComparisonErrorCode =
   | 'git-command'
   | 'invalid-branch'
-  | 'invalid-commit'
   | 'no-merge-base'
   | 'unmerged-conflicts'
   | 'unsupported-change-status'
