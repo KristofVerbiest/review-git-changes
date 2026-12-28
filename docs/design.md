@@ -127,7 +127,7 @@ What the two sides are in each mode:
 
 | Term | Meaning |
 | --- | --- |
-| Comment thread | A comment with its replies, on one side of a file. Called "thread" for short. It exists until the user resolves it |
+| Comment thread | A comment with its replies, on one side of a file. Called "thread" for short. It exists until the user deletes it |
 | Comment file | The Markdown file with a thread. It says where the comment is, on which branch, and what the code was |
 | Thread anchor | The commented lines and a few lines around them. Stored with the thread, to show it at the right lines after the code changes |
 | Answered thread | A thread whose last comment is from an agent |
@@ -334,9 +334,9 @@ sequenceDiagram
 
 | What | Where | Kept until |
 | --- | --- | --- |
-| Comment threads | A file for each thread, in `.review-git-changes/comments/` in the repository | The user resolves them |
+| Comment threads | A file for each thread, in `.review-git-changes/comments/` in the repository | The user deletes them |
 | The same threads, as they were last read | `commentFiles`, in memory | A file changes |
-| The files of resolved threads, to undo that | `commentFiles`, in memory | The user undoes it, or VS Code closes |
+| The files of deleted threads, to undo that | `commentFiles`, in memory | The user undoes it, or VS Code closes |
 | Chosen base of a branch, last opened review with the active branch at that time, active view config | VS Code workspace storage | Another choice |
 | Reviewed files | VS Code global storage | The user removes the tick, or the file changes |
 | Current review and its contents | `reviewSession`, in memory | The next load |
@@ -403,14 +403,15 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   code. How to answer is in the file.
 - **One file for each thread.** The user and an agent then rarely change the same file, and a mistake in one file
   does not affect the others.
-- **A resolved thread is gone.** Comments are reminders for a review that takes minutes. Git has the change itself.
+- **Delete a thread instead of resolving it.** A resolved comment would be expected to stay somewhere. Comments are
+  reminders for a review that takes minutes. Git has the change itself.
 - **VS Code's Comments panel is the list of comments.** It can already filter and go to a comment. The cost is that
   VS Code decides what a click opens: the diff when it is the active editor, and otherwise the file itself with the
   comment in it.
-- **Undo instead of asking for confirmation.** Resolving is done often, so a question each time gets in the way. Undo
-  puts back the file exactly as it was, for the last time that the user resolved something, and then for the time
+- **Undo instead of asking for confirmation.** Deleting is done often, so a question each time gets in the way. Undo
+  puts back the file exactly as it was, for the last time that the user deleted something, and then for the time
   before.
-- **Only the user resolves.** An agent can be wrong about having fixed something.
+- **Only the user deletes threads.** An agent can be wrong about having fixed something.
 - **A thread belongs to a branch, not to a review.** It then stays when local changes are committed.
 - **Find threads by their code, not their line number.** Line numbers are wrong after the
   first edit, for example by an agent that fixes the comment.

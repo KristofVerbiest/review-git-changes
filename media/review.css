@@ -69,8 +69,8 @@ select, #target-branch { box-sizing: border-box; min-width: 0; color: var(--vsco
 button.comment-text { height: 22px; padding: 0; text-align: left; color: inherit; background: transparent; border: 0; font: inherit; cursor: pointer; }
 button.comment-text:hover { text-decoration: underline; }
 button.comment-text:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-#other-comments, #resolved-comments { color: var(--vscode-descriptionForeground); }
-#comments > #resolved-comments { gap: 6px; }
+#other-comments, #deleted-comments { color: var(--vscode-descriptionForeground); }
+#comments > #deleted-comments { gap: 6px; }
 /* Names every file, so it can need several lines. */
 #comments > #unreadable-comments:not([hidden]) { display: block; line-height: 22px; overflow-wrap: anywhere; color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
 #unreadable-comments .link { text-align: left; overflow-wrap: anywhere; }

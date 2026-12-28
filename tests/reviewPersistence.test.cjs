@@ -54,10 +54,10 @@ test('the panel lists the comments of a review without opening a diff', async (t
   view.send({ type: 'showCommentsPanel' });
   await view.waitFor(() => view.commands.some(([command]) => command === 'workbench.action.focusCommentsPanel'), 'the panel is shown');
 
-  // Resolving and undoing also work for files that are not open.
-  view.send({ type: 'resolveAll', scope: 'review' });
+  // Deleting and undoing also work for files that are not open.
+  view.send({ type: 'deleteAll', scope: 'review' });
   await view.waitFor(() => view.threads.length === 0, 'the comments are gone');
-  view.send({ type: 'undoResolve' });
+  view.send({ type: 'undoDelete' });
   await view.waitFor(() => view.threads.length === 2, 'the comments are back');
 
   // The comments of another branch are not in the panel.
@@ -227,7 +227,7 @@ test('a reply is shown in every open document with the thread', async (t) => {
   assert.deepEqual(view.threads.map((thread) => thread.comments.length), [2, 2]);
 });
 
-test('resolves the comments of this review or of other branches, and undoes that', async (t) => {
+test('deletes the comments of this review or of other branches, and undoes that', async (t) => {
   const { root, git, write, commitAll } = createChangedRepository(t);
   git('checkout', '-q', '-b', 'feature');
   commitAll('First');
@@ -235,7 +235,7 @@ test('resolves the comments of this review or of other branches, and undoes that
   write('b.txt', lines('new'));
   const view = await openView(t, root);
   const { type, ...nothing } = view.shown.comments;
-  assert.deepEqual(nothing, { review: undefined, others: undefined, unreadable: [], resolved: undefined });
+  assert.deepEqual(nothing, { review: undefined, others: undefined, unreadable: [], deleted: undefined });
 
   await view.addComment(view.files()[0], 1);
   await view.addComment(view.files()[0], 2);
@@ -251,36 +251,36 @@ test('resolves the comments of this review or of other branches, and undoes that
   assert.deepEqual(view.shown.comments.others, { text: '2 comments on other branches', details: 'feature: 2' });
 
   const branches = () => view.commentFiles.getThreads(root).map(({ branch }) => branch);
-  view.send({ type: 'resolveAll', scope: 'review' });
-  await view.waitFor(() => !view.shown.comments.review, 'the comment is resolved');
+  view.send({ type: 'deleteAll', scope: 'review' });
+  await view.waitFor(() => !view.shown.comments.review, 'the comment is deleted');
   assert.deepEqual(branches(), ['feature', 'feature']);
-  assert.deepEqual(view.shown.comments.resolved, { text: '1 comment resolved.', details: 'b.txt-1' });
+  assert.deepEqual(view.shown.comments.deleted, { text: '1 comment deleted.', details: 'b.txt-1' });
 
-  view.send({ type: 'resolveAll', scope: 'others' });
-  await view.waitFor(() => !view.shown.comments.others, 'the other comments are resolved');
+  view.send({ type: 'deleteAll', scope: 'others' });
+  await view.waitFor(() => !view.shown.comments.others, 'the other comments are deleted');
   assert.deepEqual(branches(), []);
   assert.deepEqual(view.threads, []);
-  assert.equal(view.shown.comments.resolved.text, '2 comments resolved.');
+  assert.equal(view.shown.comments.deleted.text, '2 comments deleted.');
 
-  view.send({ type: 'undoResolve' });
+  view.send({ type: 'undoDelete' });
   await view.waitFor(() => view.shown.comments.others?.text === '2 comments on other branches', 'they are back');
-  view.send({ type: 'undoResolve' });
+  view.send({ type: 'undoDelete' });
   await view.waitFor(() => view.shown.comments.review?.text === '1 comment', 'the first one is back');
-  assert.equal(view.shown.comments.resolved, undefined);
+  assert.equal(view.shown.comments.deleted, undefined);
   assert.equal(view.files()[1].commentCount, 1);
   assert.deepEqual(view.questions, []);
   assert.deepEqual(view.errors, []);
 });
 
-test('undo shows a resolved comment in the open diff again', async (t) => {
+test('undo shows a deleted comment in the open diff again', async (t) => {
   const { root } = createChangedRepository(t);
   const view = await openView(t, root);
   const thread = await view.addComment(view.files()[0], 2, 'Why?');
   view.openDocument(thread.uri, lines(...original));
-  await view.comments.resolve(thread);
+  await view.comments.delete(thread);
   assert.deepEqual(view.threads, []);
 
-  view.send({ type: 'undoResolve' });
+  view.send({ type: 'undoDelete' });
   await view.waitFor(() => view.threads.length === 1, 'the comment is shown again');
   assert.equal(view.threads[0].range.start.line, 2);
   assert.deepEqual(view.threads[0].comments.map(({ body }) => body), ['Why?']);
@@ -296,7 +296,7 @@ function writeReply(view, root, name, reply) {
 }
 const bodies = (thread) => thread.comments.map(({ body }) => body.value ?? body);
 
-test('a comment is a file that Git does not see, until it is resolved', async (t) => {
+test('a comment is a file that Git does not see, until it is deleted', async (t) => {
   const { root, git } = createChangedRepository(t);
   const view = await openView(t, root);
   const thread = await view.addComment(view.files()[0], 2, 'Why?');
@@ -305,7 +305,7 @@ test('a comment is a file that Git does not see, until it is resolved', async (t
   assert.match(text, /^> 3 \| gamma problem$/m);
   assert.equal(git('status', '--porcelain'), 'M a.txt');
 
-  await view.comments.resolve(thread);
+  await view.comments.delete(thread);
   assert.equal(existsSync(path.join(root, '.review-git-changes')), false);
   assert.equal(view.files()[0].commentCount, 0);
   assert.deepEqual(view.threads, []);
@@ -401,8 +401,8 @@ test('says that a file cannot be read, and does not overwrite it', async (t) => 
   view.send({ type: 'openUnreadableComment', path: unreadable.path });
   await view.waitFor(() => view.shownDocuments.length > 0, 'the file is opened');
   assert.equal(view.shownDocuments[0].fsPath, file);
-  // Resolving the others does not touch it.
-  view.send({ type: 'resolveAll', scope: 'review' });
+  // Deleting the others does not touch it.
+  view.send({ type: 'deleteAll', scope: 'review' });
   writeFileSync(file, text);
   view.commentFileChanged();
   await view.waitFor(() => view.shown.comments.unreadable.length === 0 && view.files()[0].commentCount === 1, 'it is readable again');

@@ -58,8 +58,8 @@ export interface ViewComments {
     /** False for the folder with comments, which cannot be opened as text. */
     readonly canOpen: boolean;
   }[];
-  /** The comments that were resolved last, which can be undone. */
-  readonly resolved?: CommentLine;
+  /** The comments that were deleted last, which can be undone. */
+  readonly deleted?: CommentLine;
 }
 
 export interface ViewConfigList {
@@ -98,8 +98,8 @@ export type WebviewMessage =
   | { readonly type: 'createViewConfig' }
   | { readonly type: 'showCommentsPanel' }
   | { readonly type: 'copyCommentsPath' }
-  | { readonly type: 'resolveAll'; readonly scope: CommentScope }
-  | { readonly type: 'undoResolve' }
+  | { readonly type: 'deleteAll'; readonly scope: CommentScope }
+  | { readonly type: 'undoDelete' }
   | { readonly type: 'openUnreadableComment'; readonly path: string }
   | { readonly type: 'open'; readonly id: string; readonly pinned: boolean }
   | { readonly type: 'openFile'; readonly id: string }

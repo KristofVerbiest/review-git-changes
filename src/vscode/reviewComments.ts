@@ -215,7 +215,7 @@ export class ReviewCommentController implements vscode.Disposable {
   }
 
   /** Removes a thread, because the user is done with it. */
-  async resolve(thread: vscode.CommentThread): Promise<void> {
+  async delete(thread: vscode.CommentThread): Promise<void> {
     const reference = this.references.get(thread);
     if (!reference) {
       throw new Error('Comment not found');

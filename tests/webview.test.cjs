@@ -693,7 +693,7 @@ const allComments = {
   ...noComments,
   review: { text: '3 comments, 1 answered' },
   others: { text: '2 comments on other branches', details: 'old: 2' },
-  resolved: { text: '1 comment resolved.', details: 'a.ts-1' },
+  deleted: { text: '1 comment deleted.', details: 'a.ts-1' },
 };
 
 test('only shows the lines about comments that have something to say', (t) => {
@@ -704,28 +704,28 @@ test('only shows the lines about comments that have something to say', (t) => {
   assert.deepEqual(shown(), []);
 
   page.receive(allComments);
-  assert.deepEqual(shown(), ['review-comments', 'other-comments', 'resolved-comments']);
+  assert.deepEqual(shown(), ['review-comments', 'other-comments', 'deleted-comments']);
   assert.equal(page.find('#review-comments .comment-text').textContent, '3 comments, 1 answered');
   assert.equal(page.find('#other-comments .comment-text').title, '2 comments on other branches\nold: 2');
 });
 
-test('the lines about comments open the panel, copy, resolve and undo, once for a double click', (t) => {
+test('the lines about comments open the panel, copy, delete and undo, once for a double click', (t) => {
   const page = openPage(t);
   page.receive(allComments);
   page.takeSent();
   page.click('#review-comments .comment-text');
   page.click('#review-comments [title="Copy Path of All Comments"]');
-  page.click('#review-comments [title="Resolve All"]');
-  page.click('#other-comments [title="Resolve All"]');
-  page.click('#other-comments [title="Resolve All"]', 2);
-  page.click('#resolved-comments button', 0);
-  page.click('#resolved-comments button', 2);
+  page.click('#review-comments [title="Delete All"]');
+  page.click('#other-comments [title="Delete All"]');
+  page.click('#other-comments [title="Delete All"]', 2);
+  page.click('#deleted-comments button', 0);
+  page.click('#deleted-comments button', 2);
   assert.deepEqual(page.takeSent(), [
     { type: 'showCommentsPanel' },
     { type: 'copyCommentsPath' },
-    { type: 'resolveAll', scope: 'review' },
-    { type: 'resolveAll', scope: 'others' },
-    { type: 'undoResolve' },
+    { type: 'deleteAll', scope: 'review' },
+    { type: 'deleteAll', scope: 'others' },
+    { type: 'undoDelete' },
   ]);
 });
 
@@ -738,9 +738,9 @@ test('the focus goes to Undo when its button disappears, but is not taken from e
   assert.equal(page.document.activeElement, page.find('#mode'));
 
   page.receive(allComments);
-  page.find('#review-comments [title="Resolve All"]').focus();
+  page.find('#review-comments [title="Delete All"]').focus();
   page.receive(withoutReview);
-  assert.equal(page.document.activeElement, page.find('#resolved-comments button'));
+  assert.equal(page.document.activeElement, page.find('#deleted-comments button'));
 });
 
 test('names the comment files that cannot be read, and opens them', (t) => {

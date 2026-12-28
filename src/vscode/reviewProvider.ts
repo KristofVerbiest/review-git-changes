@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { getBranchName } from '../git/branchBase';
 import {
   describeOtherComments,
-  describeResolved,
+  describeDeleted,
   describeReviewComments,
   divideThreads,
   type CommentScope,
@@ -185,10 +185,10 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       case 'copyCommentsPath':
         await this.comments.copyFolderPath(this.rootPath);
         return;
-      case 'resolveAll':
-        await this.resolveAll(session, message.scope);
+      case 'deleteAll':
+        await this.deleteAll(session, message.scope);
         return;
-      case 'undoResolve':
+      case 'undoDelete':
         await this.comments.undoRemove(this.rootPath);
         return;
       case 'openUnreadableComment':
@@ -623,8 +623,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     void this.session?.commentsChanged();
   }
 
-  /** Resolves the comments that a line in the view is about. */
-  private async resolveAll(session: ReviewSession, scope: CommentScope): Promise<void> {
+  /** Deletes the comments that a line in the view is about. */
+  private async deleteAll(session: ReviewSession, scope: CommentScope): Promise<void> {
     const { review } = session.state;
     if (!review) {
       throw new Error('Review is still loading');
@@ -657,7 +657,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         name: path.posix.basename(unreadablePath),
         canOpen: unreadablePath !== commentFolder,
       })),
-      resolved: describeResolved(this.commentFiles.getLastRemoved(this.rootPath)),
+      deleted: describeDeleted(this.commentFiles.getLastRemoved(this.rootPath)),
     };
   }
 

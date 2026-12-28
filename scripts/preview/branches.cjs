@@ -55,7 +55,7 @@ const allComments = {
   others: { text: '3 comments on other branches', details: 'old: 3' },
   unreadable: ['cart.ts-17.md', 'calculateShippingCostsForInternationalOrders.ts-1234.md']
     .map((name) => ({ path: name, name, canOpen: true })),
-  resolved: { text: '2 comments resolved.', details: 'cart.ts-1\ncart.ts-2' },
+  deleted: { text: '2 comments deleted.', details: 'cart.ts-1\ncart.ts-2' },
 };
 const someComments = { type: 'comments', review: { text: '3 comments, 1 answered' }, unreadable: [] };
 

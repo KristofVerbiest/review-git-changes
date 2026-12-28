@@ -75,18 +75,18 @@ const tests = {
     assert.match(readFileSync(file, 'utf8'), /## Agent\n\nBecause of `this`:/);
   },
 
-  async 'the lines about comments resolve them all, and undo that'() {
+  async 'the lines about comments delete them all, and undo that'() {
     const file = findCommentFile();
     const text = readFileSync(file, 'utf8');
     const line = (id) => `view.querySelector('#${id}:not([hidden])')`;
     await waitFor('the comment is counted', () => user('evaluateInView',
       `${line('review-comments')}?.querySelector('.comment-text').textContent === '1 comment, 1 answered'`));
-    await user('evaluateInView', `${line('review-comments')}.querySelector('[title="Resolve All"]').click() ?? true`);
+    await user('evaluateInView', `${line('review-comments')}.querySelector('[title="Delete All"]').click() ?? true`);
     await waitFor('the comment is gone from the diff', async () => !findCommentFile()
       && await user('evaluateInWindow', `!document.querySelector('.review-widget .review-comment')`));
 
-    await waitFor('it can be undone', () => user('evaluateInView', `Boolean(${line('resolved-comments')})`));
-    await user('evaluateInView', `${line('resolved-comments')}.querySelector('button').click() ?? true`);
+    await waitFor('it can be undone', () => user('evaluateInView', `Boolean(${line('deleted-comments')})`));
+    await user('evaluateInView', `${line('deleted-comments')}.querySelector('button').click() ?? true`);
     await waitFor('the comment is back in the diff', () => user('evaluateInWindow',
       `document.querySelectorAll('.review-widget .review-comment').length === 2`));
     assert.equal(findCommentFile(), file);

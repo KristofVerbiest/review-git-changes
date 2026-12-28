@@ -59,11 +59,11 @@ export function describeOtherComments(threads: readonly CommentThread[]): Commen
   };
 }
 
-/** Says what can be undone. The IDs are those of the threads that were resolved last. */
-export function describeResolved(ids: readonly string[]): CommentLine | undefined {
+/** Says what can be undone. The IDs are those of the threads that were deleted last. */
+export function describeDeleted(ids: readonly string[]): CommentLine | undefined {
   return ids.length === 0
     ? undefined
-    : { text: `${countComments(ids.length)} resolved.`, details: ids.join('\n') };
+    : { text: `${countComments(ids.length)} deleted.`, details: ids.join('\n') };
 }
 
 function countComments(count: number): string {

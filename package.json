@@ -58,8 +58,9 @@
         "icon": "$(copy)"
       },
       {
-        "command": "reviewGitChanges.resolveComment",
-        "title": "Resolve"
+        "command": "reviewGitChanges.deleteComment",
+        "title": "Delete",
+        "icon": "$(trash)"
       },
       {
         "command": "reviewGitChanges.editComment",
@@ -94,7 +95,7 @@
           "when": "false"
         },
         {
-          "command": "reviewGitChanges.resolveComment",
+          "command": "reviewGitChanges.deleteComment",
           "when": "false"
         },
         {
@@ -160,7 +161,7 @@
           "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
         },
         {
-          "command": "reviewGitChanges.resolveComment",
+          "command": "reviewGitChanges.deleteComment",
           "group": "navigation@2",
           "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
         }

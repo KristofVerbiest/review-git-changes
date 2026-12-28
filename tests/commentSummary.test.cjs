@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
-  describeOtherComments, describeResolved, describeReviewComments, divideThreads,
+  describeOtherComments, describeDeleted, describeReviewComments, divideThreads,
 } = require('../out/review/commentSummary.js');
 
 const thread = (id, branch, ...authors) =>
@@ -31,7 +31,7 @@ test('says on which other branches there are comments', () => {
   );
 });
 
-test('says which comments were resolved last', () => {
-  assert.equal(describeResolved([]), undefined);
-  assert.deepEqual(describeResolved(['a.ts-1', 'b.ts-2']), { text: '2 comments resolved.', details: 'a.ts-1\nb.ts-2' });
+test('says which comments were deleted last', () => {
+  assert.equal(describeDeleted([]), undefined);
+  assert.deepEqual(describeDeleted(['a.ts-1', 'b.ts-2']), { text: '2 comments deleted.', details: 'a.ts-1\nb.ts-2' });
 });

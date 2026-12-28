@@ -65,8 +65,8 @@ export function activate(context: vscode.ExtensionContext): void {
       (thread: vscode.CommentThread) => comments.copyPath(thread),
     ),
     registerCommentCommand(
-      'reviewGitChanges.resolveComment',
-      (thread: vscode.CommentThread) => comments.resolve(thread),
+      'reviewGitChanges.deleteComment',
+      (thread: vscode.CommentThread) => comments.delete(thread),
     ),
     registerCommentCommand(
       'reviewGitChanges.editComment',

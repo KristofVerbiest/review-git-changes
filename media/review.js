@@ -28,7 +28,7 @@ const comments = /** @type {HTMLElement} */ (document.getElementById('comments')
 const reviewComments = /** @type {HTMLElement} */ (document.getElementById('review-comments'));
 const otherComments = /** @type {HTMLElement} */ (document.getElementById('other-comments'));
 const unreadableComments = /** @type {HTMLElement} */ (document.getElementById('unreadable-comments'));
-const resolvedComments = /** @type {HTMLElement} */ (document.getElementById('resolved-comments'));
+const deletedComments = /** @type {HTMLElement} */ (document.getElementById('deleted-comments'));
 const status = /** @type {HTMLElement} */ (document.getElementById('status'));
 const tree = /** @type {HTMLElement} */ (document.getElementById('tree'));
 const tooltip = /** @type {HTMLElement} */ (document.getElementById('tooltip'));
@@ -1019,11 +1019,11 @@ workspaceNotice.querySelector('button')?.addEventListener('click', () => {
 });
 
 /** @param {ViewComments} message */
-function showComments({ review, others, unreadable, resolved }) {
+function showComments({ review, others, unreadable, deleted }) {
   const focused = comments.contains(document.activeElement) ? document.activeElement : null;
   showCommentLine(reviewComments, review);
   showCommentLine(otherComments, others);
-  showCommentLine(resolvedComments, resolved);
+  showCommentLine(deletedComments, deleted);
   unreadableComments.hidden = unreadable.length === 0;
   unreadableComments.replaceChildren('⚠ Could not read ', ...unreadable.flatMap(({ path, name, canOpen }, index) => {
     const file = document.createElement(canOpen ? 'button' : 'span');
@@ -1039,7 +1039,7 @@ function showComments({ review, others, unreadable, resolved }) {
   // The button that was used can be gone. Then go to Undo, or else to the first line.
   if (focused && (!focused.isConnected || focused.closest('[hidden]'))) {
     const next = /** @type {HTMLElement | null} */ (
-      comments.querySelector('#resolved-comments:not([hidden]) button') ?? comments.querySelector(':scope > :not([hidden]) button')
+      comments.querySelector('#deleted-comments:not([hidden]) button') ?? comments.querySelector(':scope > :not([hidden]) button')
     );
     next?.focus();
   }
@@ -1069,9 +1069,9 @@ function handleCommentButtons(line, messages) {
   }));
 }
 
-handleCommentButtons(reviewComments, [{ type: 'showCommentsPanel' }, { type: 'copyCommentsPath' }, { type: 'resolveAll', scope: 'review' }]);
-handleCommentButtons(otherComments, [{ type: 'resolveAll', scope: 'others' }]);
-handleCommentButtons(resolvedComments, [{ type: 'undoResolve' }]);
+handleCommentButtons(reviewComments, [{ type: 'showCommentsPanel' }, { type: 'copyCommentsPath' }, { type: 'deleteAll', scope: 'review' }]);
+handleCommentButtons(otherComments, [{ type: 'deleteAll', scope: 'others' }]);
+handleCommentButtons(deletedComments, [{ type: 'undoDelete' }]);
 
 window.addEventListener('message', (event) => {
   /** @type {ViewMessage} */
