@@ -22,7 +22,7 @@ For setup, see [CONTRIBUTING.md](../CONTRIBUTING.md), and for publishing, see [r
 Review Git Changes is a VS Code extension for reviewing local Git changes, without a pull
 request. It adds a view with the changed files, where the user opens diffs, comments on lines
 and ticks files as reviewed. Each comment is a small file in the repository, so any agent can read it
-and answer in it. Copilot can also do that with the tools of the extension.
+and answer in it.
 
 ```mermaid
 flowchart TD
@@ -179,7 +179,7 @@ layer can use `core/`.
 | `git/` | Running Git commands, and turning their output into comparisons and file contents | Know about comments or reviewed files |
 | `storage/` | Saving reviewed files and choices, and the keys to find them. Reading and changing comment files, and reading and creating view configs | Decide what they mean for a review |
 | `review/` | Combining a comparison with what is stored, and keeping it up to date | Know how a review is shown |
-| `vscode/` | The view, diffs, comment threads and Copilot tools | Contain logic that can work without VS Code |
+| `vscode/` | The view, diffs and comment threads | Contain logic that can work without VS Code |
 | `media/` | Drawing the view and reporting what the user does in it | Keep review state, or decide what to show |
 
 - Only `vscode/` and `extension.ts` import `vscode`. The other layers can therefore be tested
@@ -197,7 +197,7 @@ The modules that carry the design. The others support them, and are named after 
 - **`threadAnchor`** (`core/`): finds commented lines again, and moves lines along with edits.
 - **`threadPlacement`** (`review/`): decides in which files of a review a thread is shown, and where.
 - **`workspaceDifference`** (`review/`): decides how the workspace differs from the review, and how to say that
-  to the user and to agents.
+  to the user.
 - **`commentFiles`** (`storage/`): owns the comment files. Keeps the threads of a repository in memory, and is the only
   module that changes the files.
 - **`reviewStorage`** (`storage/`): reads and writes what is remembered about reviews, and checks its version.
@@ -318,9 +318,8 @@ sequenceDiagram
 - The extension only changes a file when the user does something. It then reads the file again first, so that a
   reply that it did not notice yet is kept.
 - A file that is not understood is not shown as a comment and never overwritten. The view says which file it is.
-- The Copilot tools read and answer the same files. They use the review in the view. If none is loaded, the last one
-  is opened, or else the local changes. They also say how the workspace differs from the reviewed code, because an
-  agent does not see the view.
+- The user copies the path of a comment file, and pastes it in the chat with an agent. The extension does not know
+  whether an agent is working on it.
 
 ## State
 
@@ -362,8 +361,8 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   the review changes. Without an active branch, the last known one counts, so that the review does not
   jump during a rebase.
 - **Say when the workspace has other code than the review.** Searching, navigating and agents use the
-  workspace, so they can give answers about other code. The view shows at most one message. Agents are
-  told too.
+  workspace, so they can give answers about other code. The view shows at most one message. Agents
+  see the branch in the comment file.
 - **Compare commits to find out, not names.** Another branch at the same commit has the same code. The files
   of a branch are opened from the workspace when it is at the same commit, so that they can be edited, and
   otherwise as they are in the branch.
@@ -390,6 +389,8 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   explanation. This goes against leaving the user's work alone, because the extension writes in their folder. It
   is worth it because it only happens when the user comments, and Git does not see it. Inside `.git` it would be
   more hidden, but many agents cannot write there.
+- **Copy a path, not a prompt.** The user decides what the agent does, for example to answer without changing
+  code. How to answer is in the file.
 - **One file for each thread.** The user and an agent then rarely change the same file, and a mistake in one file
   does not affect the others.
 - **A resolved thread is gone.** Comments are reminders for a review that takes minutes. Git has the change itself.

@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
 import { ChangeReviewViewProvider, viewId } from './vscode/reviewProvider';
 import { ReviewCommentController } from './vscode/reviewComments';
-import { registerReviewCommentTools } from './vscode/reviewCommentTools';
 import { diffScheme, ReviewDocuments } from './vscode/reviewDocuments';
 import { CommentFiles } from './storage/commentFiles';
 import { ReviewStorage } from './storage/reviewStorage';
@@ -41,7 +40,6 @@ export function activate(context: vscode.ExtensionContext): void {
     (target) => provider.loadReview(target),
   );
   provider = new ChangeReviewViewProvider(context, comments, commentFiles, storage, documents);
-  registerReviewCommentTools(context, provider);
 
   context.subscriptions.push(
     provider,
@@ -69,6 +67,10 @@ export function activate(context: vscode.ExtensionContext): void {
     registerCommentCommand(
       'reviewGitChanges.replyComment',
       (reply: vscode.CommentReply) => comments.addComment(reply),
+    ),
+    registerCommentCommand(
+      'reviewGitChanges.copyCommentPath',
+      (thread: vscode.CommentThread) => comments.copyPath(thread),
     ),
     registerCommentCommand(
       'reviewGitChanges.resolveComment',

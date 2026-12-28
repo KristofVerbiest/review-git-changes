@@ -1,8 +1,8 @@
 # Agent instructions
 
 VS Code extension for reviewing local Git changes: a sidebar with the changed files,
-native diff editors, inline comments, and tools that let Copilot read and answer those
-comments.
+native diff editors, and inline comments. Each comment is a file in the repository, so that agents
+can read and answer it.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, debugging and packaging, and
 [docs/releasing.md](docs/releasing.md) for versioning and publishing.
@@ -16,8 +16,7 @@ the layers, modules, concepts, flows and design decisions.
 - `src/git/`: running Git, and building comparisons from its output.
 - `src/storage/`: stored comments and reviewed files, and the files of view configs.
 - `src/review/`: the current review, its file tree, and where comments are shown.
-- `src/vscode/`: the view, comments, diff documents and Copilot tools. The descriptions and
-  input schemas of the tools are in `package.json`.
+- `src/vscode/`: the view, comments and diff documents.
 - `src/extension.ts`: activation and command registration.
 - `media/`: the script and styles of the view, which is a webview and not a native TreeView.
 

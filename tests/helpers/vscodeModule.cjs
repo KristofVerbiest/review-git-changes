@@ -32,7 +32,7 @@ class EventEmitter {
 }
 
 // Shared by the compiled extension modules, so openView() in vscodeStub.cjs resets it for each test.
-const host = { root: '', repository: undefined, commands: [], errors: [], answer: undefined, questions: [], textDocuments: [], progressBars: 0, watchers: new Map() };
+const host = { root: '', folders: undefined, clipboard: '', repository: undefined, commands: [], errors: [], answer: undefined, questions: [], textDocuments: [], progressBars: 0, watchers: new Map() };
 const vscode = {
   Disposable: class { dispose() {} },
   EventEmitter,
@@ -47,6 +47,7 @@ const vscode = {
   CommentThreadCollapsibleState: { Collapsed: 0, Expanded: 1 },
   CommentThreadState: { Unresolved: 0, Resolved: 1 },
   commands: { executeCommand: async (...args) => { host.commands.push(args); } },
+  env: { clipboard: { writeText: async (text) => { host.clipboard = text; } } },
   extensions: {
     getExtension: () => ({
       isActive: true,
@@ -82,7 +83,7 @@ const vscode = {
     showQuickPick: async () => undefined,
   },
   workspace: {
-    get workspaceFolders() { return [{ name: 'test', uri: Uri.file(host.root) }]; },
+    get workspaceFolders() { return (host.folders ?? [host.root]).map((folder) => ({ name: 'test', uri: Uri.file(folder) })); },
     getWorkspaceFolder: () => undefined,
     createFileSystemWatcher: ({ pattern }) => {
       const fileChanged = new EventEmitter();

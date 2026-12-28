@@ -1,7 +1,7 @@
 // Runs inside VS Code. The tests build on each other, in this order.
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { appendFileSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
+const { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
 const { choose, openCommentBox, runSteps, user, waitFor, waitForComment } = require('./client.cjs');
@@ -45,22 +45,15 @@ const tests = {
     await user('typeText', 'Second');
     await waitForComment('First\nSecond');
     await user('pressCtrlEnter');
-    const [thread] = await waitFor('the comment is stored', async () => {
-      const { threads } = await getComments();
-      return threads.length > 0 && threads;
-    });
-    assert.equal(thread.path, 'src/a.txt');
-    // The comment box uses the line endings of the system.
-    assert.deepEqual(thread.comments.map(({ body }) => body.replaceAll('\r\n', '\n')), ['First\nSecond']);
+    const file = await waitFor('the comment is stored', findCommentFile);
+    assert.match(readFileSync(file, 'utf8'), /^# src\/a\.txt:2\n[^]*\n## You\n\nFirst\nSecond\n\n## Agent\n/);
     await waitFor('the comment is counted in the view', () =>
       user('evaluateInView', `Boolean(${row}.querySelector('.comment-count'))`));
   },
 
   async 'a reply that is written in the file of a comment appears in the diff'() {
     const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
-    const folder = path.join(root, '.review-git-changes', 'comments');
-    const [name] = readdirSync(folder).filter((file) => file.endsWith('.md'));
-    const file = path.join(folder, name);
+    const file = findCommentFile();
     assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).includes('.review-git-changes'), false);
 
     // Two paragraphs with a list and code show that it is drawn as Markdown.
@@ -69,6 +62,9 @@ const tests = {
     await waitFor('the reply is shown as Markdown', () => user('evaluateInWindow', `
       ${comments}.length === 2 && ${comments}[1].querySelectorAll('.comment-body li').length === 2
         && ${comments}[1].querySelector('.comment-body code')?.textContent === 'this'`));
+
+    // Clicking it would replace what the user has on the clipboard.
+    await waitFor('the path can be copied', () => user('evaluateInWindow', `Boolean(document.querySelector('.review-widget .head .codicon-copy'))`));
 
     await user('evaluateInWindow', `${comments}[0].querySelector('.codicon-edit').click() ?? true`);
     await waitFor('the comment can be edited', async () => (await user('getFocusedComment'))?.startsWith('First'));
@@ -166,12 +162,11 @@ const tests = {
   },
 };
 
-async function getComments() {
-  const { content } = await vscode.lm.invokeTool(
-    'review-git-changes_get_review_comments',
-    { input: {}, toolInvocationToken: undefined },
-  );
-  return JSON.parse(content[0].value);
+/** Returns the path of the only comment, or undefined when there is none yet. */
+function findCommentFile() {
+  const folder = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, '.review-git-changes', 'comments');
+  const name = existsSync(folder) && readdirSync(folder).find((file) => file.endsWith('.md'));
+  return name ? path.join(folder, name) : undefined;
 }
 
 /** Called by VS Code. */

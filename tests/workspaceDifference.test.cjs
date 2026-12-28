@@ -1,56 +1,46 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {
-  describeWorkspaceForAgent, findWorkspaceDifference, getWorkspaceNotice,
-} = require('../out/review/workspaceDifference.js');
+const { findWorkspaceDifference, getWorkspaceNotice } = require('../out/review/workspaceDifference.js');
 
-/** Reviews commit `c2`, and returns what the user and an agent are told. */
+/** Reviews commit `c2`, and returns what the user is told. */
 function review(target, workspace) {
   const comparison = { targetRevision: 'c2', files: [], ...target };
-  const difference = findWorkspaceDifference(comparison, workspace && { hasUncommittedChanges: false, ...workspace });
-  return {
-    notice: getWorkspaceNotice(difference),
-    agent: describeWorkspaceForAgent(difference),
-  };
+  return getWorkspaceNotice(
+    findWorkspaceDifference(comparison, workspace && { hasUncommittedChanges: false, ...workspace }),
+  );
 }
 
 const feature = { mode: 'branch', targetBranch: 'feature' };
 const remote = { mode: 'branch', targetBranch: 'refs/remotes/origin/feature' };
-const nothing = { notice: undefined, agent: undefined };
 
 test('says nothing when the workspace has the reviewed code', () => {
-  assert.deepEqual(review(feature, { commit: 'c2', branch: 'feature' }), nothing);
-  assert.deepEqual(review(remote, { commit: 'c2', branch: 'feature' }), nothing);
-  assert.deepEqual(review(feature, { commit: 'c2', branch: 'other' }), nothing);
-  assert.deepEqual(review(feature, { commit: 'c2' }), nothing);
+  assert.equal(review(feature, { commit: 'c2', branch: 'feature' }), undefined);
+  assert.equal(review(remote, { commit: 'c2', branch: 'feature' }), undefined);
+  assert.equal(review(feature, { commit: 'c2', branch: 'other' }), undefined);
+  assert.equal(review(feature, { commit: 'c2' }), undefined);
 });
 
-test('says that something else is checked out, and tells agents what', () => {
+test('says that something else is checked out', () => {
   const notice = { text: 'Your workspace is not on this branch.', offerLocalChanges: false };
-  const onMain = review(feature, { commit: 'c1', branch: 'main' });
-  assert.deepEqual(onMain.notice, notice);
-  assert.match(onMain.agent, /on main, not on the reviewed branch/);
-  assert.deepEqual(review(remote, { commit: 'c1', branch: 'feature' }).notice, notice);
-  const withoutBranch = review(feature, { commit: 'c1' });
-  assert.deepEqual(withoutBranch.notice, notice);
-  assert.match(withoutBranch.agent, /No branch is checked out/);
+  assert.deepEqual(review(feature, { commit: 'c1', branch: 'main' }), notice);
+  assert.deepEqual(review(remote, { commit: 'c1', branch: 'feature' }), notice);
+  assert.deepEqual(review(feature, { commit: 'c1' }), notice);
 });
 
 test('another branch is more important than uncommitted changes', () => {
-  assert.match(review(feature, { commit: 'c1', branch: 'main', hasUncommittedChanges: true }).notice.text, /not on this branch/);
+  assert.match(review(feature, { commit: 'c1', branch: 'main', hasUncommittedChanges: true }).text, /not on this branch/);
 });
 
 test('says that uncommitted changes are not in the review', () => {
-  const { notice, agent } = review(feature, { commit: 'c2', branch: 'feature', hasUncommittedChanges: true });
+  const notice = review(feature, { commit: 'c2', branch: 'feature', hasUncommittedChanges: true });
   assert.deepEqual(notice, { text: 'Uncommitted changes are not included.', offerLocalChanges: true });
-  assert.match(agent, /uncommitted changes that are not in the review/);
 });
 
 test('a new commit on the reviewed branch is not another branch', () => {
-  assert.deepEqual(review(feature, { commit: 'c3', branch: 'feature' }), nothing);
+  assert.equal(review(feature, { commit: 'c3', branch: 'feature' }), undefined);
 });
 
 test('says nothing about local changes, or when the workspace cannot be read', () => {
-  assert.deepEqual(review({ mode: 'local' }, undefined), nothing);
-  assert.deepEqual(review(feature, undefined), nothing);
+  assert.equal(review({ mode: 'local' }, undefined), undefined);
+  assert.equal(review(feature, undefined), undefined);
 });

@@ -28,7 +28,7 @@ From fast and isolated to slow and realistic:
 | Package | The VSIX has every file that it needs, and nothing extra | The files that vsce packages | VS Code | `package` |
 | Real VS Code | The extension starts, and VS Code behaves as the stub assumes | Everything | | `vscode/suite` |
 | Preview | Difficult cases fit in the view, also when it is narrow or has another theme | VS Code, the view | The tree of files, the branches | `npm run preview`, and someone who looks at the pictures |
-| Manual check | Look and feel, and Copilot | Everything | | [Steps in CONTRIBUTING.md](../CONTRIBUTING.md#test) |
+| Manual check | Look and feel, and agents | Everything | | [Steps in CONTRIBUTING.md](../CONTRIBUTING.md#test) |
 
 - `npm test` runs all levels up to the package. `npm run test:vscode` runs the tests in a real VS Code.
 - The preview is not a test: it reports whether the view scrolls horizontally, but does not fail when it
@@ -130,8 +130,8 @@ Check these by hand after a change that affects them:
 - **Appearance:** colors, themes, layout and accessibility. jsdom does not lay out the page, so the position
   of the tooltip and what fits in a row are not tested. `npm run preview` shows the rows and themes, but
   someone has to look.
-- **Copilot:** the tests call the tools or the provider directly. Whether an agent uses them
-  well is not tested.
+- **Agents:** the tests write replies in comment files themselves. Whether an agent understands such a file and
+  answers in it is not tested.
 - **Restart:** restoring diffs is only tested with the stub.
 - **Fetching:** the stub fetches with Git. The built-in Git extension is only tested with a remote on
   disk, so signing in is not tested.

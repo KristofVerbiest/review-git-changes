@@ -376,7 +376,6 @@ test('ticks and comments stay visible when another file is committed', async (t)
   const [remaining] = view.files();
   assert.equal(remaining.checked, true);
   assert.equal(remaining.commentCount, 1);
-  assert.equal((await view.provider.getReviewComments()).threads.length, 1);
 });
 
 test('restores ticks when the view is opened again', async (t) => {
@@ -418,22 +417,6 @@ test('follows a checkout, also after a restart, and keeps the comments and diffs
   await restarted.waitFor(() => restarted.paths()[0] === 'first.txt', 'the active branch is shown');
   assert.equal(restarted.files()[0].commentCount, 1);
   assert.deepEqual([...view.errors, ...restarted.errors], []);
-});
-
-test('agent tools can read comments before the view is opened', async (t) => {
-  const { root, write } = createCommittedRepository(t);
-  write('a.txt', 'changed\n');
-  const view = await openView(t, root);
-  const { ChangeReviewViewProvider } = require('../out/vscode/reviewProvider.js');
-  const provider = new ChangeReviewViewProvider(createContext(), view.comments, view.commentFiles, view.storage, view.documents);
-  t.after(() => provider.dispose());
-
-  const [first, second] = await Promise.all([
-    provider.getReviewComments(),
-    provider.getReviewComments(),
-  ]);
-  assert.equal(first.comparison, 'Local changes');
-  assert.deepEqual(second.threads, []);
 });
 
 test('shows files in groups, and a folder of a group only stands for its own files', async (t) => {
@@ -649,7 +632,6 @@ test('says that another branch is checked out, also to agents, and opens the rev
   view.send({ type: 'mode', mode: 'branch' });
   await view.waitFor(() => view.paths().length === 1, 'the branch is shown');
   assert.equal(view.shown.workspaceNotice, undefined);
-  assert.equal((await view.provider.getReviewComments()).workspace, undefined);
   assert.equal((await open()).scheme, 'file');
 
   // Follows a checkout, so choose the branch again.
@@ -661,7 +643,6 @@ test('says that another branch is checked out, also to agents, and opens the rev
   assert.deepEqual(view.shown.workspaceNotice, {
     text: 'Your workspace is not on this branch.', offerLocalChanges: false,
   });
-  assert.match((await view.provider.getReviewComments()).workspace, /on main, not on the reviewed branch/);
   assert.equal(await view.read(await open()), 'feature\n');
 
   git('switch', 'feature');

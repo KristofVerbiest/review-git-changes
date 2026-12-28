@@ -112,10 +112,6 @@ test('a comment follows its line and becomes outdated when the line is removed',
   assert.equal(view.files()[0].commentCount, 1);
   await view.open(view.files()[0]);
   assert.match(view.threads.at(-1).label, /^Outdated.*gamma problem/);
-
-  const { threads } = await view.provider.getReviewComments();
-  assert.equal(threads[0].outdated, true);
-  assert.equal(threads[0].code, 'gamma problem');
 });
 
 test('comments in a branch review survive a new commit on the branch', async (t) => {
@@ -175,8 +171,7 @@ test('a reply is shown in every open document with the thread', async (t) => {
   await view.open(unstaged);
   assert.equal(view.threads.length, 2);
 
-  const [{ id }] = (await view.provider.getReviewComments()).threads;
-  await view.provider.replyToReviewComment(id, 'Done');
+  await view.comments.addComment({ thread: view.threads[1], text: 'Done' });
   assert.deepEqual(view.threads.map((thread) => thread.comments.length), [2, 2]);
 });
 
@@ -253,6 +248,21 @@ test('a reply that an agent writes in the file appears in the open diff', async 
   await view.waitFor(() => thread.comments.length === 4, 'the second reply is shown');
   assert.equal(view.threads.length, 1);
   assert.deepEqual(view.errors, []);
+});
+
+test('copies a path that an agent can use in the folder that is open', async (t) => {
+  const { root } = createChangedRepository(t);
+  const view = await openView(t, root);
+  const thread = await view.addComment(view.files()[0], 2);
+  await view.comments.copyPath(thread);
+  assert.equal(view.copied(), '.review-git-changes/comments/a.txt-3.md');
+
+  view.openFolders(path.join(root, 'src'));
+  await view.comments.copyPath(thread);
+  assert.equal(view.copied(), commentPath(root, 'a.txt-3.md'));
+  view.openFolders(root, path.join(root, '..', 'other'));
+  await view.comments.copyPath(thread);
+  assert.equal(view.copied(), commentPath(root, 'a.txt-3.md'));
 });
 
 test('a reply does not disturb the user who is editing a comment', async (t) => {

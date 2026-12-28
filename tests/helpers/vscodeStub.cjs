@@ -32,6 +32,8 @@ async function waitFor(check, description) {
 async function openView(t, root, context = createContext()) {
   let notifyRepositoryChanged = () => {};
   host.root = root;
+  host.folders = undefined;
+  host.clipboard = '';
   host.commands = [];
   host.errors = [];
   host.answer = undefined;
@@ -126,6 +128,9 @@ async function openView(t, root, context = createContext()) {
     isProgressShown: () => host.progressBars > 0,
     /** The comment threads that are shown in open documents. */
     threads,
+    /** Opens other folders than the repository. */
+    openFolders: (...folders) => { host.folders = folders; },
+    copied: () => host.clipboard,
     send: (message) => receive(message),
     /** Reads a read-only document, as VS Code does to show it. */
     read: async (uri) => Buffer.from(await documents.readFile(uri)).toString(),

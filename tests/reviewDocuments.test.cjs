@@ -85,14 +85,11 @@ test('comments follow unsaved edits, and new comments use the unsaved text', asy
 
   document.edit(0, 0, 'first\nsecond\n');
   assert.equal(thread.range.start.line, 4);
-  await view.addComment(view.files()[0], 0, 'About an unsaved line');
-  const { threads } = await view.provider.getReviewComments();
+  const added = await view.addComment(view.files()[0], 0, 'About an unsaved line');
+  assert.deepEqual([thread, added].map(({ range, label }) => [range.start.line, label]), [[4, undefined], [0, undefined]]);
   assert.deepEqual(
-    threads.map(({ startLine, code, outdated }) => ({ startLine, code, outdated })),
-    [
-      { startLine: 0, code: 'first', outdated: false },
-      { startLine: 4, code: 'gamma problem', outdated: false },
-    ],
+    view.commentFiles.getThreads(root).map(({ anchor }) => anchor.lines),
+    [['first'], ['gamma problem']],
   );
 });
 

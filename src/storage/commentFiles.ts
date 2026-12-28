@@ -86,7 +86,7 @@ export class CommentFiles {
       }
       const current = parseCommentFile(text);
       if (!current) {
-        throw new Error(`Cannot read "${commentFolder}/${id}${commentExtension}"`);
+        throw new Error(`Cannot read "${getCommentPath(id)}"`);
       }
       const thread = { ...change({ ...current, id }), id };
       await writeFile(filePath, formatCommentFile(thread));
@@ -125,6 +125,11 @@ export class CommentFiles {
   }
 }
 
+/** Returns the path of the file of a thread in its repository, with forward slashes. */
+export function getCommentPath(id: string): string {
+  return `${commentFolder}/${id}${commentExtension}`;
+}
+
 async function readComments(repositoryPath: string): Promise<LoadedComments> {
   let names: string[];
   try {
@@ -146,7 +151,7 @@ async function readComments(repositoryPath: string): Promise<LoadedComments> {
     if (file) {
       threads.push({ ...file, id });
     } else if (text !== undefined) {
-      unreadable.push(`${commentFolder}/${id}${commentExtension}`);
+      unreadable.push(getCommentPath(id));
     }
   }
   return { threads, unreadable };
@@ -191,7 +196,7 @@ function getFileName({ path: commentedPath, startLine }: CommentFile): string {
 }
 
 function getFilePath(repositoryPath: string, id: string): string {
-  return path.join(repositoryPath, commentFolder, `${id}${commentExtension}`);
+  return path.join(repositoryPath, getCommentPath(id));
 }
 
 function compareNames(left: string, right: string): number {

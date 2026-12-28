@@ -1,3 +1,4 @@
+import path from 'node:path';
 import * as vscode from 'vscode';
 import {
   getLastUserCommentIndex,
@@ -6,7 +7,7 @@ import {
 } from '../core/commentFile';
 import { createAnchor, isAnchorAt, moveLine, splitLines, type TextEdit } from '../core/threadAnchor';
 import type { ThreadPlacement } from '../review/threadPlacement';
-import type { CommentFiles } from '../storage/commentFiles';
+import { getCommentPath, type CommentFiles } from '../storage/commentFiles';
 
 /** Which stored thread is meant. An ID is only unique in its repository. */
 interface ThreadReference {
@@ -125,7 +126,7 @@ export class ReviewCommentController implements vscode.Disposable {
 
     const existing = this.references.get(reply.thread);
     if (existing) {
-      await this.addReply(existing, comment);
+      await this.updateThread(existing, ({ comments }) => [...comments, comment], true);
       return;
     }
     const location = this.locations.get(reply.thread.uri.toString());
@@ -136,9 +137,9 @@ export class ReviewCommentController implements vscode.Disposable {
     if (!range) {
       throw new Error('Comment has no lines');
     }
-    const { repositoryPath, branch, path, side } = location;
+    const { repositoryPath, branch, side } = location;
     const thread = await this.files.add(repositoryPath, {
-      path,
+      path: location.path,
       branch,
       side,
       startLine: range.start.line,
@@ -149,14 +150,6 @@ export class ReviewCommentController implements vscode.Disposable {
     this.registerThread(reference, reply.thread);
     this.showComments(reply.thread, reference, thread.comments);
     this.onDidChange();
-  }
-
-  async addAgentReply(repositoryPath: string, id: string, reply: string): Promise<void> {
-    const body = reply.trim();
-    if (!body) {
-      throw new Error('Reply is empty');
-    }
-    await this.addReply({ repositoryPath, id }, { author: 'Agent', body });
   }
 
   startEdit(comment: vscode.Comment): void {
@@ -207,6 +200,23 @@ export class ReviewCommentController implements vscode.Disposable {
       .forEach((thread) => this.showComments(thread, reference, stored.comments));
   }
 
+  /** Copies the path of the file of a thread, to paste it in the chat with an agent. */
+  async copyPath(thread: vscode.CommentThread): Promise<void> {
+    const reference = this.references.get(thread);
+    if (!reference) {
+      throw new Error('Comment not found');
+    }
+    const { repositoryPath, id } = reference;
+    const folders = vscode.workspace.workspaceFolders ?? [];
+    // An agent looks for a relative path in the folder that is open.
+    const isRepositoryOpen = folders.length === 1
+      && path.relative(folders[0].uri.fsPath, repositoryPath) === '';
+    const relativePath = getCommentPath(id);
+    await vscode.env.clipboard.writeText(
+      isRepositoryOpen ? relativePath : path.join(repositoryPath, relativePath),
+    );
+  }
+
   /** Removes a thread, because the user is done with it. */
   async resolve(thread: vscode.CommentThread): Promise<void> {
     const reference = this.references.get(thread);
@@ -236,10 +246,6 @@ export class ReviewCommentController implements vscode.Disposable {
       .forEach((thread) => this.disposeThread(thread));
     this.locations.clear();
     this.controller.dispose();
-  }
-
-  private async addReply(reference: ThreadReference, reply: WrittenComment): Promise<void> {
-    await this.updateThread(reference, ({ comments }) => [...comments, reply], true);
   }
 
   /** Changes the comments that are in the file now, and shows them in every document. */

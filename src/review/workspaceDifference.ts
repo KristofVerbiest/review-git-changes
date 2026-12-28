@@ -3,8 +3,8 @@ import type { WorkspaceState } from '../git/workspace';
 
 /** How the files in the workspace differ from the reviewed code. */
 export type WorkspaceDifference =
-  /** Another commit is checked out. Without a branch, none is checked out. */
-  | { readonly kind: 'commit'; readonly branch?: string }
+  /** Another commit is checked out. */
+  | { readonly kind: 'commit' }
   /** The reviewed commit is checked out, but there are changes that are not in the review. */
   | { readonly kind: 'uncommitted' }
   /** The state of the workspace could not be read. */
@@ -32,7 +32,7 @@ export function findWorkspaceDifference(
   // There can be a new commit on the reviewed branch while it is read. A refresh then follows.
   const isReviewedBranch = branch !== undefined && branch === targetBranch;
   if (commit !== targetRevision && !isReviewedBranch) {
-    return { kind: 'commit', branch };
+    return { kind: 'commit' };
   }
   return hasUncommittedChanges ? { kind: 'uncommitted' } : undefined;
 }
@@ -46,24 +46,6 @@ export function getWorkspaceNotice(
       return { text: 'Your workspace is not on this branch.', offerLocalChanges: false };
     case 'uncommitted':
       return { text: 'Uncommitted changes are not included.', offerLocalChanges: true };
-    default:
-      return undefined;
-  }
-}
-
-/** Explains the difference to an agent, which works in the workspace and does not see the view. */
-export function describeWorkspaceForAgent(
-  difference: WorkspaceDifference | undefined,
-): string | undefined {
-  switch (difference?.kind) {
-    case 'commit': {
-      const place = difference.branch === undefined
-        ? 'No branch is checked out, and the workspace is not at the reviewed commit.'
-        : `The workspace is on ${difference.branch}, not on the reviewed branch.`;
-      return `${place} Its files can differ from the reviewed code.`;
-    }
-    case 'uncommitted':
-      return 'The workspace has uncommitted changes that are not in the review.';
     default:
       return undefined;
   }

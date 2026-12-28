@@ -7,8 +7,7 @@ import { areContentsSupported } from '../core/diffContent';
 import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renames';
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
-import type { ReviewCommentsReport } from './reviewCommentTools';
-import { getEndLine, type CommentThread } from '../core/commentFile';
+import type { CommentThread } from '../core/commentFile';
 import { commentExtension, commentFolder, type CommentFiles } from '../storage/commentFiles';
 import type { ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
@@ -23,7 +22,7 @@ import {
   type Review,
   type ReviewSessionState,
 } from '../review/reviewSession';
-import { describeWorkspaceForAgent, getWorkspaceNotice } from '../review/workspaceDifference';
+import { getWorkspaceNotice } from '../review/workspaceDifference';
 import { watchFiles } from './fileWatcher';
 import { ViewConfigs, type LoadedViewConfigs } from './viewConfigs';
 import { getWebviewHtml } from './webview';
@@ -636,33 +635,6 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     if (confirmation === 'Delete') {
       await this.comments.remove(review.repositoryPath, threads.map(({ id }) => id));
     }
-  }
-
-  async getReviewComments(): Promise<ReviewCommentsReport> {
-    const review = await this.getLoadedReview();
-    const placements = [...this.documents.placeThreads(review).values()].flat();
-    return {
-      comparison: review.title,
-      workspace: describeWorkspaceForAgent(review.workspaceDifference),
-      threads: this.getThreads(review).map((thread) => {
-        const placement = placements.find((candidate) => candidate.thread.id === thread.id);
-        return {
-          id: thread.id,
-          path: thread.path,
-          side: thread.side,
-          startLine: placement?.startLine ?? thread.startLine,
-          endLine: placement?.endLine ?? getEndLine(thread),
-          code: thread.anchor.lines.join('\n'),
-          outdated: placement?.outdated ?? false,
-          comments: thread.comments,
-        };
-      }),
-    };
-  }
-
-  async replyToReviewComment(threadId: string, reply: string): Promise<void> {
-    const review = await this.getLoadedReview();
-    await this.comments.addAgentReply(review.repositoryPath, threadId, reply);
   }
 
   /** Returns the threads that belong to a review, and others that are shown in it. */
