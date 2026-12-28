@@ -11,8 +11,8 @@ It adds these features to VS Code:
 - **Review the work of others:** review a branch that someone else pushed, without having to check it out.
 - **Track your progress:** tick off files and folders as you review them. When a file changes
   again, its tick disappears.
-- **Comment on lines:** leave comments in the diff, and reply to, resolve or reopen them.
-- **Work with Copilot:** let it read your comments, fix the code and reply.
+- **Comment on lines:** leave comments in the diff, for yourself or for an AI agent.
+- **Work with any agent:** let it read your comments, fix the code and reply below them.
 - **Group files your way:** put the most important changes first, and generated code last.
 - **See the size of a change:** the file tree shows the added and removed lines and the number
   of comments for each file.
@@ -49,7 +49,7 @@ branches first, and then the remote ones. Opening it fetches the latest branches
 name to search. Your own branch and files stay as they are.
 
 Refresh the view to get new commits. Your comments and ticks stay, except the ticks of files that
-changed. Comments are only for you and Copilot: the author of the branch does not see them.
+changed. Comments are only for you and your agents: the author of the branch does not see them.
 
 ## Group the changed files
 
@@ -63,14 +63,21 @@ You define the groups in a **view config**: a small file in your repository that
 your team. Click the layers icon in the title bar of the view to create one. It starts with an
 example that explains itself, so you can change it yourself or ask an AI agent to do it.
 
-## Use with Copilot
+## Let an agent answer your comments
 
-1. In Copilot Chat's agent mode, open **Select Tools** and enable **Get Comments**
-   and **Reply to Comment**.
-2. Ask, for example: *"Read my review comments, fix the issues, and reply to each
-   one."*
+Each comment is a small text file in your repository, which Git ignores. Any AI agent that can read and
+change files there can answer it, in VS Code or in a terminal.
 
-The tools work with Copilot Chat in VS Code, not with the hosted GitHub Copilot coding agent.
+1. Click the link icon of a comment to copy the path of its file. To copy the path of the folder with all
+   comments, use the link icon above the changed files.
+2. Paste it in the chat with your agent, and say what to do. For example:
+   *"Respond to these comments, and fix the issues: .review-git-changes/comments"*
+
+The reply appears below your comment, and the view counts how many comments are answered.
+
+<img src="docs/images/agent-reply.png" alt="A comment in the diff, with the reply of an agent" width="514">
+
+Delete a comment when you are done with it. You can undo that in the view, until you close VS Code.
 
 ## Good to know
 
@@ -79,10 +86,11 @@ The tools work with Copilot Chat in VS Code, not with the hosted GitHub Copilot 
 - Staged and unstaged files are shown in one tree, not in separate lists as in VS Code, so you
   see all your local changes at once. A file with both kinds of changes is listed twice, marked
   **staged** and **unstaged**.
-- To delete many comments at once, use the **...** menu of the view.
-- Comments are stored in your VS Code workspace. They are not posted to
-  GitHub, Azure DevOps, or any other Git host.
-- If you use the Copilot tools, your comments are shared with Copilot.
+- Click the number of comments above the files to see them all in the **Comments** panel of VS Code.
+- Comments belong to the branch that you wrote them on. The view also counts the comments on other
+  branches, so that you do not forget them.
+- Comments are stored in `.review-git-changes/comments/` in your repository. They are not posted to
+  GitHub, Azure DevOps, or any other Git host. `git clean -x` deletes them, like other ignored files.
 
 ## Requirements
 

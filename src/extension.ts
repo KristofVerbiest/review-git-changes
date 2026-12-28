@@ -27,7 +27,6 @@ export function activate(context: vscode.ExtensionContext): void {
     'Review Git Changes',
   );
   const storage = new ReviewStorage(context.workspaceState, context.globalState);
-  void storage.deleteOldComments();
   const commentFiles = new CommentFiles();
   const comments = new ReviewCommentController(
     commentFiles,

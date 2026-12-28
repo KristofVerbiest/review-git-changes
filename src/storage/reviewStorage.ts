@@ -2,7 +2,6 @@ import type { ReviewTarget } from './reviewIdentity';
 
 /** The part of VS Code's Memento that is needed to store reviews. */
 export interface KeyValueStore {
-  keys(): readonly string[];
   get<T>(key: string): T | undefined;
   update(key: string, value: unknown): PromiseLike<void>;
 }
@@ -20,7 +19,7 @@ interface StoredBase {
 /** The review that was open last in a repository. */
 export interface LastReview {
   readonly target: ReviewTarget;
-  /** The last known active branch at that time. Older versions did not store it. */
+  /** The last known active branch at that time. */
   readonly activeBranch?: string;
 }
 
@@ -34,8 +33,6 @@ interface StoredViewConfig {
 }
 
 const formatVersion = 2;
-/** Earlier versions stored comments under these keys. They are in files now, see `commentFiles.ts`. */
-const oldCommentsPrefixes = ['comments:', 'review-comments:'];
 
 /** Stores the choices of the user, and the reviewed files of each review. */
 export class ReviewStorage {
@@ -43,15 +40,6 @@ export class ReviewStorage {
     private readonly choices: KeyValueStore,
     private readonly reviewedFiles: KeyValueStore,
   ) {}
-
-  /** Deletes the comments of earlier versions. */
-  async deleteOldComments(): Promise<void> {
-    for (const key of this.choices.keys()) {
-      if (oldCommentsPrefixes.some((prefix) => key.startsWith(prefix))) {
-        await this.choices.update(key, undefined);
-      }
-    }
-  }
 
   getReviewedFiles(reviewKey: string): readonly string[] {
     return this.read<StoredReviewedFiles>(this.reviewedFiles, getReviewedKey(reviewKey))?.files

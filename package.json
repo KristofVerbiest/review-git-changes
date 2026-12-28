@@ -1,7 +1,7 @@
 {
   "name": "review-git-changes",
   "displayName": "Review Git Changes",
-  "description": "Review local changes and branches in VS Code: track your progress, comment on lines, and let Copilot read and answer your comments.",
+  "description": "Review local changes and branches in VS Code: track your progress, comment on lines, and let any AI agent read and answer your comments.",
   "license": "MIT",
   "publisher": "kristofverbiest",
   "version": "0.5.3",
@@ -22,7 +22,9 @@
     "diff",
     "branch",
     "comments",
-    "copilot"
+    "ai agent",
+    "copilot",
+    "claude"
   ],
   "activationEvents": [
     "onFileSystem:review-git-changes-diff"

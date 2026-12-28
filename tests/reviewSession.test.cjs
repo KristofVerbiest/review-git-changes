@@ -251,7 +251,7 @@ test('follows a checkout that happened since the last review', async () => {
   const target = { mode: 'branch', targetBranch: 'feature' };
   assert.equal(await open({ target, activeBranch: 'feature' }), 'main');
   assert.equal(await open({ target, activeBranch: 'other' }), 'feature');
-  // Older versions did not store the active branch.
+  // No branch was checked out at that time.
   assert.equal(await open({ target }), 'feature');
 });
 
