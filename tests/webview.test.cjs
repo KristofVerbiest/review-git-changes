@@ -720,12 +720,14 @@ test('the lines about comments open the panel, copy, delete and undo, once for a
   page.click('#other-comments [title="Delete All"]', 2);
   page.click('#deleted-comments button', 0);
   page.click('#deleted-comments button', 2);
+  page.click('#deleted-comments [title="Dismiss"]');
   assert.deepEqual(page.takeSent(), [
     { type: 'showCommentsPanel' },
     { type: 'copyCommentsPath' },
     { type: 'deleteAll', scope: 'review' },
     { type: 'deleteAll', scope: 'others' },
     { type: 'undoDelete' },
+    { type: 'dismissDeleted' },
   ]);
 });
 

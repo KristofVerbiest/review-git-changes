@@ -77,7 +77,7 @@ The reply appears below your comment, and the view counts how many comments are 
 
 <img src="docs/images/agent-reply.png" alt="A comment in the diff, with the reply of an agent" width="514">
 
-Delete a comment when you are done with it. You can undo that in the view, until you close VS Code.
+Delete a comment when you are done with it. You can undo that in the view, until you dismiss the message or close VS Code.
 
 ## Good to know
 

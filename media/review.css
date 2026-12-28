@@ -71,6 +71,7 @@ button.comment-text:hover { text-decoration: underline; }
 button.comment-text:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 #other-comments, #deleted-comments { color: var(--vscode-descriptionForeground); }
 #comments > #deleted-comments { gap: 6px; }
+#deleted-comments .icon-button { margin-left: auto; }
 /* Names every file, so it can need several lines. */
 #comments > #unreadable-comments:not([hidden]) { display: block; line-height: 22px; overflow-wrap: anywhere; color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
 #unreadable-comments .link { text-align: left; overflow-wrap: anywhere; }

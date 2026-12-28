@@ -2,6 +2,12 @@
 
 Versions with an odd second number, such as 0.5.2, are pre-releases.
 
+## Unreleased
+
+### Added
+
+- The message about deleted comments has a check mark to dismiss it.
+
 ## 0.5.4 (pre-release) - 2026-12-28
 
 ### Added

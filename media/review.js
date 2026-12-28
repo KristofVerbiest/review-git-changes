@@ -1071,7 +1071,7 @@ function handleCommentButtons(line, messages) {
 
 handleCommentButtons(reviewComments, [{ type: 'showCommentsPanel' }, { type: 'copyCommentsPath' }, { type: 'deleteAll', scope: 'review' }]);
 handleCommentButtons(otherComments, [{ type: 'deleteAll', scope: 'others' }]);
-handleCommentButtons(deletedComments, [{ type: 'undoDelete' }]);
+handleCommentButtons(deletedComments, [{ type: 'undoDelete' }, { type: 'dismissDeleted' }]);
 
 window.addEventListener('message', (event) => {
   /** @type {ViewMessage} */

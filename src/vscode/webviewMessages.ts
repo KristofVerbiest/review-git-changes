@@ -100,6 +100,8 @@ export type WebviewMessage =
   | { readonly type: 'copyCommentsPath' }
   | { readonly type: 'deleteAll'; readonly scope: CommentScope }
   | { readonly type: 'undoDelete' }
+  /** Hides the line about deleted comments, which can then no longer be undone. */
+  | { readonly type: 'dismissDeleted' }
   | { readonly type: 'openUnreadableComment'; readonly path: string }
   | { readonly type: 'open'; readonly id: string; readonly pinned: boolean }
   | { readonly type: 'openFile'; readonly id: string }

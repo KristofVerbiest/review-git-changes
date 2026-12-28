@@ -148,6 +148,13 @@ export class CommentFiles {
     });
   }
 
+  /** Forgets everything that {@link undoRemove} could put back. */
+  forgetRemoved(repositoryPath: string): Promise<void> {
+    return this.enqueue(async () => {
+      this.removals.delete(repositoryPath);
+    });
+  }
+
   private enqueue<T>(task: () => Promise<T>): Promise<T> {
     const result = this.queue.then(task);
     this.queue = result.catch(() => undefined);

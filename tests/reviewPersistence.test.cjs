@@ -286,6 +286,24 @@ test('undo shows a deleted comment in the open diff again', async (t) => {
   assert.deepEqual(view.threads[0].comments.map(({ body }) => body), ['Why?']);
 });
 
+test('dismissing the message about deleted comments also forgets earlier ones, until the next delete', async (t) => {
+  const { root } = createChangedRepository(t);
+  const view = await openView(t, root);
+  for (const line of [0, 1]) {
+    await view.comments.delete(await view.addComment(view.files()[0], line));
+  }
+  assert.equal(view.shown.comments.deleted.text, '1 comment deleted.');
+
+  view.send({ type: 'dismissDeleted' });
+  await view.waitFor(() => !view.shown.comments.deleted, 'the message is gone');
+  view.repositoryChanged();
+  view.send({ type: 'undoDelete' });
+  await view.comments.delete(await view.addComment(view.files()[0], 2));
+  assert.equal(view.shown.comments.deleted.text, '1 comment deleted.');
+  assert.deepEqual(view.commentFiles.getThreads(root), []);
+  assert.deepEqual(view.errors, []);
+});
+
 const commentPath = (root, name) => path.join(root, '.review-git-changes', 'comments', name);
 const hint = /<!-- Write your reply here.*-->/;
 /** Writes in the file of a comment, as an agent does. */

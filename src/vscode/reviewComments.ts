@@ -246,6 +246,12 @@ export class ReviewCommentController implements vscode.Disposable {
     }
   }
 
+  /** Removed threads can then no longer be put back. */
+  async forgetRemoved(repositoryPath: string): Promise<void> {
+    await this.files.forgetRemoved(repositoryPath);
+    this.onDidChange();
+  }
+
   disposeDocument(uri: vscode.Uri): void {
     const uriKey = uri.toString();
     [...this.threadsByUri.get(uriKey) ?? []].forEach((thread) => this.disposeThread(thread));

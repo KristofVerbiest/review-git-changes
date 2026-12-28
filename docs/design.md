@@ -338,7 +338,7 @@ sequenceDiagram
 | --- | --- | --- |
 | Comment threads | A file for each thread, in `.review-git-changes/comments/` in the repository | The user deletes them |
 | The same threads, as they were last read | `commentFiles`, in memory | A file changes |
-| The files of deleted threads, to undo that | `commentFiles`, in memory | The user undoes it, or VS Code closes |
+| The files of deleted threads, to undo that | `commentFiles`, in memory | The user undoes it or dismisses the message, or VS Code closes |
 | Chosen base of a branch, last opened review with the active branch at that time, active view config | VS Code workspace storage | Another choice |
 | Reviewed files | VS Code global storage | The user removes the tick, or the file changes |
 | Current review and its contents | `reviewSession`, in memory | The next load |
@@ -417,7 +417,7 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   comment in it.
 - **Undo instead of asking for confirmation.** Deleting is done often, so a question each time gets in the way. Undo
   puts back the file exactly as it was, for the last time that the user deleted something, and then for the time
-  before.
+  before. Dismissing the message forgets all of these, because it would otherwise come back for the time before.
 - **Only the user deletes threads.** An agent can be wrong about having fixed something.
 - **A thread belongs to a branch, not to a review.** It then stays when local changes are committed.
 - **Find threads by their code, not their line number.** Line numbers are wrong after the

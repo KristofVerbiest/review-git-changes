@@ -75,6 +75,7 @@ export function getWebviewHtml(
     <div id="deleted-comments" hidden>
       <span class="comment-text"></span>
       <button class="link" type="button">Undo</button>
+      <button class="icon-button" type="button" title="Dismiss" aria-label="Dismiss"><span class="codicon codicon-check" aria-hidden="true"></span></button>
     </div>
   </div>
   <div id="status" role="status" aria-live="polite"></div>

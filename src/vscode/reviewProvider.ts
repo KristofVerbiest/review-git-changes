@@ -191,6 +191,9 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       case 'undoDelete':
         await this.comments.undoRemove(this.rootPath);
         return;
+      case 'dismissDeleted':
+        await this.comments.forgetRemoved(this.rootPath);
+        return;
       case 'openUnreadableComment':
         await vscode.window.showTextDocument(
           vscode.Uri.file(path.join(this.rootPath, message.path)),
