@@ -23,6 +23,8 @@ Versions with an odd second number, such as 0.5.2, are pre-releases.
 
 - **Open file** opens the reviewed version of a file when its branch is not checked out, instead of the
   file in your workspace.
+- The view no longer says that there is no Git repository when you closed the list of repositories
+  without choosing one.
 
 ## 0.5.2 (pre-release) - 2026-12-27
 
