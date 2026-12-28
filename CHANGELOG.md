@@ -2,6 +2,24 @@
 
 Versions with an odd second number, such as 0.5.2, are pre-releases.
 
+## 0.5.6 (pre-release) - 2026-12-28
+
+### Added
+
+- Click the number of comments on other branches to see their files in the Explorer.
+
+### Changed
+
+- Comments are stored in a folder for each branch, in `.review-git-changes/comments/`. The link icon above the
+  changed files now copies only the comments of the review, and not those on other branches.
+- View configs are stored in `.review-git-changes/views/`. Move your own view configs from
+  `.review-git-changes/` to that folder to keep using them.
+
+### Removed
+
+- Comments that you wrote with an earlier version are no longer shown. Their files stay in
+  `.review-git-changes/comments/`.
+
 ## 0.5.5 (pre-release) - 2026-12-28
 
 ### Added
