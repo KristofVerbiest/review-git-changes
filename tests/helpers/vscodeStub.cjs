@@ -141,9 +141,9 @@ async function openView(t, root, context = createContext()) {
     read: async (uri) => Buffer.from(await documents.readFile(uri)).toString(),
     repositoryChanged: () => notifyRepositoryChanged(),
     /** Reports that a view config was saved. */
-    viewConfigChanged: () => host.watchers.get('.review-git-changes/*.jsonc').fire(),
+    viewConfigChanged: () => host.watchers.get('.review-git-changes/{*.jsonc,views/**}').fire(),
     /** Reports that a person or an agent changed the file of a comment. */
-    commentFileChanged: () => host.watchers.get('.review-git-changes/comments/*.md').fire(),
+    commentFileChanged: () => host.watchers.get('.review-git-changes/comments/**').fire(),
     /** The questions for a text, and the answer to those that follow. The proposal is the default. */
     inputs: host.inputs,
     enter: (text) => { host.input = text; },

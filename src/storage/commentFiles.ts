@@ -6,10 +6,13 @@ import {
   type CommentFile,
   type CommentThread,
 } from '../core/commentFile';
-import { ignoreMissing, viewConfigFolder } from './viewConfigFiles';
+import { extensionFolder, ignoreMissing } from './viewConfigFiles';
 
-/** The folder with a file for each comment thread. It is the only place where threads are stored. */
-export const commentFolder = `${viewConfigFolder}/comments`;
+/**
+ * The folder with a file for each comment thread. It is the only place where threads are stored.
+ * It has a folder for each branch, so that an agent can be given only the comments of a branch.
+ */
+export const commentFolder = `${extensionFolder}/comments`;
 export const commentExtension = '.md';
 
 /** Makes Git ignore the folder that it is in, including itself. */
@@ -30,7 +33,9 @@ interface RemovedFile {
 
 /**
  * The comment threads of repositories. People and agents can change the files too, so a file is
- * read again just before it is changed. The ID of a thread is the name of its file.
+ * read again just before it is changed. The ID of a thread is the path of its file in the folder
+ * with comments, such as `feature-cart/cart.ts-17`. Files directly in that folder count too, because
+ * version 0.5.5 and older created them there. The file says what the branch is, not the folder.
  */
 export class CommentFiles {
   private readonly loaded = new Map<string, LoadedComments>();
@@ -66,7 +71,7 @@ export class CommentFiles {
   /** Creates the file of a new thread. */
   add(repositoryPath: string, file: CommentFile): Promise<CommentThread> {
     return this.enqueue(async () => {
-      const id = await createFile(repositoryPath, getFileName(file), formatCommentFile(file));
+      const id = await createFile(repositoryPath, getNewId(file), formatCommentFile(file));
       const thread = { ...file, id };
       this.replace(repositoryPath, [id], [thread]);
       return thread;
@@ -97,7 +102,7 @@ export class CommentFiles {
   }
 
   /**
-   * Deletes the files of threads, and the folder when nothing is left in it. This can be undone
+   * Deletes the files of threads, and the folders when nothing is left in them. This can be undone
    * with {@link undoRemove}.
    */
   remove(repositoryPath: string, ids: readonly string[]): Promise<void> {
@@ -120,7 +125,7 @@ export class CommentFiles {
           this.removals.set(repositoryPath, [...removals, removed]);
         }
       }
-      await removeEmptyFolder(repositoryPath);
+      await removeEmptyFolders(repositoryPath, ids);
     });
   }
 
@@ -179,20 +184,53 @@ export function getCommentPath(id: string): string {
   return `${commentFolder}/${id}${commentExtension}`;
 }
 
+/** Returns the path in the repository of the folder of a branch, or of the file if it is in none. */
+export function getBranchPath(id: string): string {
+  const folder = path.posix.dirname(id);
+  return folder === '.' ? getCommentPath(id) : `${commentFolder}/${folder}`;
+}
+
+/**
+ * Returns the paths in the repository to give to an agent for some threads. That is the folder of a
+ * branch when all threads in it are included, and otherwise the file of each thread.
+ */
+export function getPathsForAgent(
+  included: readonly CommentThread[],
+  all: readonly CommentThread[],
+): string[] {
+  const includedIds = new Set(included.map(({ id }) => id));
+  const partialFolders = new Set(
+    all.filter(({ id }) => !includedIds.has(id)).map(({ id }) => path.posix.dirname(id)),
+  );
+  return [...new Set(included.map(({ id }) => {
+    return partialFolders.has(path.posix.dirname(id)) ? getCommentPath(id) : getBranchPath(id);
+  }))];
+}
+
 async function readComments(repositoryPath: string): Promise<LoadedComments> {
-  let names: string[];
-  try {
-    names = await ignoreMissing(readdir(path.join(repositoryPath, commentFolder))) ?? [];
-  } catch {
-    return { threads: [], unreadable: [commentFolder] };
-  }
   const threads: CommentThread[] = [];
   const unreadable: string[] = [];
-  const ids = names
-    .filter((name) => name.endsWith(commentExtension))
-    .map((name) => name.slice(0, -commentExtension.length))
-    .sort(compareNames);
-  for (const id of ids) {
+  const ids: string[] = [];
+  const folders = [''];
+  for (const folder of folders) {
+    const folderPath = path.posix.join(commentFolder, folder);
+    try {
+      const entries = await ignoreMissing(
+        readdir(path.join(repositoryPath, folderPath), { withFileTypes: true }),
+      ) ?? [];
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          // There are no folders in the folder of a branch.
+          folders.push(...folder ? [] : [entry.name]);
+        } else if (entry.name.endsWith(commentExtension)) {
+          ids.push(path.posix.join(folder, entry.name.slice(0, -commentExtension.length)));
+        }
+      }
+    } catch {
+      unreadable.push(folderPath);
+    }
+  }
+  for (const id of ids.sort(compareNames)) {
     // A file that was deleted in the meantime is left out.
     const text = await ignoreMissing(readFile(getFilePath(repositoryPath, id), 'utf8'))
       .catch(() => '');
@@ -206,15 +244,16 @@ async function readComments(repositoryPath: string): Promise<LoadedComments> {
   return { threads, unreadable };
 }
 
-/** Creates a comment file, and returns its ID: the name, with a number when that is taken. */
+/** Creates a comment file, and returns its ID: the given one, with a number when that is taken. */
 async function createFile(
   repositoryPath: string,
-  name: string,
+  wantedId: string,
   content: string | Buffer,
 ): Promise<string> {
   await createFolder(repositoryPath);
+  await mkdir(path.dirname(getFilePath(repositoryPath, wantedId)), { recursive: true });
   for (let number = 1; ; number++) {
-    const id = number === 1 ? name : `${name}-${number}`;
+    const id = number === 1 ? wantedId : `${wantedId}-${number}`;
     try {
       await writeFile(getFilePath(repositoryPath, id), content, { flag: 'wx' });
       return id;
@@ -239,7 +278,13 @@ async function createFolder(repositoryPath: string): Promise<void> {
 }
 
 /** Failing to clean up is not a problem: Git ignores the folder. */
-async function removeEmptyFolder(repositoryPath: string): Promise<void> {
+async function removeEmptyFolders(repositoryPath: string, ids: readonly string[]): Promise<void> {
+  for (const branchFolder of new Set(ids.map((id) => path.posix.dirname(id)))) {
+    if (branchFolder !== '.') {
+      // This fails when something is left in it, which is what should happen.
+      await rmdir(path.join(repositoryPath, commentFolder, branchFolder)).catch(() => undefined);
+    }
+  }
   const folder = path.join(repositoryPath, commentFolder);
   const ignorePath = path.join(folder, ignoreFile);
   try {
@@ -255,13 +300,28 @@ async function removeEmptyFolder(repositoryPath: string): Promise<void> {
   }
 }
 
-/** Returns a name that says what the comment is about, such as `cart.ts-17`. */
-function getFileName({ path: commentedPath, startLine }: CommentFile): string {
-  const name = path.posix.basename(commentedPath)
-    // Without spaces, the path is easy to paste in a chat or a terminal.
-    .replace(/[\s<>:"/\\|?*\u0000-\u001f]+/g, '-')
-    .slice(0, 100);
-  return `${name}-${startLine + 1}`;
+/** Returns an ID that says what the comment is about, such as `feature-cart/cart.ts-17`. */
+function getNewId({ branch, path: commentedPath, startLine }: CommentFile): string {
+  const name = toFileName(path.posix.basename(commentedPath));
+  return `${getBranchFolder(branch)}/${name}-${startLine + 1}`;
+}
+
+/**
+ * Returns the folder for the comments on a branch. Different branches can get the same one, which
+ * is not a problem because each file says what its branch is.
+ */
+function getBranchFolder(branch: string | undefined): string {
+  if (branch === undefined) {
+    return 'no-branch';
+  }
+  const name = toFileName(branch.replace(/^refs\/remotes\//, '')).replace(/\.+$/, '');
+  // Windows does not allow these names.
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name) ? `branch-${name}` : name;
+}
+
+/** Without spaces, a path is easy to paste in a chat or a terminal. */
+function toFileName(text: string): string {
+  return text.replace(/[\s<>:"/\\|?*\u0000-\u001f]+/g, '-').slice(0, 100);
 }
 
 function getFilePath(repositoryPath: string, id: string): string {

@@ -304,6 +304,8 @@ flowchart TD
   branch. A review of another branch only shows it where a changed file has the commented code.
 - The view counts the threads that belong to the review or are shown in it, and those on other branches apart. A
   thread is therefore always counted somewhere, also when its branch is gone.
+- The count for other branches opens the folder of one of them in the Explorer of VS Code, where the user can look at
+  the files and delete them. When the Explorer does not list them, it is the file manager.
 
 ### An agent answers a comment
 
@@ -329,14 +331,16 @@ sequenceDiagram
   reply that it did not notice yet is kept.
 - A file that is not understood is not shown as a comment and never overwritten. The view names it, and opens it as
   text.
-- The user copies the path of a comment file or of the folder with all of them, and pastes it in the chat with an agent. The extension does not know
-  whether an agent is working on it.
+- The user copies the path of a comment file, or of all comments of the review, and pastes it in the chat with an
+  agent. The extension does not know whether an agent is working on it.
+- For all comments of the review, that is the folder of the branch. When a folder also has comments that are not of
+  the review, the paths of the files are copied instead.
 
 ## State
 
 | What | Where | Kept until |
 | --- | --- | --- |
-| Comment threads | A file for each thread, in `.review-git-changes/comments/` in the repository | The user deletes them |
+| Comment threads | A file for each thread, in a folder for each branch in `.review-git-changes/comments/` in the repository | The user deletes them |
 | The same threads, as they were last read | `commentFiles`, in memory | A file changes |
 | The files of deleted threads, to undo that | `commentFiles`, in memory | The user undoes it or dismisses the message, or VS Code closes |
 | Chosen base of a branch, last opened review with the active branch at that time, active view config | VS Code workspace storage | Another choice |
@@ -346,8 +350,10 @@ sequenceDiagram
 | Which review a diff belongs to | The address of its read-only document | The tab is closed |
 | Selected row, and which folders and groups are closed | The view's own state | VS Code discards it |
 
-- View configs are in `.review-git-changes/`. The extension creates one when the user asks for it, and never
+- View configs are in `.review-git-changes/views/`. The extension creates one when the user asks for it, and never
   changes it afterwards.
+- Version 0.5.5 and older stored view configs in `.review-git-changes/`, and comments directly in the folder with
+  comments. Both are still read there, and never moved, because people share view configs.
 - The folder with comments has its own `.gitignore`, so Git ignores it and the user's own files do not change. It is
   created with the first comment, and deleted with the last one.
 - Data in VS Code storage has a version. Data from a newer version is refused, not overwritten.
@@ -410,6 +416,9 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   code. How to answer is in the file.
 - **One file for each thread.** The user and an agent then rarely change the same file, and a mistake in one file
   does not affect the others.
+- **A folder for each branch.** The user can then give an agent only the comments of the review, also those added
+  later. The folder is only a place: the file says what its branch is, so a moved file or two branches with the same
+  folder name do no harm.
 - **Delete a thread instead of resolving it.** A resolved comment would be expected to stay somewhere. Comments are
   reminders for a review that takes minutes. Git has the change itself.
 - **VS Code's Comments panel is the list of comments.** It can already filter and go to a comment. The cost is that

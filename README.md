@@ -68,10 +68,10 @@ example that explains itself, so you can change it yourself or ask an AI agent t
 Each comment is a small text file in your repository, which Git ignores. Any AI agent that can read and
 change files there can answer it, in VS Code or in a terminal.
 
-1. Click the link icon of a comment to copy the path of its file. To copy the path of the folder with all
-   comments, use the link icon above the changed files.
+1. Click the link icon of a comment to copy the path of its file. To give your agent all
+   comments of the review, use the link icon above the changed files.
 2. Paste it in the chat with your agent, and say what to do. For example:
-   *"Respond to these comments, and fix the issues: .review-git-changes/comments"*
+   *"Respond to these comments, and fix the issues: .review-git-changes/comments/my-branch"*
 
 The reply appears below your comment, and the view counts how many comments are answered.
 
@@ -90,8 +90,8 @@ Delete a comment when you are done with it. You can undo that in the view, until
   **staged** and **unstaged**.
 - Click the number of comments above the files to see them all in the **Comments** panel of VS Code.
 - Comments belong to the branch that you wrote them on. The view also counts the comments on other
-  branches, so that you do not forget them.
-- Comments are stored in `.review-git-changes/comments/` in your repository. They are not posted to
+  branches, so that you do not forget them. Click that number to see their files in the Explorer.
+- Comments are stored in `.review-git-changes/comments/` in your repository, in a folder for each branch. They are not posted to
   GitHub, Azure DevOps, or any other Git host. `git clean -x` deletes them, like other ignored files.
 
 ## Requirements

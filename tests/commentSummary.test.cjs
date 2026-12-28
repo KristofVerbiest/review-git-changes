@@ -27,7 +27,7 @@ test('says on which other branches there are comments', () => {
   assert.equal(describeOtherComments([]), undefined);
   assert.deepEqual(
     describeOtherComments([thread('a', 'old'), thread('b', 'refs/remotes/origin/old'), thread('c', 'old'), thread('d')]),
-    { text: '4 comments on other branches', details: 'old: 2\norigin/old: 1\nWithout a branch: 1' },
+    { text: '4 comments on other branches', details: 'old: 2\norigin/old: 1\nWithout a branch: 1\nShow the files' },
   );
 });
 

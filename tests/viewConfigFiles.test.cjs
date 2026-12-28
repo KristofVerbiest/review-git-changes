@@ -11,13 +11,15 @@ const {
 } = require('../out/storage/viewConfigFiles.js');
 const { createRepository } = require('./helpers/gitRepository.cjs');
 
-test('lists only the view configs, by name', async (t) => {
+test('lists only the view configs, by name, also where older versions created them', async (t) => {
   const { root, write } = createRepository(t);
   assert.deepEqual(await listViewConfigs(root), []);
-  for (const file of ['b.jsonc', 'A view.jsonc', 'notes.md', 'deep/c.jsonc']) {
-    write(`.review-git-changes/${file}`, '');
+  for (const file of ['views/b.jsonc', 'views/A view.jsonc', 'views/notes.md', 'views/deep/c.jsonc', 'b.jsonc', 'old.jsonc']) {
+    write(`.review-git-changes/${file}`, file);
   }
-  assert.deepEqual(await listViewConfigs(root), ['A view', 'b']);
+  assert.deepEqual(await listViewConfigs(root), ['A view', 'b', 'old']);
+  assert.equal(await readViewConfig(root, 'b'), 'views/b.jsonc');
+  assert.equal(await readViewConfig(root, 'old'), 'old.jsonc');
 });
 
 test('creates a view config and its folder, but never overwrites one', async (t) => {
@@ -26,7 +28,7 @@ test('creates a view config and its folder, but never overwrites one', async (t)
   await createViewConfig(root, 'Impact', 'first');
   await assert.rejects(createViewConfig(root, 'Impact', 'second'));
   assert.equal(await readViewConfig(root, 'Impact'), 'first');
-  assert.equal(readFileSync(path.join(root, '.review-git-changes', 'Impact.jsonc'), 'utf8'), 'first');
+  assert.equal(readFileSync(path.join(root, '.review-git-changes', 'views', 'Impact.jsonc'), 'utf8'), 'first');
 });
 
 test('proposes a name that is free', () => {

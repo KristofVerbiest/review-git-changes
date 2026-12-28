@@ -97,6 +97,8 @@ export type WebviewMessage =
   | { readonly type: 'openViewConfig'; readonly name: string }
   | { readonly type: 'createViewConfig' }
   | { readonly type: 'showCommentsPanel' }
+  /** Shows where the files of the comments on other branches are. */
+  | { readonly type: 'showOtherComments' }
   | { readonly type: 'copyCommentsPath' }
   | { readonly type: 'deleteAll'; readonly scope: CommentScope }
   | { readonly type: 'undoDelete' }

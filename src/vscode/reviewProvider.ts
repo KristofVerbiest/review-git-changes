@@ -182,8 +182,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       case 'showCommentsPanel':
         await vscode.commands.executeCommand('workbench.action.focusCommentsPanel');
         return;
+      case 'showOtherComments':
+        await this.comments.showFiles(this.rootPath, this.getThreads(session, 'others'));
+        return;
       case 'copyCommentsPath':
-        await this.comments.copyFolderPath(this.rootPath);
+        await this.comments.copyPaths(this.rootPath, this.getThreads(session, 'review'));
         return;
       case 'deleteAll':
         await this.deleteAll(session, message.scope);
@@ -320,7 +323,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     this.commentSubscription?.dispose();
     this.commentSubscription = watchFiles(
       selected.rootPath,
-      `${commentFolder}/*${commentExtension}`,
+      // Everything in it, because deleting a folder is not reported for each file in it.
+      `${commentFolder}/**`,
       () => void this.loadComments(),
     );
     void session.openLastReview().catch((error: unknown) => this.reportError(error));
@@ -629,12 +633,17 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
 
   /** Deletes the comments that a line in the view is about. */
   private async deleteAll(session: ReviewSession, scope: CommentScope): Promise<void> {
+    const threads = this.getThreads(session, scope);
+    await this.comments.remove(this.rootPath, threads.map(({ id }) => id));
+  }
+
+  /** Returns the threads that a line in the view is about. */
+  private getThreads(session: ReviewSession, scope: CommentScope): readonly CommentThread[] {
     const { review } = session.state;
     if (!review) {
       throw new Error('Review is still loading');
     }
-    const threads = this.divideThreads(review, this.documents.placeThreads(review))[scope];
-    await this.comments.remove(review.repositoryPath, threads.map(({ id }) => id));
+    return this.divideThreads(review, this.documents.placeThreads(review))[scope];
   }
 
   private divideThreads(
@@ -659,7 +668,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       unreadable: this.commentFiles.getUnreadable(this.rootPath).map((unreadablePath) => ({
         path: unreadablePath,
         name: path.posix.basename(unreadablePath),
-        canOpen: unreadablePath !== commentFolder,
+        canOpen: unreadablePath.endsWith(commentExtension),
       })),
       deleted: describeDeleted(this.commentFiles.getLastRemoved(this.rootPath)),
     };

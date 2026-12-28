@@ -421,7 +421,7 @@ test('follows a checkout, also after a restart, and keeps the comments and diffs
 
 test('shows files in groups, and a folder of a group only stands for its own files', async (t) => {
   const { root, write } = createCommittedRepository(t);
-  write('.review-git-changes/Custom view.jsonc', JSON.stringify({
+  write('.review-git-changes/views/Custom view.jsonc', JSON.stringify({
     groups: [
       { name: 'Specs', include: ['specs/**'] },
       { name: 'Generated', include: ['**/*.g.ts'], collapsed: true },
@@ -460,7 +460,7 @@ test('creates a view config with the proposed name, uses it and opens it', async
   write('a.txt', 'changed\n');
   const context = createContext();
   const view = await openView(t, root, context);
-  const file = path.join(root, '.review-git-changes', 'Custom view.jsonc');
+  const file = path.join(root, '.review-git-changes', 'views', 'Custom view.jsonc');
   assert.equal(rows(view), 'directory All changes');
 
   view.send({ type: 'createViewConfig' });
@@ -482,7 +482,7 @@ test('creates a view config with the proposed name, uses it and opens it', async
 test('lists the view configs, and switches between them', async (t) => {
   const { root, write } = createCommittedRepository(t);
   write('a.txt', 'changed\n');
-  write('.review-git-changes/Text.jsonc', textGroup);
+  write('.review-git-changes/views/Text.jsonc', textGroup);
   const view = await openView(t, root);
   const getList = () => [view.shown.viewConfigs.names, view.shown.viewConfigs.active];
   assert.deepEqual(getList(), [['Text'], undefined]);
@@ -491,7 +491,7 @@ test('lists the view configs, and switches between them', async (t) => {
   await view.waitFor(() => rows(view) === 'group Text,group Other', 'the groups are shown');
   assert.deepEqual(getList(), [['Text'], 'Text']);
 
-  write('.review-git-changes/Another.jsonc', textGroup);
+  write('.review-git-changes/views/Another.jsonc', textGroup);
   view.viewConfigChanged();
   await view.waitFor(() => view.shown.viewConfigs.names.length === 2, 'the new file is listed');
   assert.deepEqual(getList(), [['Another', 'Text'], 'Text']);
@@ -504,7 +504,7 @@ test('lists the view configs, and switches between them', async (t) => {
 test('follows the file of the active view config, and shows folders when it is invalid or gone', async (t) => {
   const { root, write } = createCommittedRepository(t);
   write('a.txt', 'changed\n');
-  write('.review-git-changes/Text.jsonc', '{ "groups": [');
+  write('.review-git-changes/views/Text.jsonc', '{ "groups": [');
   const view = await openView(t, root);
   view.send({ type: 'useViewConfig', name: 'Text' });
   await view.waitFor(() => view.shown.invalidViewConfig === 'Text', 'the file is reported');
@@ -512,7 +512,7 @@ test('follows the file of the active view config, and shows folders when it is i
   view.send({ type: 'openViewConfig', name: 'Text' });
   await view.waitFor(() => view.commands.some(([command]) => command === 'vscode.open'), 'the file is opened');
 
-  write('.review-git-changes/Text.jsonc', textGroup);
+  write('.review-git-changes/views/Text.jsonc', textGroup);
   view.viewConfigChanged();
   await view.waitFor(() => rows(view) === 'group Text,group Other', 'the groups are shown');
   assert.equal(view.shown.invalidViewConfig, undefined);
