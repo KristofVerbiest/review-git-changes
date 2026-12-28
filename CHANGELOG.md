@@ -10,6 +10,11 @@ Versions with an odd second number, such as 0.5.2, are pre-releases.
   that are not included.
 - Copilot is told when the workspace differs from the code that you review.
 
+### Changed
+
+- Ctrl+Enter submits a comment (Cmd+Enter on a Mac), and Enter adds a line, as in other comment boxes in
+  VS Code. Before, Enter submitted it.
+
 ### Removed
 
 - Reviewing a single commit. Review its branch instead.

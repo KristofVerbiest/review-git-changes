@@ -50,7 +50,7 @@ const pictures = {
   },
 
   async 'tick-files.png'(file) {
-    await user('pressEnter');
+    await user('pressCtrlEnter');
     await waitFor('the comment is counted', () =>
       user('evaluateInView', `Boolean(${row('cart.ts')}.querySelector('.comment-count'))`));
     for (const name of ['discounts.md', 'discount.ts']) {
