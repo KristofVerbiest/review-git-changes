@@ -20,8 +20,7 @@ function file(path, properties = {}) {
     status: 'modified',
     showStagingState: false,
     canOpenFile: true,
-    unresolvedComments: 0,
-    resolvedComments: 0,
+    commentCount: 0,
     ...properties,
   };
 }
@@ -461,7 +460,7 @@ test('shows the status, staging state, lines and comments of a file', (t) => {
   const page = openTree(t, [directory(
     '',
     file('a.txt', { status: 'added', stagingState: 'untracked', addedLines: 3, removedLines: 0 }),
-    file('b.txt', { stagingState: 'staged', showStagingState: true, removedLines: 2, unresolvedComments: 1, resolvedComments: 2 }),
+    file('b.txt', { stagingState: 'staged', showStagingState: true, removedLines: 2, commentCount: 1 }),
   )]);
   const text = (selector) => [...page.document.querySelectorAll(selector)].map((element) => element.textContent);
 
@@ -471,8 +470,7 @@ test('shows the status, staging state, lines and comments of a file', (t) => {
   assert.deepEqual(text(`${row('b.txt')} .status`), ['M']);
   assert.deepEqual(text(`${row('b.txt')} .line-count`), ['↓ 2']);
   assert.deepEqual(text(`${row('b.txt')} .staging-badge`), ['staged']);
-  assert.deepEqual(text(`${row('b.txt')} .comment-count.unresolved`), ['1']);
-  assert.deepEqual(text(`${row('b.txt')} .comment-count.resolved`), ['2']);
+  assert.deepEqual(text(`${row('b.txt')} .comment-count`), ['1']);
 });
 
 test('shows names as text, not as HTML', (t) => {
@@ -480,15 +478,6 @@ test('shows names as text, not as HTML', (t) => {
   const page = openTree(t, [directory('', file('a.txt', { label }))]);
   assert.equal(page.find(`${row('a.txt')} .file-name`).textContent, label);
   assert.equal(page.document.querySelector('#tree img'), null);
-});
-
-test('files with only comments cannot be ticked', (t) => {
-  const page = openTree(t, [{ kind: 'comments', id: 'comments', label: 'Open comments', children: [file('a.txt', { status: 'unchanged' })] }]);
-  assert.equal(page.document.querySelector('.review-checkbox'), null);
-  page.click('summary[data-tree-key="comments"] .directory-label');
-  assert.deepEqual(page.takeSent(), []);
-  page.click(`${row('a.txt')} .file`);
-  assert.deepEqual(page.takeSent(), [{ type: 'open', id: 'file:a.txt', pinned: false }]);
 });
 
 test('shows both paths of a renamed file in a tooltip', (t) => {
@@ -697,4 +686,72 @@ test('says how the workspace differs, and offers the local changes when these ar
 
   page.receive({ type: 'status', message: '' });
   assert.equal(notice.hidden, true);
+});
+
+const noComments = { type: 'comments', unreadable: [] };
+const allComments = {
+  ...noComments,
+  review: { text: '3 comments, 1 answered' },
+  others: { text: '2 comments on other branches', details: 'old: 2' },
+  deleted: { text: '1 comment deleted.', details: 'a.ts-1' },
+};
+
+test('only shows the lines about comments that have something to say', (t) => {
+  const page = openPage(t);
+  const shown = () => [...page.document.querySelectorAll('#comments > :not([hidden])')].map(({ id }) => id);
+  assert.deepEqual(shown(), []);
+  page.receive(noComments);
+  assert.deepEqual(shown(), []);
+
+  page.receive(allComments);
+  assert.deepEqual(shown(), ['review-comments', 'other-comments', 'deleted-comments']);
+  assert.equal(page.find('#review-comments .comment-text').textContent, '3 comments, 1 answered');
+  assert.equal(page.find('#other-comments .comment-text').title, '2 comments on other branches\nold: 2');
+});
+
+test('the lines about comments open the panel, copy, delete and undo, once for a double click', (t) => {
+  const page = openPage(t);
+  page.receive(allComments);
+  page.takeSent();
+  page.click('#review-comments .comment-text');
+  page.click('#review-comments [title="Copy Path of All Comments"]');
+  page.click('#review-comments [title="Delete All"]');
+  page.click('#other-comments [title="Delete All"]');
+  page.click('#other-comments [title="Delete All"]', 2);
+  page.click('#deleted-comments button', 0);
+  page.click('#deleted-comments button', 2);
+  assert.deepEqual(page.takeSent(), [
+    { type: 'showCommentsPanel' },
+    { type: 'copyCommentsPath' },
+    { type: 'deleteAll', scope: 'review' },
+    { type: 'deleteAll', scope: 'others' },
+    { type: 'undoDelete' },
+  ]);
+});
+
+test('the focus goes to Undo when its button disappears, but is not taken from elsewhere', (t) => {
+  const page = openPage(t);
+  const { review, ...withoutReview } = allComments;
+  page.receive(allComments);
+  page.find('#mode').focus();
+  page.receive(withoutReview);
+  assert.equal(page.document.activeElement, page.find('#mode'));
+
+  page.receive(allComments);
+  page.find('#review-comments [title="Delete All"]').focus();
+  page.receive(withoutReview);
+  assert.equal(page.document.activeElement, page.find('#deleted-comments button'));
+});
+
+test('names the comment files that cannot be read, and opens them', (t) => {
+  const page = openPage(t);
+  page.takeSent();
+  const unreadable = ['a.ts-1.md', 'b.ts-2.md'].map((name) => ({ path: `comments/${name}`, name, canOpen: true }));
+  page.receive({ ...noComments, unreadable });
+  assert.equal(page.find('#unreadable-comments').textContent, '⚠ Could not read a.ts-1.md, b.ts-2.md');
+  page.click('#unreadable-comments button:last-child');
+  assert.deepEqual(page.takeSent(), [{ type: 'openUnreadableComment', path: 'comments/b.ts-2.md' }]);
+
+  page.receive({ ...noComments, unreadable: [{ path: 'comments', name: 'comments', canOpen: false }] });
+  assert.equal(page.document.querySelector('#unreadable-comments button'), null);
 });

@@ -1,10 +1,11 @@
 /**
  * @import { RenamedPath } from '../src/git/renames'
  * @import { RemoteStatus } from '../src/git/branchBase'
+ * @import { CommentLine } from '../src/review/commentSummary'
  * @import { ComparisonMode, FileChangeStatus, StagingState } from '../src/git/comparison'
  * @import {
- *   BranchList, BranchPurpose, SerializedChangeNode, SerializedTreeNode, ViewConfigList, ViewControls, ViewMessage,
- *   ViewStatus, WebviewMessage,
+ *   BranchList, BranchPurpose, SerializedTreeNode, ViewComments, ViewConfigList, ViewControls,
+ *   ViewMessage, ViewStatus, WebviewMessage,
  * } from '../src/vscode/webviewMessages'
  */
 
@@ -23,6 +24,11 @@ const viewConfigMenu = /** @type {HTMLElement} */ (document.getElementById('view
 const warning = /** @type {HTMLElement} */ (document.getElementById('warning'));
 const invalidViewConfig = /** @type {HTMLElement} */ (document.getElementById('invalid-view-config'));
 const workspaceNotice = /** @type {HTMLElement} */ (document.getElementById('workspace-notice'));
+const comments = /** @type {HTMLElement} */ (document.getElementById('comments'));
+const reviewComments = /** @type {HTMLElement} */ (document.getElementById('review-comments'));
+const otherComments = /** @type {HTMLElement} */ (document.getElementById('other-comments'));
+const unreadableComments = /** @type {HTMLElement} */ (document.getElementById('unreadable-comments'));
+const deletedComments = /** @type {HTMLElement} */ (document.getElementById('deleted-comments'));
 const status = /** @type {HTMLElement} */ (document.getElementById('status'));
 const tree = /** @type {HTMLElement} */ (document.getElementById('tree'));
 const tooltip = /** @type {HTMLElement} */ (document.getElementById('tooltip'));
@@ -171,7 +177,7 @@ function setRowIndent(element, depth) {
  * @param {readonly SerializedTreeNode[]} nodes
  * @param {HTMLElement} parent
  */
-function renderNodes(nodes, parent, depth = 0, reviewable = true) {
+function renderNodes(nodes, parent, depth = 0) {
   const list = document.createElement('ul');
   for (const node of nodes) {
     const item = document.createElement('li');
@@ -179,13 +185,12 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
     if (node.kind === 'group' && node.fileCount === 0) {
       item.append(createEmptyGroup(node, depth));
     } else if (node.kind !== 'file') {
-      const isComments = node.kind === 'comments';
       // The root with all changes always stays open.
       const isRoot = node.kind === 'directory' && node.path === '';
       const startsClosed = node.kind === 'group' && node.collapsed;
       const directoryRow = document.createElement('div');
       directoryRow.className = 'directory-row';
-      if (!isComments) directoryRow.append(createReviewCheckbox(node, depth));
+      directoryRow.append(createReviewCheckbox(node, depth));
       const details = document.createElement('details');
       details.className = 'directory-details';
       details.open = isRoot || (startsClosed ? expandedKeys.has(node.id) : !collapsedKeys.has(node.id));
@@ -213,12 +218,10 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       const label = document.createElement('span');
       label.className = 'directory-label';
       label.textContent = node.label;
-      if (!isComments) {
-        summary.dataset.id = node.id;
-        summary.title = isRoot
-          ? 'Open all changes'
-          : 'Open ' + (node.kind === 'group' ? 'group' : 'folder') + ' changes';
-      }
+      summary.dataset.id = node.id;
+      summary.title = isRoot
+        ? 'Open all changes'
+        : 'Open ' + (node.kind === 'group' ? 'group' : 'folder') + ' changes';
       if (!isRoot) summary.append(chevron);
       if (node.kind === 'group') {
         summary.classList.add('group');
@@ -227,7 +230,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
         summary.append(label);
       }
       details.append(summary);
-      renderNodes(node.children, details, depth + 1, !isComments);
+      renderNodes(node.children, details, depth + 1);
       directoryRow.append(details);
       item.append(directoryRow);
     } else {
@@ -240,7 +243,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
       setRowIndent(row, depth);
       row.setAttribute('aria-selected', String(node.id === selectedKey));
       if (node.id === selectedKey) row.classList.add('selected');
-      if (reviewable) row.append(createReviewCheckbox(node, depth));
+      row.append(createReviewCheckbox(node, depth));
       const button = document.createElement('button');
       button.className = 'file';
       button.type = 'button';
@@ -300,8 +303,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
         removed.setAttribute('aria-label', node.removedLines + ' lines removed');
         counts.append(removed);
       }
-      appendCommentCount(detail, node.unresolvedComments, 'unresolved');
-      appendCommentCount(detail, node.resolvedComments, 'resolved');
+      appendCommentCount(detail, node.commentCount);
       detail.append(createOptional(counts), ...statuses);
       row.append(button);
       if (node.canOpenFile) {
@@ -323,7 +325,7 @@ function renderNodes(nodes, parent, depth = 0, reviewable = true) {
 }
 
 /**
- * @param {Extract<SerializedChangeNode, { kind: 'group' }>} group
+ * @param {Extract<SerializedTreeNode, { kind: 'group' }>} group
  * @param {HTMLElement} label
  */
 function createGroupLabel(group, label) {
@@ -340,7 +342,7 @@ function createGroupLabel(group, label) {
 
 /**
  * A group without files has nothing to open, tick or fold.
- * @param {Extract<SerializedChangeNode, { kind: 'group' }>} group
+ * @param {Extract<SerializedTreeNode, { kind: 'group' }>} group
  * @param {number} depth
  */
 function createEmptyGroup(group, depth) {
@@ -367,7 +369,7 @@ function createStatusBadge(status, description, stagingState) {
   badge.className = 'status';
   badge.dataset.status = status;
   if (stagingState) badge.dataset.stagingState = stagingState;
-  badge.textContent = status === 'unchanged' ? '' : status === 'added'
+  badge.textContent = status === 'added'
     ? (stagingState === 'untracked' ? 'U' : 'A')
     : (statusLetters[status] ?? status.slice(0, 1).toUpperCase());
   badge.title = description.charAt(0).toUpperCase() + description.slice(1)
@@ -379,14 +381,13 @@ function createStatusBadge(status, description, stagingState) {
 /**
  * @param {HTMLElement} container
  * @param {number} count
- * @param {'resolved' | 'unresolved'} state
  */
-function appendCommentCount(container, count, state) {
+function appendCommentCount(container, count) {
   if (count === 0) return;
   const badge = document.createElement('span');
-  badge.className = 'comment-count ' + state;
-  badge.title = count + ' ' + state;
-  badge.setAttribute('aria-label', badge.title + ' comment' + (count === 1 ? '' : 's'));
+  badge.className = 'comment-count';
+  badge.title = count + ' comment' + (count === 1 ? '' : 's');
+  badge.setAttribute('aria-label', badge.title);
   const icon = document.createElement('span');
   icon.className = 'codicon codicon-comment-discussion';
   icon.setAttribute('aria-hidden', 'true');
@@ -409,7 +410,7 @@ function createOptional(detail) {
 }
 
 /**
- * @param {SerializedChangeNode} node
+ * @param {SerializedTreeNode} node
  * @param {number} depth
  */
 function createReviewCheckbox(node, depth) {
@@ -1017,6 +1018,61 @@ workspaceNotice.querySelector('button')?.addEventListener('click', () => {
   vscode.postMessage({ type: 'mode', mode: 'local' });
 });
 
+/** @param {ViewComments} message */
+function showComments({ review, others, unreadable, deleted }) {
+  const focused = comments.contains(document.activeElement) ? document.activeElement : null;
+  showCommentLine(reviewComments, review);
+  showCommentLine(otherComments, others);
+  showCommentLine(deletedComments, deleted);
+  unreadableComments.hidden = unreadable.length === 0;
+  unreadableComments.replaceChildren('⚠ Could not read ', ...unreadable.flatMap(({ path, name, canOpen }, index) => {
+    const file = document.createElement(canOpen ? 'button' : 'span');
+    file.textContent = name;
+    file.title = path;
+    if (canOpen) {
+      file.className = 'link';
+      file.setAttribute('type', 'button');
+      file.addEventListener('click', () => vscode.postMessage({ type: 'openUnreadableComment', path }));
+    }
+    return index > 0 ? [', ', file] : [file];
+  }));
+  // The button that was used can be gone. Then go to Undo, or else to the first line.
+  if (focused && (!focused.isConnected || focused.closest('[hidden]'))) {
+    const next = /** @type {HTMLElement | null} */ (
+      comments.querySelector('#deleted-comments:not([hidden]) button') ?? comments.querySelector(':scope > :not([hidden]) button')
+    );
+    next?.focus();
+  }
+}
+
+/**
+ * @param {HTMLElement} element
+ * @param {CommentLine | undefined} line
+ */
+function showCommentLine(element, line) {
+  element.hidden = !line;
+  const text = /** @type {HTMLElement} */ (element.querySelector('.comment-text'));
+  text.textContent = line?.text ?? '';
+  // The text is cut off in a narrow side bar.
+  text.title = [line?.text, line?.details].filter(Boolean).join('\n');
+}
+
+/**
+ * A second click of a double click does nothing. It could undo more than the user wants, or be on
+ * another line that moved to the same place.
+ * @param {HTMLElement} line
+ * @param {readonly WebviewMessage[]} messages The message of each button in the line.
+ */
+function handleCommentButtons(line, messages) {
+  line.querySelectorAll('button').forEach((button, index) => button.addEventListener('click', (event) => {
+    if (event.detail < 2) vscode.postMessage(messages[index]);
+  }));
+}
+
+handleCommentButtons(reviewComments, [{ type: 'showCommentsPanel' }, { type: 'copyCommentsPath' }, { type: 'deleteAll', scope: 'review' }]);
+handleCommentButtons(otherComments, [{ type: 'deleteAll', scope: 'others' }]);
+handleCommentButtons(deletedComments, [{ type: 'undoDelete' }]);
+
 window.addEventListener('message', (event) => {
   /** @type {ViewMessage} */
   const message = event.data;
@@ -1036,6 +1092,8 @@ window.addEventListener('message', (event) => {
     toggleViewConfigs();
   } else if (message.type === 'viewConfigs') {
     showViewConfigs(message);
+  } else if (message.type === 'comments') {
+    showComments(message);
   } else if (message.type === 'nodes') {
     showNodes(message.nodes);
   } else if (message.type === 'status') {

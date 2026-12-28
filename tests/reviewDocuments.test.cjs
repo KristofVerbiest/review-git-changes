@@ -85,14 +85,11 @@ test('comments follow unsaved edits, and new comments use the unsaved text', asy
 
   document.edit(0, 0, 'first\nsecond\n');
   assert.equal(thread.range.start.line, 4);
-  await view.addComment(view.files()[0], 0, 'About an unsaved line');
-  const { threads } = await view.provider.getReviewComments();
+  const added = await view.addComment(view.files()[0], 0, 'About an unsaved line');
+  assert.deepEqual([thread, added].map(({ range, label }) => [range.start.line, label]), [[4, undefined], [0, undefined]]);
   assert.deepEqual(
-    threads.map(({ startLine, code, outdated }) => ({ startLine, code, outdated })),
-    [
-      { startLine: 4, code: 'gamma problem', outdated: false },
-      { startLine: 0, code: 'first', outdated: false },
-    ],
+    view.commentFiles.getThreads(root).map(({ anchor }) => anchor.lines),
+    [['first'], ['gamma problem']],
   );
 });
 
@@ -102,8 +99,8 @@ test('shown comments move with edits and become outdated when their code is gone
   const { after } = await view.open(view.files()[0]);
   await view.addComment(view.files()[0], 2);
   view.openDocument(after, text).close();
-  assert.equal(view.threads.length, 0);
-  // Opening the file again shows the stored comment.
+  // It stays in the panel, and opening the file again shows it.
+  assert.equal(view.threads.length, 1);
   await view.open(view.files()[0]);
   const document = view.openDocument(after, text);
   const [thread] = view.threads;

@@ -1,13 +1,21 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { getBranchName } from '../git/branchBase';
+import {
+  describeOtherComments,
+  describeDeleted,
+  describeReviewComments,
+  divideThreads,
+  type CommentScope,
+} from '../review/commentSummary';
 import type { ThreadPlacement } from '../review/threadPlacement';
 import { GitComparisonEngine, type FileChange } from '../git/comparison';
 import { areContentsSupported } from '../core/diffContent';
 import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renames';
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
-import type { ReviewCommentsReport } from './reviewCommentTools';
+import type { CommentThread } from '../core/commentFile';
+import { commentExtension, commentFolder, type CommentFiles } from '../storage/commentFiles';
 import type { ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import {
@@ -21,13 +29,14 @@ import {
   type Review,
   type ReviewSessionState,
 } from '../review/reviewSession';
-import { describeWorkspaceForAgent, getWorkspaceNotice } from '../review/workspaceDifference';
+import { getWorkspaceNotice } from '../review/workspaceDifference';
+import { watchFiles } from './fileWatcher';
 import { ViewConfigs, type LoadedViewConfigs } from './viewConfigs';
 import { getWebviewHtml } from './webview';
 import type {
   BranchPurpose,
-  SerializedChangeNode,
   SerializedTreeNode,
+  ViewComments,
   ViewMessage,
   WebviewMessage,
 } from './webviewMessages';
@@ -49,6 +58,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly comments: ReviewCommentController,
+    private readonly commentFiles: CommentFiles,
     private readonly storage: ReviewStorage,
     private readonly documents: ReviewDocuments,
   ) {
@@ -60,6 +70,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   /** Identifies the latest time that the view configs were read. Earlier results are ignored. */
   private viewConfigLoad = 0;
   private viewConfigSubscription: vscode.Disposable | undefined;
+  private commentSubscription: vscode.Disposable | undefined;
   private view: vscode.WebviewView | undefined;
   private session: ReviewSession | undefined;
   private rootPath = '';
@@ -111,6 +122,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     this.repositorySubscription = undefined;
     this.viewConfigSubscription?.dispose();
     this.viewConfigSubscription = undefined;
+    this.commentSubscription?.dispose();
+    this.commentSubscription = undefined;
     this.session?.dispose();
     this.session = undefined;
     this.showLoading(false);
@@ -165,6 +178,23 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       }
       case 'openViewConfig':
         await this.viewConfigs.open(this.rootPath, message.name);
+        return;
+      case 'showCommentsPanel':
+        await vscode.commands.executeCommand('workbench.action.focusCommentsPanel');
+        return;
+      case 'copyCommentsPath':
+        await this.comments.copyFolderPath(this.rootPath);
+        return;
+      case 'deleteAll':
+        await this.deleteAll(session, message.scope);
+        return;
+      case 'undoDelete':
+        await this.comments.undoRemove(this.rootPath);
+        return;
+      case 'openUnreadableComment':
+        await vscode.window.showTextDocument(
+          vscode.Uri.file(path.join(this.rootPath, message.path)),
+        );
         return;
       case 'open':
         await this.openDiff(session, message.id, message.pinned);
@@ -268,11 +298,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       selected.rootPath,
       new GitComparisonEngine(selected.rootPath),
       this.storage,
+      this.commentFiles,
       (ref, silent) => showProgress(() => fetchRemoteBranch(selected, ref, silent)),
       () => this.postState(),
       (reviewKey) => this.documents.findOpenChanges(reviewKey),
     );
     this.applyViewConfigs(session, await this.viewConfigs.load(selected.rootPath));
+    await this.commentFiles.load(selected.rootPath);
     this.rootPath = selected.rootPath;
     this.fetchAll = (silent) => showProgress(() => fetchAllBranches(selected, silent));
     this.session = session;
@@ -281,6 +313,12 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     this.viewConfigSubscription = this.viewConfigs.watch(
       selected.rootPath,
       () => void this.loadViewConfigs(session),
+    );
+    this.commentSubscription?.dispose();
+    this.commentSubscription = watchFiles(
+      selected.rootPath,
+      `${commentFolder}/*${commentExtension}`,
+      () => void this.loadComments(),
     );
     void session.openLastReview().catch((error: unknown) => this.reportError(error));
   }
@@ -291,8 +329,10 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     this.postState();
   }
 
-  private serializeReview(review: Review): SerializedTreeNode[] {
-    const placements = this.documents.placeThreads(review);
+  private serializeReview(
+    review: Review,
+    placements: ReadonlyMap<FileChange, readonly ThreadPlacement[]>,
+  ): SerializedTreeNode[] {
     const nodes: SerializedTreeNode[] = [];
     const children = this.serializeNodes(review.tree, review, placements);
     if (review.tree.some(({ kind }) => kind === 'group')) {
@@ -308,16 +348,6 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         children,
       });
     }
-    const commentedFiles = review.commentedFiles.filter(({ change }) =>
-      placements.get(change)?.some(({ thread }) => !thread.resolved));
-    if (commentedFiles.length > 0) {
-      nodes.push({
-        kind: 'comments',
-        id: 'comments:other-files',
-        label: 'Unchanged files with open comments',
-        children: this.serializeNodes(commentedFiles, review, placements),
-      });
-    }
     return nodes;
   }
 
@@ -325,14 +355,14 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     nodes: readonly ReviewTreeNode[],
     review: Review,
     placements: ReadonlyMap<FileChange, readonly ThreadPlacement[]>,
-  ): SerializedChangeNode[] {
+  ): SerializedTreeNode[] {
     const fileCounts = new Map<string, number>();
     for (const node of nodes) {
       if (node.kind === 'file') {
         fileCounts.set(node.path, (fileCounts.get(node.path) ?? 0) + 1);
       }
     }
-    return nodes.map((node): SerializedChangeNode => {
+    return nodes.map((node): SerializedTreeNode => {
       if (node.kind === 'group') {
         const children = this.serializeNodes(node.children, review, placements);
         return {
@@ -358,11 +388,6 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         };
       }
 
-      const threads = (placements.get(node.change) ?? [])
-        .filter(({ thread }) => thread.comments.length > 0);
-      const resolvedComments = threads.filter(({ thread }) => thread.resolved).length;
-      const isMissing = node.change.status === 'unchanged'
-        && node.change.after === undefined;
       return {
         kind: 'file',
         id: node.id,
@@ -378,7 +403,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
           }
           : undefined,
         checked: review.reviewedFiles.has(node.id),
-        status: isMissing ? 'deleted' : node.change.status,
+        status: node.change.status,
         stagingState: node.change.stagingState,
         showStagingState: fileCounts.get(node.path)! > 1,
         addedLines: node.change.lineChanges?.added,
@@ -387,8 +412,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
           ? 'Not UTF-8 text, no diff'
           : undefined),
         canOpenFile: canOpenFile(node.change),
-        unresolvedComments: threads.length - resolvedComments,
-        resolvedComments,
+        commentCount: placements.get(node.change)?.length ?? 0,
       };
     });
   }
@@ -402,6 +426,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       this.refreshTimer = setTimeout(() => {
         this.refreshTimer = undefined;
         void this.loadViewConfigs(session);
+        void this.loadComments();
         void session.refresh();
       }, refreshDebounceMilliseconds);
     });
@@ -414,6 +439,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     if (load === this.viewConfigLoad && session === this.session) {
       this.applyViewConfigs(session, loaded);
       this.postState();
+    }
+  }
+
+  /** Reads the comment files again, and shows what people or agents changed in them. */
+  private async loadComments(): Promise<void> {
+    if (await this.commentFiles.load(this.rootPath)) {
+      this.refreshComments();
     }
   }
 
@@ -495,17 +527,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     this.documents.refresh(review);
     const name = path.posix.basename(change.path);
     const options: vscode.TextDocumentShowOptions = { preview: !pinned };
-    if (change.status === 'unchanged') {
-      await vscode.commands.executeCommand('vscode.open', after, options, `${name} (comments)`);
-    } else {
-      await vscode.commands.executeCommand(
-        'vscode.diff',
-        before,
-        after,
-        `${name} (${change.stagingState ?? review.shortTitle})`,
-        options,
-      );
-    }
+    await vscode.commands.executeCommand(
+      'vscode.diff',
+      before,
+      after,
+      `${name} (${change.stagingState ?? review.shortTitle})`,
+      options,
+    );
     if (this.documents.placeThreads(review).has(change)) {
       await vscode.commands.executeCommand('editor.action.nextCommentThreadAction');
     }
@@ -547,6 +575,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       await showProgress(async () => {
         if (this.session) {
           await this.loadViewConfigs(this.session);
+          await this.loadComments();
           await this.session.update();
         } else {
           await this.openSession();
@@ -573,6 +602,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       rootPath,
       new GitComparisonEngine(rootPath),
       this.storage,
+      this.commentFiles,
       async () => undefined,
       () => undefined,
     );
@@ -588,74 +618,47 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   }
 
   refreshComments(): void {
+    this.documents.refreshComments();
     this.postState();
     void this.session?.commentsChanged();
   }
 
-  /** Deletes all comments of the open review, or of all reviews in this workspace. */
-  async deleteComments(scope: 'review' | 'workspace'): Promise<void> {
-    const reviewKey = scope === 'review' ? (await this.getLoadedReview()).key : undefined;
-    const threads = reviewKey === undefined
-      ? this.storage.getAllThreads()
-      : this.storage.getThreads(reviewKey);
-    const place = scope === 'review' ? 'this review' : 'this workspace';
-    if (threads.length === 0) {
-      void vscode.window.showInformationMessage(`No comments in ${place}`);
-      return;
-    }
-
-    const unresolved = threads.filter(({ resolved }) => !resolved).length;
-    const count = threads.length === 1 ? '1 comment' : `${threads.length} comments`;
-    const all = scope === 'workspace' && threads.length > 1 ? 'all ' : '';
-    const confirmation = await vscode.window.showWarningMessage(
-      `Delete ${all}${count} in ${place}?`,
-      {
-        modal: true,
-        detail: `${unresolved} unresolved. This cannot be undone.`,
-      },
-      'Delete',
-    );
-    if (confirmation === 'Delete') {
-      await this.comments.deleteAll(reviewKey);
-    }
-  }
-
-  async getReviewComments(includeResolved = false): Promise<ReviewCommentsReport> {
-    const review = await this.getLoadedReview();
-    const placements = this.documents.placeThreads(review);
-    return {
-      comparison: review.title,
-      workspace: describeWorkspaceForAgent(review.workspaceDifference),
-      threads: this.storage.getThreads(review.key)
-        .filter((thread) => includeResolved || !thread.resolved)
-        .map(({ anchor, ...thread }) => {
-          const placement = [...placements.values()].flat()
-            .find((candidate) => candidate.thread.id === thread.id);
-          return {
-            ...thread,
-            startLine: placement?.startLine ?? thread.startLine,
-            endLine: placement?.endLine ?? thread.endLine,
-            code: anchor?.lines.join('\n'),
-            outdated: placement?.outdated ?? false,
-          };
-        }),
-    };
-  }
-
-  async replyToReviewComment(threadId: string, reply: string): Promise<void> {
-    const review = await this.getLoadedReview();
-    await this.comments.addAgentReply(review.key, threadId, reply);
-  }
-
-  private async getLoadedReview(): Promise<Review> {
-    await this.openSession();
-    await this.session?.settled();
-    const review = this.session?.state.review;
+  /** Deletes the comments that a line in the view is about. */
+  private async deleteAll(session: ReviewSession, scope: CommentScope): Promise<void> {
+    const { review } = session.state;
     if (!review) {
-      const reason = this.session?.state.message || this.openingMessage;
-      throw new Error(reason ? `No review loaded. ${reason}` : 'No review loaded');
+      throw new Error('Review is still loading');
     }
-    return review;
+    const threads = this.divideThreads(review, this.documents.placeThreads(review))[scope];
+    await this.comments.remove(review.repositoryPath, threads.map(({ id }) => id));
+  }
+
+  private divideThreads(
+    review: Review,
+    placements: ReadonlyMap<FileChange, readonly ThreadPlacement[]>,
+  ): Record<CommentScope, readonly CommentThread[]> {
+    const shown = new Set([...placements.values()].flat().map(({ thread }) => thread.id));
+    const threads = this.commentFiles.getThreads(review.repositoryPath);
+    return divideThreads(threads, review.commentBranches, shown);
+  }
+
+  private describeComments(
+    review: Review | undefined,
+    placements: ReadonlyMap<FileChange, readonly ThreadPlacement[]> = new Map(),
+  ): ViewComments {
+    // Without a review, it is not known which comments belong to it.
+    const threads = review && this.divideThreads(review, placements);
+    return {
+      type: 'comments',
+      review: threads && describeReviewComments(threads.review),
+      others: threads && describeOtherComments(threads.others),
+      unreadable: this.commentFiles.getUnreadable(this.rootPath).map((unreadablePath) => ({
+        path: unreadablePath,
+        name: path.posix.basename(unreadablePath),
+        canOpen: unreadablePath !== commentFolder,
+      })),
+      deleted: describeDeleted(this.commentFiles.getLastRemoved(this.rootPath)),
+    };
   }
 
   private postState(): void {
@@ -673,8 +676,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       });
       this.post({ type: 'viewConfigs', names, active });
     }
+    this.documents.refresh(state?.review);
     if (state?.review) {
-      this.documents.refresh(state.review);
       const { target } = state.review;
       const { lastActiveBranch: activeBranch } = state.options;
       const last = this.storage.getLastReview(this.rootPath);
@@ -682,7 +685,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         void this.storage.saveLastReview(this.rootPath, { target, activeBranch });
       }
     }
-    this.post({ type: 'nodes', nodes: state?.review ? this.serializeReview(state.review) : [] });
+    const review = state?.review;
+    const placements = review && this.documents.placeThreads(review);
+    this.post(this.describeComments(review, placements));
+    this.post({
+      type: 'nodes',
+      nodes: review && placements ? this.serializeReview(review, placements) : [],
+    });
     this.post({
       type: 'status',
       message: state ? state.message : this.openingMessage,

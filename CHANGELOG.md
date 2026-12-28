@@ -2,6 +2,29 @@
 
 Versions with an odd second number, such as 0.5.2, are pre-releases.
 
+## Unreleased
+
+### Added
+
+- Any AI agent can read and answer your comments, and not only Copilot. Each comment is now a file in
+  `.review-git-changes/comments/` in your repository, which Git ignores. Copy its path with the link icon,
+  and paste it in the chat with your agent.
+- The view counts the comments of the review, how many are answered, and those on other branches. Click the
+  number to see all comments of the review in the **Comments** panel of VS Code.
+- Deleting comments can be undone in the view.
+
+### Changed
+
+- Comments belong to the branch that you wrote them on, so they stay when you commit local changes.
+- **Delete** replaces **Resolve**: there are no resolved comments that stay.
+- **Delete All** is next to the number of comments, instead of in the **...** menu of the view.
+
+### Removed
+
+- Comments that you wrote with an earlier version are no longer shown.
+- The tools for Copilot. It can use the files instead, like other agents.
+- The group with unchanged files that have comments. These comments are in the **Comments** panel.
+
 ## 0.5.3 (pre-release) - 2026-12-28
 
 ### Added

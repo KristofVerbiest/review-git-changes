@@ -25,7 +25,7 @@ After changing code, stop debugging and press F5 again.
 Run `npm test` to compile the extension and run the automated tests.
 
 Run `npm run test:vscode` to test the main steps in a real VS Code: opening the view and a
-diff, adding a comment, and creating a view config. This downloads VS Code to the temporary folder the first time,
+diff, adding and deleting a comment, and creating a view config. This downloads VS Code to the temporary folder the first time,
 and opens a window for a few seconds. Do not type in it. To test the oldest supported
 version, run `npm run test:vscode -- 1.100.0`.
 
@@ -37,13 +37,14 @@ These tests cover only a small part of the VS Code UI, so also press F5 and chec
 change by hand:
 
 1. Open **Review Git Changes** and select a changed file.
-2. Add a comment from the diff editor's gutter, reply to it, and resolve it. Check
-   that the comment counts in the file tree change.
-3. Reopen the diff and check that the comments are still there.
+2. Add a comment from the diff editor's gutter, reply to it, and edit it. Check that the number of comments in the
+   file tree changes, and that `.review-git-changes/comments/` has a file for it.
+3. Click the link icon of the comment, and ask an agent to respond to the path that you paste. Check that its
+   reply appears in the diff, and that the view counts it as answered. Reopen the diff, check that the comments are
+   still there, delete them, and undo that in the view.
+   Close the diffs, and click the line about comments: the Comments panel should still list them.
 4. Create a view config with the layers icon in the title bar of the view. Change its groups, and check
    that the view follows when you save. Then choose **Default view** again.
-5. In Copilot Chat's agent mode, enable the comment tools. Ask the agent to list
-   the comments and reply to one, then check that the reply appears in the diff.
 
 ### When a test in VS Code fails
 

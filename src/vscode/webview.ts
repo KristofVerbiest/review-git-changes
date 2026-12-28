@@ -61,6 +61,22 @@ export function getWebviewHtml(
       <button class="link" type="button" aria-label="Show local changes">Show</button>
     </div>
   </div>
+  <div id="comments" role="status">
+    <div id="review-comments" hidden>
+      <button class="comment-text" type="button"></button>
+      <button class="icon-button" type="button" title="Copy Path of All Comments" aria-label="Copy Path of All Comments"><span class="codicon codicon-link" aria-hidden="true"></span></button>
+      <button class="icon-button" type="button" title="Delete All" aria-label="Delete All"><span class="codicon codicon-trash" aria-hidden="true"></span></button>
+    </div>
+    <div id="other-comments" hidden>
+      <span class="comment-text"></span>
+      <button class="icon-button" type="button" title="Delete All" aria-label="Delete all on other branches"><span class="codicon codicon-trash" aria-hidden="true"></span></button>
+    </div>
+    <div id="unreadable-comments" hidden></div>
+    <div id="deleted-comments" hidden>
+      <span class="comment-text"></span>
+      <button class="link" type="button">Undo</button>
+    </div>
+  </div>
   <div id="status" role="status" aria-live="polite"></div>
   <div id="tree"></div>
   <div id="tooltip" role="tooltip" hidden></div>

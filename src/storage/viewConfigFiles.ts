@@ -59,7 +59,8 @@ function isTaken(name: string, existing: readonly string[]): boolean {
   return existing.some((other) => other.toLowerCase() === name.toLowerCase());
 }
 
-async function ignoreMissing<T>(result: Promise<T>): Promise<T | undefined> {
+/** Returns undefined when the file or folder does not exist. */
+export async function ignoreMissing<T>(result: Promise<T>): Promise<T | undefined> {
   try {
     return await result;
   } catch (error) {

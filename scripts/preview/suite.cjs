@@ -2,7 +2,7 @@
 const path = require('node:path');
 const vscode = require('vscode');
 const { collapseOtherViews, runSteps, user, waitFor } = require('../../tests/vscode/client.cjs');
-const { branches, controls, otherBranch, uncommitted } = require('./branches.cjs');
+const { allComments, branches, controls, otherBranch, someComments, uncommitted } = require('./branches.cjs');
 const { nodes } = require('./tree.cjs');
 
 const folder = path.join(__dirname, '..', '..', 'out', 'preview');
@@ -57,6 +57,20 @@ const steps = {
     await capture('workspace-narrow.png');
     await receive(uncommitted);
     await capture('uncommitted-narrow.png');
+    await setWidth('100%');
+  },
+
+  async 'comments.png'() {
+    await receive({ type: 'status', message: '' });
+    await receive(someComments);
+    await capture('comments.png');
+    await receive(allComments);
+    await capture('comments-all.png');
+  },
+
+  async 'comments-narrow.png'() {
+    await setWidth('200px');
+    await capture('comments-narrow.png');
     await setWidth('100%');
   },
 

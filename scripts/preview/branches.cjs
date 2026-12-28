@@ -48,4 +48,15 @@ const uncommitted = {
   workspaceNotice: { text: 'Uncommitted changes are not included.', offerLocalChanges: true },
 };
 
-module.exports = { branches, controls, otherBranch, uncommitted };
+/** Every line about comments, and only the ones that most people see. */
+const allComments = {
+  type: 'comments',
+  review: { text: '12 comments, 10 answered' },
+  others: { text: '3 comments on other branches', details: 'old: 3' },
+  unreadable: ['cart.ts-17.md', 'calculateShippingCostsForInternationalOrders.ts-1234.md']
+    .map((name) => ({ path: name, name, canOpen: true })),
+  deleted: { text: '2 comments deleted.', details: 'cart.ts-1\ncart.ts-2' },
+};
+const someComments = { type: 'comments', review: { text: '3 comments, 1 answered' }, unreadable: [] };
+
+module.exports = { allComments, someComments, branches, controls, otherBranch, uncommitted };

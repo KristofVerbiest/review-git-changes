@@ -1,7 +1,7 @@
 // Runs inside VS Code. The tests build on each other, in this order.
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
+const { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
 const { choose, openCommentBox, runSteps, user, waitFor, waitForComment } = require('./client.cjs');
@@ -45,15 +45,73 @@ const tests = {
     await user('typeText', 'Second');
     await waitForComment('First\nSecond');
     await user('pressCtrlEnter');
-    const [thread] = await waitFor('the comment is stored', async () => {
-      const { threads } = await getComments();
-      return threads.length > 0 && threads;
-    });
-    assert.equal(thread.path, 'src/a.txt');
-    // The comment box uses the line endings of the system.
-    assert.deepEqual(thread.comments.map(({ body }) => body.replaceAll('\r\n', '\n')), ['First\nSecond']);
+    const file = await waitFor('the comment is stored', findCommentFile);
+    assert.match(readFileSync(file, 'utf8'), /^# src\/a\.txt:2\n[^]*\n## You\n\nFirst\nSecond\n\n## Agent\n/);
     await waitFor('the comment is counted in the view', () =>
-      user('evaluateInView', `Boolean(${row}.querySelector('.comment-count.unresolved'))`));
+      user('evaluateInView', `Boolean(${row}.querySelector('.comment-count'))`));
+  },
+
+  async 'a reply that is written in the file of a comment appears in the diff'() {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const file = findCommentFile();
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).includes('.review-git-changes'), false);
+
+    // Two paragraphs with a list and code show that it is drawn as Markdown.
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/<!--.*-->/, 'Because of `this`:\n\n- one\n- two'));
+    const comments = `[...document.querySelectorAll('.review-widget .review-comment')]`;
+    await waitFor('the reply is shown as Markdown', () => user('evaluateInWindow', `
+      ${comments}.length === 2 && ${comments}[1].querySelectorAll('.comment-body li').length === 2
+        && ${comments}[1].querySelector('.comment-body code')?.textContent === 'this'`));
+
+    // Clicking it would replace what the user has on the clipboard.
+    await waitFor('the path can be copied', () => user('evaluateInWindow', `Boolean(document.querySelector('.review-widget .head .codicon-link'))`));
+
+    await user('evaluateInWindow', `${comments}[0].querySelector('.codicon-edit').click() ?? true`);
+    await waitFor('the comment can be edited', async () => (await user('getFocusedComment'))?.startsWith('First'));
+    // The cursor is at the end of the comment.
+    await user('typeText', ', changed');
+    await user('evaluateInWindow', `[...document.querySelectorAll('.review-widget .edit-container .monaco-button')].find((button) => button.textContent === 'Save').click() ?? true`);
+    await waitFor('the change is stored', () => readFileSync(file, 'utf8').includes('Second, changed'));
+    assert.match(readFileSync(file, 'utf8'), /## Agent\n\nBecause of `this`:/);
+  },
+
+  async 'the lines about comments delete them all, and undo that'() {
+    const file = findCommentFile();
+    const text = readFileSync(file, 'utf8');
+    const line = (id) => `view.querySelector('#${id}:not([hidden])')`;
+    await waitFor('the comment is counted', () => user('evaluateInView',
+      `${line('review-comments')}?.querySelector('.comment-text').textContent === '1 comment, 1 answered'`));
+    await user('evaluateInView', `${line('review-comments')}.querySelector('[title="Delete All"]').click() ?? true`);
+    await waitFor('the comment is gone from the diff', async () => !findCommentFile()
+      && await user('evaluateInWindow', `!document.querySelector('.review-widget .review-comment')`));
+
+    await waitFor('it can be undone', () => user('evaluateInView', `Boolean(${line('deleted-comments')})`));
+    await user('evaluateInView', `${line('deleted-comments')}.querySelector('button').click() ?? true`);
+    await waitFor('the comment is back in the diff', () => user('evaluateInWindow',
+      `document.querySelectorAll('.review-widget .review-comment').length === 2`));
+    assert.equal(findCommentFile(), file);
+    assert.equal(readFileSync(file, 'utf8'), text);
+  },
+
+  async 'the line about comments opens the panel, which lists comments of files that are not open'() {
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await vscode.commands.executeCommand('workbench.action.closePanel');
+    await user('evaluateInView', `view.querySelector('#review-comments button.comment-text').click() ?? true`);
+    await waitFor('the panel has the focus', () => user('evaluateInWindow', `Boolean(document.activeElement.closest('.comments-panel'))`));
+    const comment = `[...document.querySelectorAll('.comments-panel .monaco-list-row')].find((row) => row.textContent.includes('First'))`;
+    await waitFor('the comment is listed', () => user('evaluateInWindow', `Boolean(${comment})`));
+
+    await user('evaluateInWindow', `(() => {
+      const row = ${comment};
+      const { x, y } = row.getBoundingClientRect();
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        row.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1, clientX: x + 60, clientY: y + 8, view: window }));
+      }
+      return true;
+    })()`);
+    await waitFor('the file is open with the comment', async () =>
+      vscode.window.activeTextEditor?.document.uri.fsPath.endsWith('a.txt')
+        && await user('evaluateInWindow', `document.querySelectorAll('.review-widget .review-comment').length === 2`));
   },
 
   async 'a new view config is opened, and its groups follow the file, also when Git ignores it'() {
@@ -93,9 +151,14 @@ const tests = {
     })()`);
     const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
     const git = (...args) => execFileSync('git', args, { cwd: root, windowsHide: true });
+    const checkOut = async (...args) => {
+      git('switch', '-q', ...args);
+      // The Git extension only notices this by itself while the window really has the focus.
+      await vscode.commands.executeCommand('git.refresh');
+    };
     await choose('mode', 'branch');
     await waitFor('the active branch is shown', shows('main'));
-    git('switch', '-q', '-c', 'another');
+    await checkOut('-c', 'another');
     await waitFor('the new branch is shown', shows('another'));
     await waitFor('the uncommitted changes are mentioned', () => user('evaluateInView', `(() => {
       const notice = view.querySelector('#workspace-notice');
@@ -105,7 +168,7 @@ const tests = {
     await waitFor('the local changes are shown', () => user('evaluateInView', `view.querySelector('#mode').value === 'local' && Boolean(${row})`));
     await choose('mode', 'branch');
     await waitFor('the new branch is shown again', shows('another'));
-    git('switch', '-q', 'main');
+    await checkOut('main');
     await waitFor('the first branch is shown again', shows('main'));
     git('branch', '-q', '-D', 'another');
   },
@@ -143,12 +206,11 @@ const tests = {
   },
 };
 
-async function getComments() {
-  const { content } = await vscode.lm.invokeTool(
-    'review-git-changes_get_review_comments',
-    { input: {}, toolInvocationToken: undefined },
-  );
-  return JSON.parse(content[0].value);
+/** Returns the path of the only comment, or undefined when there is none yet. */
+function findCommentFile() {
+  const folder = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, '.review-git-changes', 'comments');
+  const name = existsSync(folder) && readdirSync(folder).find((file) => file.endsWith('.md'));
+  return name ? path.join(folder, name) : undefined;
 }
 
 /** Called by VS Code. */

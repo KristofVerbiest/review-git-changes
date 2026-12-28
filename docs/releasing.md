@@ -36,7 +36,7 @@ pre-release users do not get `0.4.1`.
 
 **Major version:** release `1.0.0` once stored comments and review state survive
 updates. After that, raise the major version only when an update breaks something for
-users, such as losing stored data or removing a command, setting, or agent tool.
+users, such as losing stored data or removing a command or setting.
 The new major starts at `x.1.0` for the pre-release and `x.2.0` for the release.
 
 ### Rules

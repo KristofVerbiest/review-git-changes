@@ -6,6 +6,7 @@ const { Range, Uri, host } = require('./vscodeModule.cjs');
 const { ReviewCommentController } = require('../../out/vscode/reviewComments.js');
 const { ChangeReviewViewProvider } = require('../../out/vscode/reviewProvider.js');
 const { ReviewDocuments } = require('../../out/vscode/reviewDocuments.js');
+const { CommentFiles } = require('../../out/storage/commentFiles.js');
 const { ReviewStorage } = require('../../out/storage/reviewStorage.js');
 
 function createContext() {
@@ -31,6 +32,8 @@ async function waitFor(check, description) {
 async function openView(t, root, context = createContext()) {
   let notifyRepositoryChanged = () => {};
   host.root = root;
+  host.folders = undefined;
+  host.clipboard = '';
   host.commands = [];
   host.errors = [];
   host.answer = undefined;
@@ -38,6 +41,7 @@ async function openView(t, root, context = createContext()) {
   host.inputs = [];
   host.input = undefined;
   host.textDocuments = [];
+  host.shownDocuments = [];
   host.progressBars = 0;
   host.repository = {
     rootUri: Uri.file(root),
@@ -63,8 +67,9 @@ async function openView(t, root, context = createContext()) {
   };
   let provider;
   const storage = new ReviewStorage(context.workspaceState, context.globalState);
+  const commentFiles = new CommentFiles();
   const comments = new ReviewCommentController(
-    storage,
+    commentFiles,
     {
       createCommentThread: (uri, range, entries) => {
         return createThread(uri, range, entries);
@@ -73,11 +78,11 @@ async function openView(t, root, context = createContext()) {
     },
     () => provider.refreshComments(),
   );
-  const documents = new ReviewDocuments(comments, storage, (target) => provider.loadReview(target));
-  provider = new ChangeReviewViewProvider(context, comments, storage, documents);
+  const documents = new ReviewDocuments(comments, commentFiles, (target) => provider.loadReview(target));
+  provider = new ChangeReviewViewProvider(context, comments, commentFiles, storage, documents);
   t.after(() => provider.dispose());
 
-  const shown = { branchList: undefined, controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined, workspaceNotice: undefined, viewConfigs: undefined };
+  const shown = { branchList: undefined, comments: undefined, controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined, workspaceNotice: undefined, viewConfigs: undefined };
   const posted = [];
   let receive;
   provider.resolveWebviewView({
@@ -92,6 +97,7 @@ async function openView(t, root, context = createContext()) {
       postMessage: async (message) => {
         posted.push(message);
         if (message.type === 'controls') shown.controls = message;
+        if (message.type === 'comments') shown.comments = message;
         if (message.type === 'branchList') shown.branchList = message;
         if (message.type === 'viewConfigs') shown.viewConfigs = message;
         if (message.type === 'nodes') shown.nodes = message.nodes;
@@ -109,6 +115,7 @@ async function openView(t, root, context = createContext()) {
   const flatten = (nodes) => nodes.flatMap((node) => (node.kind === 'file' ? [node] : flatten(node.children)));
   const view = {
     comments,
+    commentFiles,
     commands: host.commands,
     documents,
     errors: host.errors,
@@ -123,12 +130,19 @@ async function openView(t, root, context = createContext()) {
     isProgressShown: () => host.progressBars > 0,
     /** The comment threads that are shown in open documents. */
     threads,
+    /** Opens other folders than the repository. */
+    openFolders: (...folders) => { host.folders = folders; },
+    /** The files that were opened as text. */
+    shownDocuments: host.shownDocuments,
+    copied: () => host.clipboard,
     send: (message) => receive(message),
     /** Reads a read-only document, as VS Code does to show it. */
     read: async (uri) => Buffer.from(await documents.readFile(uri)).toString(),
     repositoryChanged: () => notifyRepositoryChanged(),
     /** Reports that a view config was saved. */
-    viewConfigChanged: () => host.fileChanged.fire(),
+    viewConfigChanged: () => host.watchers.get('.review-git-changes/*.jsonc').fire(),
+    /** Reports that a person or an agent changed the file of a comment. */
+    commentFileChanged: () => host.watchers.get('.review-git-changes/comments/*.md').fire(),
     /** The questions for a text, and the answer to those that follow. The proposal is the default. */
     inputs: host.inputs,
     enter: (text) => { host.input = text; },

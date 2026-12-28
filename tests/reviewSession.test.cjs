@@ -43,14 +43,16 @@ function createSession(overrides = {}, fetchBranch = async () => {}) {
   };
   const storage = new ReviewStorage(createMemento(), createMemento());
   const states = [];
+  const threads = [];
   const session = new ReviewSession(
     '/repository',
     engine,
     storage,
+    { getThreads: () => threads },
     fetchBranch,
     () => states.push(session.state),
   );
-  return { calls, engine, session, states, storage };
+  return { calls, engine, session, states, storage, threads };
 }
 
 const paths = (session) => session.getFiles().map((file) => file.path);
@@ -249,7 +251,7 @@ test('follows a checkout that happened since the last review', async () => {
   const target = { mode: 'branch', targetBranch: 'feature' };
   assert.equal(await open({ target, activeBranch: 'feature' }), 'main');
   assert.equal(await open({ target, activeBranch: 'other' }), 'feature');
-  // Older versions did not store the active branch.
+  // No branch was checked out at that time.
   assert.equal(await open({ target }), 'feature');
 });
 
@@ -519,20 +521,51 @@ test('a disposed session ignores late results and does not block waiting', async
   assert.equal(states.length, 0);
 });
 
-test('lists a commented file as soon as its thread is opened again', async () => {
-  const { session, storage } = createSession();
-  const thread = {
-    id: '1', path: 'other.txt', side: 'after', startLine: 0, endLine: 0, resolved: true,
-    comments: [{ body: 'Hi', author: 'You', timestamp: 0 }],
-  };
-  await session.select({});
-  await storage.saveThreads(session.state.review.key, [thread]);
-  await session.commentsChanged();
-  assert.deepEqual(session.state.review.commentedFiles, []);
+const createThread = (path, branch) => ({
+  id: path, path, branch, side: 'after', startLine: 0, anchor: { lines: ['b'], before: [], after: [] },
+  comments: [{ author: 'You', body: 'Hi' }],
+});
 
-  await storage.saveThreads(session.state.review.key, [{ ...thread, resolved: false }]);
+test('lists the files with comments that belong to the review', async () => {
+  const { session, threads } = createSession();
+  await session.select({});
+  const commentedPaths = () => session.state.review.commentedFiles.map(({ path }) => path);
+
+  threads.push(createThread('main.txt', 'main'), createThread('local.txt', 'feature'));
   await session.commentsChanged();
-  assert.deepEqual(session.state.review.commentedFiles.map(({ path }) => path), ['other.txt']);
+  assert.deepEqual(commentedPaths(), []);
+
+  threads.push(createThread('feature.txt', 'feature'), createThread('detached.txt', undefined));
+  await session.commentsChanged();
+  assert.deepEqual(commentedPaths(), ['detached.txt', 'feature.txt']);
+
+  await session.select({ mode: 'branch', targetBranch: 'main' });
+  assert.deepEqual(commentedPaths(), ['main.txt']);
+});
+
+test('loads the contents of a changed file when it gets a comment', async () => {
+  const { session, states, threads } = createSession();
+  await session.select({});
+  const { review } = session.state;
+  assert.equal(review.contents.size, 0);
+
+  states.length = 0;
+  threads.push(createThread('local.txt', 'other'));
+  await session.commentsChanged();
+  assert.equal(review.contents.size, 1);
+  assert.equal(states.length, 1);
+});
+
+test('comments stay with the branch during a rebase', async () => {
+  const { engine, session } = createSession();
+  await session.select({});
+  assert.equal(session.state.review.branch, 'feature');
+
+  engine.getCurrentBranch = async () => undefined;
+  await session.refresh();
+  const { branch, commentBranches } = session.state.review;
+  assert.equal(branch, undefined);
+  assert.deepEqual([...commentBranches], [undefined, 'feature']);
 });
 
 const groupRule = (name, ...include) => ({ name, include, exclude: [], collapsed: false });

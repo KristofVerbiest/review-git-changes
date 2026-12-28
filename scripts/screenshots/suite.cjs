@@ -1,10 +1,12 @@
 // Runs inside VS Code. The pictures build on each other, in this order.
+const { readdirSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
 const { choose, collapseOtherViews, openCommentBox, runSteps, user, waitFor, waitForComment } = require('../../tests/vscode/client.cjs');
 
 const images = path.join(__dirname, '..', '..', 'docs', 'images');
 const comment = 'Check that the percentage is between 0 and 100.';
+const reply = 'Done. `setDiscount` now throws a `RangeError` for any other percentage.';
 
 const pictures = {
   async 'open-view.png'(file) {
@@ -41,18 +43,22 @@ const pictures = {
     await openCommentBox();
     await user('typeText', comment);
     await waitForComment(comment);
-    const box = await user('evaluateInWindow', `(() => {
-      const editor = document.querySelector('.monaco-diff-editor .editor.modified').getBoundingClientRect();
-      const comment = document.querySelector('.review-widget').getBoundingClientRect();
-      return { x: editor.x, y: editor.y, width: 514, height: comment.bottom - editor.y };
-    })()`);
-    await user('capture', file, box);
+    await captureComment(file);
   },
 
-  async 'tick-files.png'(file) {
+  async 'agent-reply.png'(file) {
     await user('pressCtrlEnter');
     await waitFor('the comment is counted', () =>
       user('evaluateInView', `Boolean(${row('cart.ts')}.querySelector('.comment-count'))`));
+    const folder = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, '.review-git-changes', 'comments');
+    const commentFile = path.join(folder, readdirSync(folder).find((name) => name.endsWith('.md')));
+    writeFileSync(commentFile, readFileSync(commentFile, 'utf8').replace(/<!--.*-->/, reply));
+    await waitFor('the reply is shown', () => user('evaluateInWindow',
+      `document.querySelectorAll('.review-widget .review-comment').length === 2`));
+    await captureComment(file);
+  },
+
+  async 'tick-files.png'(file) {
     for (const name of ['discounts.md', 'discount.ts']) {
       await tick(row(name));
     }
@@ -81,6 +87,16 @@ async function tick(element) {
   const checkbox = `${element}.querySelector('[data-check-id]')`;
   await user('evaluateInView', `${checkbox}.click() ?? true`);
   await waitFor('the file is ticked', () => user('evaluateInView', `${checkbox}.checked`));
+}
+
+/** Takes a picture of the changed file, up to the end of the comment. */
+async function captureComment(file) {
+  const box = await user('evaluateInWindow', `(() => {
+    const editor = document.querySelector('.monaco-diff-editor .editor.modified').getBoundingClientRect();
+    const comment = document.querySelector('.review-widget').getBoundingClientRect();
+    return { x: editor.x, y: editor.y, width: 514, height: comment.bottom - editor.y };
+  })()`);
+  await user('capture', file, box);
 }
 
 async function captureView(file) {

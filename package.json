@@ -1,7 +1,7 @@
 {
   "name": "review-git-changes",
   "displayName": "Review Git Changes",
-  "description": "Review local changes and branches in VS Code: track your progress, comment on lines, and let Copilot read and answer your comments.",
+  "description": "Review local changes and branches in VS Code: track your progress, comment on lines, and let any AI agent read and answer your comments.",
   "license": "MIT",
   "publisher": "kristofverbiest",
   "version": "0.5.3",
@@ -22,59 +22,15 @@
     "diff",
     "branch",
     "comments",
-    "copilot"
+    "ai agent",
+    "copilot",
+    "claude"
   ],
   "activationEvents": [
-    "onFileSystem:review-git-changes-diff",
-    "onLanguageModelTool:review-git-changes_get_review_comments",
-    "onLanguageModelTool:review-git-changes_reply_to_review_comment"
+    "onFileSystem:review-git-changes-diff"
   ],
   "main": "./out/extension.js",
   "contributes": {
-    "languageModelTools": [
-      {
-        "name": "review-git-changes_get_review_comments",
-        "toolReferenceName": "getComments",
-        "displayName": "Get Comments",
-        "userDescription": "Read the review comments.",
-        "modelDescription": "Read inline comment threads for the active Review Git Changes comparison, including file path, diff side, line number, thread ID, commented code, resolution state, and replies. A thread is outdated when its commented code has changed or was removed; its line number is then an estimate. If no comparison is loaded, loads the one that was open last, or local changes. If the result has a workspace field, the files in the workspace differ from the reviewed code, as it explains. When it says that the workspace is not on the reviewed branch, or that no branch is checked out, do not edit files for these comments without asking the user first. Select a branch comparison in the Review Git Changes view before asking about its comments.",
-        "canBeReferencedInPrompt": true,
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "includeResolved": {
-              "type": "boolean",
-              "description": "Include resolved comment threads as well as unresolved ones."
-            }
-          }
-        }
-      },
-      {
-        "name": "review-git-changes_reply_to_review_comment",
-        "toolReferenceName": "replyToComment",
-        "displayName": "Reply to Comment",
-        "userDescription": "Reply to a review comment.",
-        "modelDescription": "Post a reply to an existing thread from the currently loaded Review Git Changes comparison. First call getComments to obtain a valid thread ID. Replies are stored with the local comments; this does not post to a Git hosting service.",
-        "canBeReferencedInPrompt": true,
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "threadId": {
-              "type": "string",
-              "description": "Thread ID returned by getComments for the active comparison."
-            },
-            "reply": {
-              "type": "string",
-              "description": "Reply text to add to that comment thread."
-            }
-          },
-          "required": [
-            "threadId",
-            "reply"
-          ]
-        }
-      }
-    ],
     "commands": [
       {
         "command": "reviewGitChanges.refresh",
@@ -89,16 +45,6 @@
         "icon": "$(layers)"
       },
       {
-        "command": "reviewGitChanges.deleteReviewComments",
-        "title": "Delete Review Comments...",
-        "category": "Review Git Changes"
-      },
-      {
-        "command": "reviewGitChanges.deleteWorkspaceComments",
-        "title": "Delete All Comments...",
-        "category": "Review Git Changes"
-      },
-      {
         "command": "reviewGitChanges.createComment",
         "title": "Add Comment",
         "enablement": "!commentIsEmpty"
@@ -109,16 +55,13 @@
         "enablement": "!commentIsEmpty"
       },
       {
-        "command": "reviewGitChanges.resolveComment",
-        "title": "Resolve"
+        "command": "reviewGitChanges.copyCommentPath",
+        "title": "Copy Path",
+        "icon": "$(link)"
       },
       {
-        "command": "reviewGitChanges.reopenComment",
-        "title": "Reopen"
-      },
-      {
-        "command": "reviewGitChanges.deleteThread",
-        "title": "Delete Thread",
+        "command": "reviewGitChanges.deleteComment",
+        "title": "Delete",
         "icon": "$(trash)"
       },
       {
@@ -150,15 +93,11 @@
           "when": "false"
         },
         {
-          "command": "reviewGitChanges.resolveComment",
+          "command": "reviewGitChanges.copyCommentPath",
           "when": "false"
         },
         {
-          "command": "reviewGitChanges.reopenComment",
-          "when": "false"
-        },
-        {
-          "command": "reviewGitChanges.deleteThread",
+          "command": "reviewGitChanges.deleteComment",
           "when": "false"
         },
         {
@@ -183,16 +122,6 @@
         {
           "command": "reviewGitChanges.refresh",
           "group": "navigation@2",
-          "when": "view == reviewGitChanges.changes"
-        },
-        {
-          "command": "reviewGitChanges.deleteReviewComments",
-          "group": "comments@1",
-          "when": "view == reviewGitChanges.changes"
-        },
-        {
-          "command": "reviewGitChanges.deleteWorkspaceComments",
-          "group": "comments@2",
           "when": "view == reviewGitChanges.changes"
         }
       ],
@@ -229,19 +158,14 @@
       ],
       "comments/commentThread/title": [
         {
-          "command": "reviewGitChanges.deleteThread",
-          "group": "navigation@3",
+          "command": "reviewGitChanges.copyCommentPath",
+          "group": "navigation@1",
           "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
         },
         {
-          "command": "reviewGitChanges.resolveComment",
-          "group": "navigation",
-          "when": "commentController == review-git-changes.comments && commentThread == unresolved"
-        },
-        {
-          "command": "reviewGitChanges.reopenComment",
-          "group": "navigation",
-          "when": "commentController == review-git-changes.comments && commentThread == resolved"
+          "command": "reviewGitChanges.deleteComment",
+          "group": "navigation@2",
+          "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
         }
       ]
     },

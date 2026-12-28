@@ -1,6 +1,7 @@
 import type { BranchSummary } from '../git/branchBase';
 import type { ComparisonMode, FileChangeStatus, StagingState } from '../git/comparison';
 import type { getRenameAction, splitRename } from '../git/renames';
+import type { CommentLine, CommentScope } from '../review/commentSummary';
 import type { ReviewOptions, ReviewSessionState } from '../review/reviewSession';
 import type { WorkspaceNotice } from '../review/workspaceDifference';
 import type { ReviewTarget } from '../storage/reviewIdentity';
@@ -43,6 +44,24 @@ export interface ViewStatus {
   readonly invalidViewConfig?: string;
 }
 
+/** The lines about comments. Each one is only there when there is something to say. */
+export interface ViewComments {
+  readonly type: 'comments';
+  /** The comments of the review. */
+  readonly review?: CommentLine;
+  /** The comments that are not in the review. */
+  readonly others?: CommentLine;
+  /** What could not be read, with paths in the repository. */
+  readonly unreadable: readonly {
+    readonly path: string;
+    readonly name: string;
+    /** False for the folder with comments, which cannot be opened as text. */
+    readonly canOpen: boolean;
+  }[];
+  /** The comments that were deleted last, which can be undone. */
+  readonly deleted?: CommentLine;
+}
+
 export interface ViewConfigList {
   readonly type: 'viewConfigs';
   readonly names: readonly string[];
@@ -59,6 +78,7 @@ export interface ToggleViewConfigMenu {
 export type ViewMessage =
   | BranchList
   | ToggleViewConfigMenu
+  | ViewComments
   | ViewControls
   | ViewConfigList
   | ViewNodes
@@ -76,22 +96,17 @@ export type WebviewMessage =
   | { readonly type: 'useViewConfig'; readonly name?: string }
   | { readonly type: 'openViewConfig'; readonly name: string }
   | { readonly type: 'createViewConfig' }
+  | { readonly type: 'showCommentsPanel' }
+  | { readonly type: 'copyCommentsPath' }
+  | { readonly type: 'deleteAll'; readonly scope: CommentScope }
+  | { readonly type: 'undoDelete' }
+  | { readonly type: 'openUnreadableComment'; readonly path: string }
   | { readonly type: 'open'; readonly id: string; readonly pinned: boolean }
   | { readonly type: 'openFile'; readonly id: string }
   | { readonly type: 'openDirectory'; readonly id: string }
   | { readonly type: 'check'; readonly id: string; readonly checked: boolean };
 
 export type SerializedTreeNode =
-  | SerializedChangeNode
-  | {
-    /** Groups files that are not changed, but still have open comments. */
-    readonly kind: 'comments';
-    readonly id: string;
-    readonly label: string;
-    readonly children: readonly SerializedChangeNode[];
-  };
-
-export type SerializedChangeNode =
   | {
     /** Changed files that belong together according to the view config. */
     readonly kind: 'group';
@@ -101,7 +116,7 @@ export type SerializedChangeNode =
     readonly collapsed: boolean;
     readonly fileCount: number;
     readonly checked: boolean;
-    readonly children: readonly SerializedChangeNode[];
+    readonly children: readonly SerializedTreeNode[];
   }
   | {
     readonly kind: 'directory';
@@ -109,7 +124,7 @@ export type SerializedChangeNode =
     readonly label: string;
     readonly path: string;
     readonly checked: boolean;
-    readonly children: readonly SerializedChangeNode[];
+    readonly children: readonly SerializedTreeNode[];
   }
   | {
     readonly kind: 'file';
@@ -136,6 +151,5 @@ export type SerializedChangeNode =
     readonly warning?: string;
     /** False when there is no file to open, such as for a submodule. */
     readonly canOpenFile: boolean;
-    readonly unresolvedComments: number;
-    readonly resolvedComments: number;
+    readonly commentCount: number;
   };

@@ -1,14 +1,20 @@
+import { getEndLine, type CommentThread } from '../core/commentFile';
 import { locateAnchor, splitLines } from '../core/threadAnchor';
 import type { FileChange } from '../git/comparison';
 import { decodeText } from '../core/diffContent';
 import type { FileContents } from '../git/fileContents';
-import type { StoredReviewCommentThread } from '../core/reviewCommentState';
 
-type LoadedFile = FileChange & FileContents;
+type LoadedFile = FileChange & FileContents & {
+  /** True when nothing is known about the code of the file. */
+  readonly isUnknown?: boolean;
+};
+
+/** The branches whose comments belong to a review. Undefined stands for comments without a branch. */
+export type CommentBranches = ReadonlySet<string | undefined>;
 
 /** Where a comment thread is shown now. This is never stored. */
 export interface ThreadPlacement {
-  readonly thread: StoredReviewCommentThread;
+  readonly thread: CommentThread;
   readonly startLine: number;
   readonly endLine: number;
   /** True when the commented code no longer exists. */
@@ -16,7 +22,7 @@ export interface ThreadPlacement {
 }
 
 export function isThreadOnFile(
-  thread: StoredReviewCommentThread,
+  thread: CommentThread,
   file: Pick<FileChange, 'path' | 'previousPath' | 'stagedPath' | 'status'>,
 ): boolean {
   return thread.path === file.path
@@ -26,12 +32,13 @@ export function isThreadOnFile(
 
 /**
  * Places threads in the files of a review. A file can be listed twice, with staged and
- * unstaged changes. A thread is placed in each one that has the commented code, or in
- * one of them as outdated when none does.
+ * unstaged changes. A thread is placed in each one that has the commented code. When none does,
+ * it is placed in one of them as outdated, but only if it belongs to the branch of the review.
  */
 export function placeThreads(
-  threads: readonly StoredReviewCommentThread[],
+  threads: readonly CommentThread[],
   files: readonly LoadedFile[],
+  branches: CommentBranches,
 ): Map<FileChange, ThreadPlacement[]> {
   const linesByContent = new Map<Buffer | undefined, readonly string[]>();
   const getLines = (content: Buffer | undefined): readonly string[] => {
@@ -45,12 +52,16 @@ export function placeThreads(
 
   const placements = new Map<FileChange, ThreadPlacement[]>();
   for (const thread of threads) {
+    const isOwn = branches.has(thread.branch);
     const candidates = files
-      .filter((file) => isThreadOnFile(thread, file))
+      .filter((file) => isThreadOnFile(thread, file) && (isOwn || !isUnknown(file)))
       .map((file) => ({ file, placement: placeThread(thread, file, getLines) }));
-    const current = candidates.filter(({ placement }) => !placement.outdated);
-    const fallback = candidates.find(({ file }) => file.stagingState === thread.stagingState) ?? candidates[0];
-    for (const { file, placement } of current.length > 0 || !fallback ? current : [fallback]) {
+    let shown = candidates.filter(({ placement }) => !placement.outdated);
+    if (shown.length === 0 && isOwn && candidates.length > 0) {
+      // The staged version is the older one.
+      shown = [candidates.find(({ file }) => file.stagingState !== 'staged') ?? candidates[0]];
+    }
+    for (const { file, placement } of shown) {
       placements.set(file, [...(placements.get(file) ?? []), placement]);
     }
   }
@@ -58,25 +69,18 @@ export function placeThreads(
 }
 
 function placeThread(
-  thread: StoredReviewCommentThread,
+  thread: CommentThread,
   file: LoadedFile,
   getLines: (content: Buffer | undefined) => readonly string[],
 ): ThreadPlacement {
-  if (file.problem) {
-    // The file cannot be read, so nothing is known about its code.
-    return { thread, startLine: thread.startLine, endLine: thread.endLine, outdated: false };
+  if (isUnknown(file)) {
+    return { thread, startLine: thread.startLine, endLine: getEndLine(thread), outdated: false };
   }
   const lines = getLines(thread.side === 'before' ? file.beforeContent : file.afterContent);
-  if (!thread.anchor) {
-    // Comments from before version 0.3.0 may only have line numbers.
-    const lastLine = lines.length - 1;
-    return {
-      thread,
-      startLine: Math.min(thread.startLine, lastLine),
-      endLine: Math.min(thread.endLine, lastLine),
-      outdated: false,
-    };
-  }
   const { startLine, endLine, found } = locateAnchor(thread.anchor, lines, thread.startLine);
   return { thread, startLine, endLine, outdated: !found };
+}
+
+function isUnknown(file: LoadedFile): boolean {
+  return file.problem !== undefined || file.isUnknown === true;
 }

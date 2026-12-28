@@ -7,7 +7,11 @@ launch({
   suite: path.join(__dirname, 'suite.cjs'),
   prepare: (createRepository) => createExample(createRepository()),
   version: process.argv[2],
-  settings: { 'workbench.colorTheme': 'Default Dark Modern' },
+  settings: {
+    'workbench.colorTheme': 'Default Dark Modern',
+    // The Comments panel would cover the comment.
+    'comments.openView': 'never',
+  },
 }).catch((error) => {
   console.error(error);
   process.exitCode = 1;

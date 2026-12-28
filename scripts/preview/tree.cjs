@@ -13,8 +13,7 @@ function file(path, properties = {}) {
     addedLines: 2,
     removedLines: 1,
     canOpenFile: true,
-    unresolvedComments: 0,
-    resolvedComments: 0,
+    commentCount: 0,
     ...properties,
   };
 }
@@ -34,9 +33,9 @@ const nodes = [
         directory('src/features/nested',
           // Everything that a row can have, with the least space for it.
           file('src/features/nested/discount.ts', {
-            addedLines: 36, removedLines: 4, unresolvedComments: 2, resolvedComments: 1,
+            addedLines: 36, removedLines: 4, commentCount: 2,
           }),
-          file('src/features/nested/new.ts', { status: 'added', checked: true, removedLines: 0, resolvedComments: 1 }),
+          file('src/features/nested/new.ts', { status: 'added', checked: true, removedLines: 0, commentCount: 1 }),
         ),
       ),
       file('src/calculateShippingCostsForInternationalOrders.ts', { addedLines: 1234, removedLines: 567 }),

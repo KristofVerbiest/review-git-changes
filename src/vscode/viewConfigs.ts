@@ -11,6 +11,7 @@ import {
   viewConfigExtension,
   viewConfigFolder,
 } from '../storage/viewConfigFiles';
+import { watchFiles } from './fileWatcher';
 
 /** The view configs of a repository, and what the active one contains. */
 export interface LoadedViewConfigs {
@@ -56,14 +57,7 @@ export class ViewConfigs {
 
   /** Calls back when a view config was saved, added or deleted, also when Git ignores it. */
   watch(repositoryPath: string, onDidChange: () => void): vscode.Disposable {
-    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(
-      vscode.Uri.file(repositoryPath),
-      `${viewConfigFolder}/*${viewConfigExtension}`,
-    ));
-    watcher.onDidChange(onDidChange);
-    watcher.onDidCreate(onDidChange);
-    watcher.onDidDelete(onDidChange);
-    return watcher;
+    return watchFiles(repositoryPath, `${viewConfigFolder}/*${viewConfigExtension}`, onDidChange);
   }
 
   /** Opens the file of a view config in the editor. */

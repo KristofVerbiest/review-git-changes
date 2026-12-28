@@ -6,7 +6,7 @@ import {
   type BranchBase,
   type BranchSummary,
 } from '../git/branchBase';
-import { isThreadOnFile } from './threadPlacement';
+import { isThreadOnFile, type CommentBranches } from './threadPlacement';
 import type {
   ComparisonMode,
   FileChange,
@@ -15,6 +15,7 @@ import type {
 } from '../git/comparison';
 import type { FileContents } from '../git/fileContents';
 import { ComparisonError, splitIntoChunks } from '../git/gitCommand';
+import type { CommentFiles } from '../storage/commentFiles';
 import { getReviewKey, type ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import { buildGroups } from './reviewGroups';
@@ -56,19 +57,30 @@ export interface ReviewOptions {
 }
 
 export interface Review {
+  readonly repositoryPath: string;
   readonly target: ReviewTarget;
   readonly mode: ComparisonMode;
   readonly title: string;
   /** Says which review it is in a few characters, for the title of a tab. */
   readonly shortTitle: string;
-  /** Identifies the stored comments and reviewed files. */
+  /** Identifies the review, to remember its reviewed files. */
   readonly key: string;
+  /**
+   * The branch with the reviewed code. For local changes this is the active branch, and undefined
+   * when there is none.
+   */
+  readonly branch?: string;
+  /**
+   * Comments on these branches belong to this review. Other ones are only shown when a changed file
+   * has their code.
+   */
+  readonly commentBranches: CommentBranches;
   readonly changes: readonly FileChange[];
   /** Undefined when the workspace has the reviewed code. */
   readonly workspaceDifference?: WorkspaceDifference;
   /** The changes in their folders, which are in groups if there are group rules. */
   readonly tree: readonly ReviewTreeNode[];
-  /** Files that are not changed in this review, but still had open comments. */
+  /** Files that are not changed in this review, but have comments that belong to it. */
   readonly commentedFiles: readonly FileNode[];
   /** The files that are ticked, by the ID of their node, with the key that is stored. */
   readonly reviewedFiles: ReadonlyMap<string, string>;
@@ -127,6 +139,7 @@ export class ReviewSession {
     private readonly repositoryPath: string,
     private readonly engine: ReviewEngine,
     private readonly storage: ReviewStorage,
+    private readonly comments: Pick<CommentFiles, 'getThreads'>,
     private readonly fetchBranch: FetchBranch,
     private readonly onDidChange: () => void,
     /** Finds out which changes have an open diff, so that their content is kept up to date. */
@@ -235,8 +248,7 @@ export class ReviewSession {
   }
 
   getFile(id: string): FileNode | undefined {
-    return [...this.getFiles(), ...this.currentState.review?.commentedFiles ?? []]
-      .find((file) => file.id === id);
+    return this.getFiles().find((file) => file.id === id);
   }
 
   /** Returns all changed files. */
@@ -294,15 +306,25 @@ export class ReviewSession {
     }
   }
 
-  /** Refreshes when an open comment belongs to a file that is not listed yet. */
+  /** Loads what is needed to show comments on files that had none before. */
   async commentsChanged(): Promise<void> {
     const review = this.currentState.review;
     if (!review) {
       return;
     }
     const files = [...this.getFiles(), ...review.commentedFiles].map(({ change }) => change);
-    if (this.getUnlistedPaths(review.key, files).length > 0) {
+    if (this.getUnlistedPaths(review.commentBranches, files).length > 0) {
       await this.refresh();
+      return;
+    }
+    const threads = this.comments.getThreads(this.repositoryPath);
+    const missing = files.filter((file) => !file.problem && !review.contents.has(file)
+      && threads.some((thread) => isThreadOnFile(thread, file)));
+    if (missing.length > 0) {
+      await this.loadContents(review, missing);
+      if (!this.disposed) {
+        this.onDidChange();
+      }
     }
   }
 
@@ -400,7 +422,7 @@ export class ReviewSession {
           : this.engine.readWorkspaceState().catch(() => undefined),
       ]);
       const review = comparison && {
-        ...await this.createReview(target, comparison),
+        ...await this.createReview(target, options, comparison),
         workspaceDifference: findWorkspaceDifference(comparison, workspace),
       };
       if (generation === this.generation) {
@@ -480,10 +502,15 @@ export class ReviewSession {
 
   private async createReview(
     target: ReviewTarget,
+    { activeBranch, lastActiveBranch }: ReviewOptions,
     comparison: GitComparison,
   ): Promise<Omit<Review, 'tree'>> {
     const key = getReviewKey(this.repositoryPath, comparison);
-    const unlistedPaths = this.getUnlistedPaths(key, comparison.files);
+    const isLocal = comparison.mode === 'local';
+    const commentBranches = new Set(isLocal
+      ? [undefined, activeBranch ?? lastActiveBranch]
+      : [comparison.targetBranch]);
+    const unlistedPaths = this.getUnlistedPaths(commentBranches, comparison.files);
     const commentedFiles = unlistedPaths.length > 0
       ? await this.engine.readUnchangedFiles(unlistedPaths, comparison.targetRevision)
       : [];
@@ -494,7 +521,7 @@ export class ReviewSession {
 
     // Files can be ticked, opened or commented on while reading, so repeat until all is there.
     for (;;) {
-      const threads = this.storage.getThreads(key).filter(({ comments }) => comments.length > 0);
+      const threads = this.comments.getThreads(this.repositoryPath);
       const isOpen = this.findOpenChanges(key);
       const missing = [...comparison.files, ...commentedFiles].filter((file) =>
         !file.problem && !contents.has(file) && !problems.has(file)
@@ -510,11 +537,14 @@ export class ReviewSession {
           return problem ? { ...file, problem } : file;
         };
         return {
+          repositoryPath: this.repositoryPath,
           target: withoutOtherModes(target),
           mode: comparison.mode,
           title: getComparisonTitle(comparison),
           shortTitle: getShortTitle(comparison),
           key,
+          branch: isLocal ? activeBranch : comparison.targetBranch,
+          commentBranches,
           changes: comparison.files.map(addProblem),
           commentedFiles: commentedFiles.map((file) => createFileNode(addProblem(file), file.path)),
           reviewedFiles: new Map([...checkedKeys].flatMap(([id, reviewedKey]) =>
@@ -569,11 +599,11 @@ export class ReviewSession {
     return keys;
   }
 
-  /** Returns the paths with open comments that are not in the given files. */
-  private getUnlistedPaths(reviewKey: string, files: GitComparison['files']): string[] {
+  /** Returns the paths with comments on the given branches that are not in the given files. */
+  private getUnlistedPaths(branches: CommentBranches, files: GitComparison['files']): string[] {
     return [...new Set(
-      this.storage.getThreads(reviewKey)
-        .filter((thread) => !thread.resolved && thread.comments.length > 0)
+      this.comments.getThreads(this.repositoryPath)
+        .filter((thread) => branches.has(thread.branch))
         .filter((thread) => !files.some((file) => isThreadOnFile(thread, file)))
         .map((thread) => thread.path),
     )].sort();

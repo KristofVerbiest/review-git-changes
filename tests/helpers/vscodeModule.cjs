@@ -32,7 +32,7 @@ class EventEmitter {
 }
 
 // Shared by the compiled extension modules, so openView() in vscodeStub.cjs resets it for each test.
-const host = { root: '', repository: undefined, commands: [], errors: [], answer: undefined, questions: [], textDocuments: [], progressBars: 0 };
+const host = { root: '', folders: undefined, clipboard: '', repository: undefined, commands: [], errors: [], answer: undefined, questions: [], textDocuments: [], shownDocuments: [], progressBars: 0, watchers: new Map() };
 const vscode = {
   Disposable: class { dispose() {} },
   EventEmitter,
@@ -42,10 +42,12 @@ const vscode = {
   RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
   Uri,
   Range,
+  MarkdownString: class { constructor(value) { this.value = value; } },
   CommentMode: { Editing: 0, Preview: 1 },
   CommentThreadCollapsibleState: { Collapsed: 0, Expanded: 1 },
   CommentThreadState: { Unresolved: 0, Resolved: 1 },
   commands: { executeCommand: async (...args) => { host.commands.push(args); } },
+  env: { clipboard: { writeText: async (text) => { host.clipboard = text; } } },
   extensions: {
     getExtension: () => ({
       isActive: true,
@@ -60,6 +62,7 @@ const vscode = {
   },
   window: {
     activeTextEditor: undefined,
+    showTextDocument: async (uri) => { host.shownDocuments.push(uri); },
     showErrorMessage: async (message) => { host.errors.push(message); },
     showInformationMessage: async (message) => { host.questions.push(message); },
     showWarningMessage: async (message, options) => {
@@ -81,11 +84,12 @@ const vscode = {
     showQuickPick: async () => undefined,
   },
   workspace: {
-    get workspaceFolders() { return [{ name: 'test', uri: Uri.file(host.root) }]; },
+    get workspaceFolders() { return (host.folders ?? [host.root]).map((folder) => ({ name: 'test', uri: Uri.file(folder) })); },
     getWorkspaceFolder: () => undefined,
-    createFileSystemWatcher: () => {
-      host.fileChanged = new EventEmitter();
-      const { event } = host.fileChanged;
+    createFileSystemWatcher: ({ pattern }) => {
+      const fileChanged = new EventEmitter();
+      host.watchers.set(pattern, fileChanged);
+      const { event } = fileChanged;
       return { onDidChange: event, onDidCreate: () => {}, onDidDelete: () => {}, dispose() {} };
     },
     get textDocuments() { return host.textDocuments; },

@@ -1,8 +1,8 @@
 import * as vscode from 'vscode';
 import { ChangeReviewViewProvider, viewId } from './vscode/reviewProvider';
 import { ReviewCommentController } from './vscode/reviewComments';
-import { registerReviewCommentTools } from './vscode/reviewCommentTools';
 import { diffScheme, ReviewDocuments } from './vscode/reviewDocuments';
+import { CommentFiles } from './storage/commentFiles';
 import { ReviewStorage } from './storage/reviewStorage';
 
 function registerCommentCommand<T>(
@@ -27,18 +27,18 @@ export function activate(context: vscode.ExtensionContext): void {
     'Review Git Changes',
   );
   const storage = new ReviewStorage(context.workspaceState, context.globalState);
+  const commentFiles = new CommentFiles();
   const comments = new ReviewCommentController(
-    storage,
+    commentFiles,
     nativeCommentController,
     () => provider.refreshComments(),
   );
   const documents = new ReviewDocuments(
     comments,
-    storage,
+    commentFiles,
     (target) => provider.loadReview(target),
   );
-  provider = new ChangeReviewViewProvider(context, comments, storage, documents);
-  registerReviewCommentTools(context, provider);
+  provider = new ChangeReviewViewProvider(context, comments, commentFiles, storage, documents);
 
   context.subscriptions.push(
     provider,
@@ -52,14 +52,6 @@ export function activate(context: vscode.ExtensionContext): void {
       () => provider.toggleViewConfigMenu(),
     ),
     registerCommentCommand(
-      'reviewGitChanges.deleteReviewComments',
-      () => provider.deleteComments('review'),
-    ),
-    registerCommentCommand(
-      'reviewGitChanges.deleteWorkspaceComments',
-      () => provider.deleteComments('workspace'),
-    ),
-    registerCommentCommand(
       'reviewGitChanges.createComment',
       (reply: vscode.CommentReply) => comments.addComment(reply),
     ),
@@ -68,25 +60,12 @@ export function activate(context: vscode.ExtensionContext): void {
       (reply: vscode.CommentReply) => comments.addComment(reply),
     ),
     registerCommentCommand(
-      'reviewGitChanges.resolveComment',
-      (thread: vscode.CommentThread) => comments.setResolved(thread, true),
+      'reviewGitChanges.copyCommentPath',
+      (thread: vscode.CommentThread) => comments.copyPath(thread),
     ),
     registerCommentCommand(
-      'reviewGitChanges.reopenComment',
-      (thread: vscode.CommentThread) => comments.setResolved(thread, false),
-    ),
-    registerCommentCommand(
-      'reviewGitChanges.deleteThread',
-      async (thread: vscode.CommentThread) => {
-        const confirmation = await vscode.window.showWarningMessage(
-          'Delete this thread?',
-          { modal: true },
-          'Delete',
-        );
-        if (confirmation === 'Delete') {
-          await comments.deleteThread(thread);
-        }
-      },
+      'reviewGitChanges.deleteComment',
+      (thread: vscode.CommentThread) => comments.delete(thread),
     ),
     registerCommentCommand(
       'reviewGitChanges.editComment',
