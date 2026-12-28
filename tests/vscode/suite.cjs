@@ -64,7 +64,7 @@ const tests = {
         && ${comments}[1].querySelector('.comment-body code')?.textContent === 'this'`));
 
     // Clicking it would replace what the user has on the clipboard.
-    await waitFor('the path can be copied', () => user('evaluateInWindow', `Boolean(document.querySelector('.review-widget .head .codicon-copy'))`));
+    await waitFor('the path can be copied', () => user('evaluateInWindow', `Boolean(document.querySelector('.review-widget .head .codicon-link'))`));
 
     await user('evaluateInWindow', `${comments}[0].querySelector('.codicon-edit').click() ?? true`);
     await waitFor('the comment can be edited', async () => (await user('getFocusedComment'))?.startsWith('First'));

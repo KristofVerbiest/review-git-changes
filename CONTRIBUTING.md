@@ -39,7 +39,7 @@ change by hand:
 1. Open **Review Git Changes** and select a changed file.
 2. Add a comment from the diff editor's gutter, reply to it, and edit it. Check that the number of comments in the
    file tree changes, and that `.review-git-changes/comments/` has a file for it.
-3. Click the copy icon of the comment, and ask an agent to respond to the path that you paste. Check that its
+3. Click the link icon of the comment, and ask an agent to respond to the path that you paste. Check that its
    reply appears in the diff, and that the view counts it as answered. Reopen the diff, check that the comments are
    still there, delete them, and undo that in the view.
    Close the diffs, and click the line about comments: the Comments panel should still list them.

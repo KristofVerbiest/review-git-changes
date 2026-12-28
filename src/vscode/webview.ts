@@ -64,7 +64,7 @@ export function getWebviewHtml(
   <div id="comments" role="status">
     <div id="review-comments" hidden>
       <button class="comment-text" type="button"></button>
-      <button class="icon-button" type="button" title="Copy Path of All Comments" aria-label="Copy Path of All Comments"><span class="codicon codicon-copy" aria-hidden="true"></span></button>
+      <button class="icon-button" type="button" title="Copy Path of All Comments" aria-label="Copy Path of All Comments"><span class="codicon codicon-link" aria-hidden="true"></span></button>
       <button class="icon-button" type="button" title="Delete All" aria-label="Delete All"><span class="codicon codicon-trash" aria-hidden="true"></span></button>
     </div>
     <div id="other-comments" hidden>

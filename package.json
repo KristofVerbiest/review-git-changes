@@ -55,7 +55,7 @@
       {
         "command": "reviewGitChanges.copyCommentPath",
         "title": "Copy Path",
-        "icon": "$(copy)"
+        "icon": "$(link)"
       },
       {
         "command": "reviewGitChanges.deleteComment",
