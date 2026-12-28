@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /** The folder in the root of a repository with all files of this extension. */
@@ -7,26 +7,18 @@ export const extensionFolder = '.review-git-changes';
 export const viewConfigFolder = `${extensionFolder}/views`;
 export const viewConfigExtension = '.jsonc';
 
-/** Where view configs can be. Version 0.5.5 and older created them in the last one. */
-const searchedFolders = [viewConfigFolder, extensionFolder];
-
 /** Returns the names of the view configs in a repository. */
 export async function listViewConfigs(repositoryPath: string): Promise<string[]> {
-  const files = await Promise.all(searchedFolders.map((folder) =>
-    ignoreMissing(readdir(path.join(repositoryPath, folder)))));
-  const names = files
-    .flatMap((found) => found ?? [])
+  const files = await ignoreMissing(readdir(path.join(repositoryPath, viewConfigFolder))) ?? [];
+  return files
     .filter((file) => file.endsWith(viewConfigExtension))
-    .map((file) => file.slice(0, -viewConfigExtension.length));
-  return [...new Set(names)].sort((left, right) => left.localeCompare(right));
+    .map((file) => file.slice(0, -viewConfigExtension.length))
+    .sort((left, right) => left.localeCompare(right));
 }
 
 /** Returns the text of a view config, or undefined when it does not exist. */
-export async function readViewConfig(
-  repositoryPath: string,
-  name: string,
-): Promise<string | undefined> {
-  return ignoreMissing(readFile(await findViewConfig(repositoryPath, name), 'utf8'));
+export function readViewConfig(repositoryPath: string, name: string): Promise<string | undefined> {
+  return ignoreMissing(readFile(getViewConfigPath(repositoryPath, name), 'utf8'));
 }
 
 /** Creates a view config. Rejects when it already exists. */
@@ -36,22 +28,11 @@ export async function createViewConfig(
   text: string,
 ): Promise<void> {
   await mkdir(path.join(repositoryPath, viewConfigFolder), { recursive: true });
-  await writeFile(getPath(repositoryPath, viewConfigFolder, name), text, { flag: 'wx' });
+  await writeFile(getViewConfigPath(repositoryPath, name), text, { flag: 'wx' });
 }
 
-/** Returns the full path of a view config. When it does not exist, that is where it would be. */
-export async function findViewConfig(repositoryPath: string, name: string): Promise<string> {
-  for (const folder of searchedFolders) {
-    const filePath = getPath(repositoryPath, folder, name);
-    if (await ignoreMissing(stat(filePath))) {
-      return filePath;
-    }
-  }
-  return getPath(repositoryPath, viewConfigFolder, name);
-}
-
-function getPath(repositoryPath: string, folder: string, name: string): string {
-  return path.join(repositoryPath, folder, `${name}${viewConfigExtension}`);
+export function getViewConfigPath(repositoryPath: string, name: string): string {
+  return path.join(repositoryPath, viewConfigFolder, `${name}${viewConfigExtension}`);
 }
 
 /** Adds a number to a name when it is taken. */

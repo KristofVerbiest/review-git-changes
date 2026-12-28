@@ -1,16 +1,13 @@
-import path from 'node:path';
 import * as vscode from 'vscode';
 import { exampleViewConfig, parseViewConfig, type GroupRule } from '../core/viewConfig';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import {
   createViewConfig,
-  extensionFolder,
-  findViewConfig,
   getFreeName,
   getNameProblem,
+  getViewConfigPath,
   listViewConfigs,
   readViewConfig,
-  viewConfigExtension,
   viewConfigFolder,
 } from '../storage/viewConfigFiles';
 import { watchFiles } from './fileWatcher';
@@ -59,17 +56,15 @@ export class ViewConfigs {
 
   /** Calls back when a view config was saved, added or deleted, also when Git ignores it. */
   watch(repositoryPath: string, onDidChange: () => void): vscode.Disposable {
-    // Everything in the folder, because deleting that is not reported for each file in it.
-    const folder = path.posix.basename(viewConfigFolder);
-    const pattern = `${extensionFolder}/{*${viewConfigExtension},${folder}/**}`;
-    return watchFiles(repositoryPath, pattern, onDidChange);
+    // Everything in it, because deleting the folder is not reported for each file in it.
+    return watchFiles(repositoryPath, `${viewConfigFolder}/**`, onDidChange);
   }
 
   /** Opens the file of a view config in the editor. */
   async open(repositoryPath: string, name: string): Promise<void> {
     await vscode.commands.executeCommand(
       'vscode.open',
-      vscode.Uri.file(await findViewConfig(repositoryPath, name)),
+      vscode.Uri.file(getViewConfigPath(repositoryPath, name)),
     );
   }
 }

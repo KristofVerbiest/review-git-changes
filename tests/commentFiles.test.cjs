@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } = require('node:fs');
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
@@ -50,24 +50,16 @@ test('has a folder for each branch, but believes what the file says', async (t) 
     files.getThreads(root).map(({ branch }) => branch).sort(),
     [...Object.keys(branches), undefined].sort(),
   );
-
-  // Where version 0.5.5 and older created them.
-  renameSync(path.join(folder, 'branch-aux', 'cart.ts-17.md'), path.join(folder, 'cart.ts-17.md'));
-  await files.load(root);
-  assert.equal(files.getThreads(root).find(({ id }) => id === 'cart.ts-17').branch, 'aux');
-  await files.update(root, 'cart.ts-17', (thread) => thread);
-  await files.remove(root, ['cart.ts-17']);
-  assert.equal(existsSync(path.join(folder, 'cart.ts-17.md')), false);
 });
 
 test('gives an agent the folder of a branch, unless it has other comments too', () => {
-  const threads = ['a/x-1', 'a/x-2', 'b/x-1', 'b/x-2', 'x-1'].map((id) => ({ id }));
+  const threads = ['a/x-1', 'a/x-2', 'b/x-1', 'b/x-2'].map((id) => ({ id }));
   const getPaths = (...included) =>
     getPathsForAgent(threads.filter(({ id }) => included.includes(id)), threads)
       .map((file) => file.replace('.review-git-changes/comments/', ''));
   assert.deepEqual(getPaths('a/x-1', 'a/x-2'), ['a']);
   assert.deepEqual(getPaths('a/x-1', 'a/x-2', 'b/x-2'), ['a', 'b/x-2.md']);
-  assert.deepEqual(getPaths('a/x-1', 'x-1'), ['a/x-1.md', 'x-1.md']);
+  assert.deepEqual(getPaths('a/x-1'), ['a/x-1.md']);
   assert.deepEqual(getPaths(), []);
 });
 
@@ -83,10 +75,10 @@ test('loads what others wrote, and says whether something changed', async (t) =>
   await other.load(root);
   assert.deepEqual(other.getThreads(root), files.getThreads(root));
 
-  writeFileSync(path.join(folder, 'notes.md'), 'My notes');
+  writeFileSync(path.join(folder, 'main', 'notes.md'), 'My notes');
   writeFileSync(path.join(folder, 'notes.txt'), 'Something else');
   assert.equal(await files.load(root), true);
-  assert.deepEqual(files.getUnreadable(root), ['.review-git-changes/comments/notes.md']);
+  assert.deepEqual(files.getUnreadable(root), ['.review-git-changes/comments/main/notes.md']);
   assert.deepEqual(ids(files, root), [id]);
 
   rmSync(path.join(folder, `${id}.md`));

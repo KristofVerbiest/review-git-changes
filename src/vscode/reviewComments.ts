@@ -7,7 +7,12 @@ import {
 } from '../core/commentFile';
 import { createAnchor, isAnchorAt, moveLine, splitLines, type TextEdit } from '../core/threadAnchor';
 import type { ThreadPlacement } from '../review/threadPlacement';
-import { getBranchPath, getCommentPath, getPathsForAgent, type CommentFiles } from '../storage/commentFiles';
+import {
+  getCommentPath,
+  getPathsForAgent,
+  getThreadFolder,
+  type CommentFiles,
+} from '../storage/commentFiles';
 
 /** Which stored thread is meant. An ID is only unique in its repository. */
 interface ThreadReference {
@@ -218,7 +223,7 @@ export class ReviewCommentController implements vscode.Disposable {
   /** Shows where the files of threads are, so that the user can look at them and delete them. */
   async showFiles(repositoryPath: string, threads: readonly CommentThread[]): Promise<void> {
     if (threads.length > 0) {
-      const relativePath = getBranchPath(threads[0].id);
+      const relativePath = getThreadFolder(threads[0].id);
       await revealPath(vscode.Uri.file(path.join(repositoryPath, relativePath)));
     }
   }

@@ -34,8 +34,7 @@ interface RemovedFile {
 /**
  * The comment threads of repositories. People and agents can change the files too, so a file is
  * read again just before it is changed. The ID of a thread is the path of its file in the folder
- * with comments, such as `feature-cart/cart.ts-17`. Files directly in that folder count too, because
- * version 0.5.5 and older created them there. The file says what the branch is, not the folder.
+ * with comments, such as `feature-cart/cart.ts-17`. The file says what the branch is, not the folder.
  */
 export class CommentFiles {
   private readonly loaded = new Map<string, LoadedComments>();
@@ -184,10 +183,9 @@ export function getCommentPath(id: string): string {
   return `${commentFolder}/${id}${commentExtension}`;
 }
 
-/** Returns the path in the repository of the folder of a branch, or of the file if it is in none. */
-export function getBranchPath(id: string): string {
-  const folder = path.posix.dirname(id);
-  return folder === '.' ? getCommentPath(id) : `${commentFolder}/${folder}`;
+/** Returns the path in the repository of the folder that the file of a thread is in. */
+export function getThreadFolder(id: string): string {
+  return `${commentFolder}/${path.posix.dirname(id)}`;
 }
 
 /**
@@ -203,34 +201,27 @@ export function getPathsForAgent(
     all.filter(({ id }) => !includedIds.has(id)).map(({ id }) => path.posix.dirname(id)),
   );
   return [...new Set(included.map(({ id }) => {
-    return partialFolders.has(path.posix.dirname(id)) ? getCommentPath(id) : getBranchPath(id);
+    return partialFolders.has(path.posix.dirname(id)) ? getCommentPath(id) : getThreadFolder(id);
   }))];
 }
 
 async function readComments(repositoryPath: string): Promise<LoadedComments> {
+  const folder = path.join(repositoryPath, commentFolder);
+  let files: string[];
+  try {
+    files = await ignoreMissing(readdir(folder, { recursive: true })) ?? [];
+  } catch {
+    return { threads: [], unreadable: [commentFolder] };
+  }
   const threads: CommentThread[] = [];
   const unreadable: string[] = [];
-  const ids: string[] = [];
-  const folders = [''];
-  for (const folder of folders) {
-    const folderPath = path.posix.join(commentFolder, folder);
-    try {
-      const entries = await ignoreMissing(
-        readdir(path.join(repositoryPath, folderPath), { withFileTypes: true }),
-      ) ?? [];
-      for (const entry of entries) {
-        if (entry.isDirectory()) {
-          // There are no folders in the folder of a branch.
-          folders.push(...folder ? [] : [entry.name]);
-        } else if (entry.name.endsWith(commentExtension)) {
-          ids.push(path.posix.join(folder, entry.name.slice(0, -commentExtension.length)));
-        }
-      }
-    } catch {
-      unreadable.push(folderPath);
-    }
-  }
-  for (const id of ids.sort(compareNames)) {
+  const ids = files
+    .map((file) => file.split(path.sep))
+    // Only files in the folder of a branch. The name of such a folder can also end with `.md`.
+    .filter((parts) => parts.length === 2 && parts[1].endsWith(commentExtension))
+    .map((parts) => parts.join('/').slice(0, -commentExtension.length))
+    .sort(compareNames);
+  for (const id of ids) {
     // A file that was deleted in the meantime is left out.
     const text = await ignoreMissing(readFile(getFilePath(repositoryPath, id), 'utf8'))
       .catch(() => '');
@@ -279,11 +270,9 @@ async function createFolder(repositoryPath: string): Promise<void> {
 
 /** Failing to clean up is not a problem: Git ignores the folder. */
 async function removeEmptyFolders(repositoryPath: string, ids: readonly string[]): Promise<void> {
-  for (const branchFolder of new Set(ids.map((id) => path.posix.dirname(id)))) {
-    if (branchFolder !== '.') {
-      // This fails when something is left in it, which is what should happen.
-      await rmdir(path.join(repositoryPath, commentFolder, branchFolder)).catch(() => undefined);
-    }
+  for (const branchFolder of new Set(ids.map(getThreadFolder))) {
+    // This fails when something is left in it, which is what should happen.
+    await rmdir(path.join(repositoryPath, branchFolder)).catch(() => undefined);
   }
   const folder = path.join(repositoryPath, commentFolder);
   const ignorePath = path.join(folder, ignoreFile);

@@ -15,7 +15,7 @@ import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renam
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
 import type { CommentThread } from '../core/commentFile';
-import { commentExtension, commentFolder, type CommentFiles } from '../storage/commentFiles';
+import { commentFolder, type CommentFiles } from '../storage/commentFiles';
 import type { ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import {
@@ -668,7 +668,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       unreadable: this.commentFiles.getUnreadable(this.rootPath).map((unreadablePath) => ({
         path: unreadablePath,
         name: path.posix.basename(unreadablePath),
-        canOpen: unreadablePath.endsWith(commentExtension),
+        canOpen: unreadablePath !== commentFolder,
       })),
       deleted: describeDeleted(this.commentFiles.getLastRemoved(this.rootPath)),
     };

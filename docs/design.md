@@ -352,8 +352,6 @@ sequenceDiagram
 
 - View configs are in `.review-git-changes/views/`. The extension creates one when the user asks for it, and never
   changes it afterwards.
-- Version 0.5.5 and older stored view configs in `.review-git-changes/`, and comments directly in the folder with
-  comments. Both are still read there, and never moved, because people share view configs.
 - The folder with comments has its own `.gitignore`, so Git ignores it and the user's own files do not change. It is
   created with the first comment, and deleted with the last one.
 - Data in VS Code storage has a version. Data from a newer version is refused, not overwritten.

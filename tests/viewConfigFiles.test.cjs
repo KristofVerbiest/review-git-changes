@@ -11,15 +11,13 @@ const {
 } = require('../out/storage/viewConfigFiles.js');
 const { createRepository } = require('./helpers/gitRepository.cjs');
 
-test('lists only the view configs, by name, also where older versions created them', async (t) => {
+test('lists only the view configs, by name', async (t) => {
   const { root, write } = createRepository(t);
   assert.deepEqual(await listViewConfigs(root), []);
-  for (const file of ['views/b.jsonc', 'views/A view.jsonc', 'views/notes.md', 'views/deep/c.jsonc', 'b.jsonc', 'old.jsonc']) {
-    write(`.review-git-changes/${file}`, file);
+  for (const file of ['b.jsonc', 'A view.jsonc', 'notes.md', 'deep/c.jsonc']) {
+    write(`.review-git-changes/views/${file}`, '');
   }
-  assert.deepEqual(await listViewConfigs(root), ['A view', 'b', 'old']);
-  assert.equal(await readViewConfig(root, 'b'), 'views/b.jsonc');
-  assert.equal(await readViewConfig(root, 'old'), 'old.jsonc');
+  assert.deepEqual(await listViewConfigs(root), ['A view', 'b']);
 });
 
 test('creates a view config and its folder, but never overwrites one', async (t) => {
