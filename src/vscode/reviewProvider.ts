@@ -314,7 +314,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       nodes.push({
         kind: 'comments',
         id: 'comments:other-files',
-        label: 'Unchanged files with comments',
+        label: 'Unchanged files with open comments',
         children: this.serializeNodes(commentedFiles, review, placements),
       });
     }
