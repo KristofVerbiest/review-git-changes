@@ -1,5 +1,6 @@
 # Contributing
 
+- [Product principles](docs/principles.md): what we think makes this a good extension.
 - [Design](docs/design.md): how the extension is built, and why.
 - [Testing strategy](docs/testing.md): what is tested where, and where to add a test.
 - [Releasing](docs/releasing.md): the version policy, and how to publish.
