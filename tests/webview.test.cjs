@@ -790,7 +790,7 @@ test('shows each comment below its file, and those on other files at the end', (
   const rows = [...page.document.querySelectorAll('.file-row, .thread-row')]
     .map((element) => element.querySelector('.file-name, .thread-title').textContent);
   assert.deepEqual(rows, ['a.txt', 'About one', 'About done', 'b.txt', 'About two', 'About three']);
-  assert.equal(page.find(`${threadRow('one')} .thread-place`).textContent, ':3');
+  assert.equal(page.document.querySelector(`${threadRow('one')} .thread-place`), null);
   assert.equal(page.find(`#other-threads ${threadRow('three')} .thread-place`).textContent, 'c.txt:3');
   assert.equal(page.find(`${threadRow('three')} .thread`).title, 'About three\nlib/c.txt:3\nOutdated');
   assert.equal(page.find(`${threadRow('one')} .thread`).title, 'About one\na.txt:3\nAgent replied');

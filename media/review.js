@@ -445,16 +445,17 @@ function createThreadRow({ id, title, path, line, resolved, outdated, hasReply }
   const label = document.createElement('span');
   label.className = 'thread-title';
   label.textContent = title;
-  const place = document.createElement('span');
-  place.className = 'thread-place';
+  button.append(icon, label);
+  // Below its file, a number alone could be taken for a count. The tooltip has the line.
   if (showFile) {
+    const place = document.createElement('span');
+    place.className = 'thread-place';
     const fileName = document.createElement('span');
     fileName.className = 'thread-file';
     fileName.textContent = path.slice(path.lastIndexOf('/') + 1);
-    place.append(fileName);
+    place.append(fileName, ':' + line);
+    button.append(place);
   }
-  place.append(':' + line);
-  button.append(icon, label, place);
 
   const actions = document.createElement('span');
   actions.className = 'thread-actions';
