@@ -2,7 +2,7 @@
 
 Versions with an odd second number, such as 0.5.2, are pre-releases.
 
-## Unreleased
+## 0.5.7 (pre-release) - 2026-12-30
 
 ### Added
 
