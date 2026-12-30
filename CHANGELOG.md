@@ -6,13 +6,14 @@ Versions with an odd second number, such as 0.5.2, are pre-releases.
 
 ### Added
 
-- An AI agent can write new comments, and not only answer yours. Copy the path of the comments with the link icon,
-  also when there are no comments yet, and ask your agent for a review. A `README.md` in the folder tells it how.
+- An AI agent can write new comments, and not only answer yours. Choose **Copy Comments Path for Your Agent**
+  in the **…** menu of the view, and ask your agent for a review. A `README.md` in the folder tells it how.
 - Each comment is listed below its file in the view. Click it to open it in the diff, or use its buttons to copy its path,
   resolve it or delete it. Comments on files that are not changed are listed at the end.
 - Mark a comment as resolved, in the view or in the diff. Its file says so too, so that an agent can skip it.
 - Go to the next or previous comment that is not resolved, with the arrows above the changed files.
 - A comment of an agent can have any title, which is shown in the view.
+- A **Get Started** page explains what you can do. Open it from the **…** menu of the view.
 - You and the agent have your own icons, in the diff and in the view.
 
 ### Changed

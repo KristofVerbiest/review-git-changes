@@ -232,7 +232,7 @@ test('deletes all comments, also of files that are not in the review, and undoes
   commitAll('First');
   const view = await openView(t, root);
   const { type, ...nothing } = view.shown.comments;
-  assert.deepEqual(nothing, { review: { text: '0 comments', isEmpty: true, hasUnresolved: false }, switched: undefined, unreadable: [], deleted: undefined });
+  assert.deepEqual(nothing, { review: undefined, switched: undefined, unreadable: [], deleted: undefined });
 
   view.send({ type: 'mode', mode: 'branch' });
   await view.waitFor(() => view.files().length === 1, 'the branch is shown');
@@ -243,7 +243,7 @@ test('deletes all comments, also of files that are not in the review, and undoes
   assert.equal(view.shown.comments.review.text, '2 comments');
 
   view.send({ type: 'deleteAll' });
-  await view.waitFor(() => view.shown.comments.review.isEmpty, 'the comments are deleted');
+  await view.waitFor(() => !view.shown.comments.review, 'the comments are deleted');
   assert.deepEqual(view.commentFiles.getThreads(root), []);
   assert.deepEqual(view.shown.comments.deleted, { text: '2 comments deleted.', details: 'a.txt-2\na.txt-3' });
 
@@ -273,7 +273,7 @@ test('says that comments may be out of context after a switch, until that is dis
   git('switch', '-q', 'main');
   await refresh(view, () => view.shown.comments.switched, 'the switch back is noticed');
   view.send({ type: 'deleteAll' });
-  await view.waitFor(() => view.shown.comments.review.isEmpty && !view.shown.comments.switched, 'nothing is left to say');
+  await view.waitFor(() => !view.shown.comments.review && !view.shown.comments.switched, 'nothing is left to say');
   assert.deepEqual(view.errors, []);
 });
 
@@ -430,8 +430,9 @@ test('copies a path that an agent can use in the folder that is open', async (t)
 test('an agent that only gets the path of the folder can write the first comment', async (t) => {
   const { root } = createChangedRepository(t);
   const view = await openView(t, root);
-  view.send({ type: 'copyCommentsPath' });
-  await view.waitFor(() => view.copied() === '`.review-git-changes/comments/`', 'the path is copied');
+  assert.equal(view.shown.comments.review, undefined, 'the view says nothing about comments yet');
+  await view.provider.copyCommentsPath();
+  assert.equal(view.copied(), '`.review-git-changes/comments/`');
   assert.match(readFileSync(commentPath(root, 'README.md'), 'utf8'), /Write a new comment/);
 
   writeFileSync(commentPath(root, 'a.txt-2.md'), '# A *problem*\n\nFile: a.txt:2\n\n```\ngamma problem\n```\n\n## Agent\n\nIs this a *problem*?\n');

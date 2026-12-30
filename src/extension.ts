@@ -52,6 +52,13 @@ export function activate(context: vscode.ExtensionContext): void {
       'reviewGitChanges.toggleViewConfigMenu',
       () => provider.toggleViewConfigMenu(),
     ),
+    registerCommentCommand('reviewGitChanges.copyCommentsPath', () => provider.copyCommentsPath()),
+    vscode.commands.registerCommand('reviewGitChanges.getStarted', () =>
+      vscode.commands.executeCommand(
+        'workbench.action.openWalkthrough',
+        `${context.extension.id}#getStarted`,
+        false,
+      )),
     registerCommentCommand(
       'reviewGitChanges.createComment',
       (reply: vscode.CommentReply) => comments.addComment(reply),

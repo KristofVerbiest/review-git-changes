@@ -78,8 +78,8 @@ who wrote last: you or the agent.
 
 <img src="docs/images/agent-reply.png" alt="A comment in the diff, with the reply of an agent" width="514">
 
-An agent can also write comments itself. Copy the path with the same link icon above the changed files, also when
-there are no comments yet, and ask for example: *Review the changes in this branch, and write your comments in*
+An agent can also write comments itself. Choose **Copy Comments Path for Your Agent** in the **…** menu of the
+view, and ask for example: *Review the changes in this branch, and write your comments in*
 `.review-git-changes/comments/`. A `README.md` in that folder tells the agent how.
 
 ## Go through the comments

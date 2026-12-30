@@ -340,8 +340,8 @@ sequenceDiagram
 - The user copies the path of a comment file, or of the folder with all comments, and pastes it in the chat with an
   agent. The extension does not know whether an agent is working on it.
 - An agent can also add a file with a new comment, for example when the user asks it for a first review. The guide in
-  the folder says how. Copying the path of the folder creates it when it is missing, so the view also shows the number
-  of comments when there are none.
+  the folder says how. Copying the path of the folder creates it when it is missing. The menu of
+  the view can do that too, because the view says nothing about comments when there are none.
 - The extension does not rewrite the file of an agent when it reads it, but only when the user replies or resolves it.
 - The file of a resolved thread says so, so that an agent that reads the whole folder can skip it.
 
@@ -375,6 +375,9 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
 
 - **Use a webview instead of a native tree.** The view needs its own layout, such as a list of branches
   that can be searched. The cost is a separate script and messages, which are type-checked on both sides.
+
+- **Explain the extension on a Get Started page of VS Code.** People know it from other extensions, and the view stays free
+  of help. VS Code opens it once after installing, which is because of something that the user just did.
 
 ### Choosing what to review
 
@@ -421,6 +424,8 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   explanation. This goes against leaving the user's work alone, because the extension writes in their folder. It
   is worth it because it only happens when the user comments, and Git does not see it. Inside `.git` it would be
   more hidden, but many agents cannot write there.
+- **Say nothing about comments when there are none.** Someone who does not comment then notices nothing of it. The cost is
+  that asking an agent for the first comments is only in the menu and on the Get Started page.
 - **Copy a path, not a prompt.** The user decides what the agent does, for example to answer without changing
   code. How to answer is in the file, and how to write a comment is in the guide in the folder.
 - **Keep the folder and its guide after the last comment.** Agents may remember where the guide is. The cost is a small

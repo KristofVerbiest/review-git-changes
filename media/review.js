@@ -1162,13 +1162,8 @@ workspaceNotice.querySelector('button')?.addEventListener('click', () => {
 function showComments({ review, switched, unreadable, deleted }) {
   const focused = comments.contains(document.activeElement) ? document.activeElement : null;
   showCommentLine(reviewComments, review);
-  reviewComments.classList.toggle('empty', Boolean(review?.isEmpty));
-  for (const [title, isHidden] of /** @type {const} */ ([
-    ['Previous Comment', !review?.hasUnresolved],
-    ['Next Comment', !review?.hasUnresolved],
-    ['Delete All', Boolean(review?.isEmpty)],
-  ])) {
-    /** @type {HTMLElement} */ (reviewComments.querySelector('[title="' + title + '"]')).hidden = isHidden;
+  for (const title of ['Previous Comment', 'Next Comment']) {
+    /** @type {HTMLElement} */ (reviewComments.querySelector('[title="' + title + '"]')).hidden = !review?.hasUnresolved;
   }
   showCommentLine(switchedComments, switched, false);
   showCommentLine(deletedComments, deleted);

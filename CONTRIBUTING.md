@@ -45,7 +45,7 @@ change by hand:
    Close the diffs, and go through the comments with the arrows above the files. Close a comment in the diff, and
    check that a click on its row opens it again.
    Review another branch, and check that the view says that the comments may be about another branch. Dismiss that.
-4. Delete all comments, click the link icon next to "0 comments", and ask an agent to review the changes and write its
+4. Delete all comments, choose "Copy Comments Path for Your Agent" in the menu of the view, and ask an agent to review the changes and write its
    comments in the path that you paste. Check that they appear at the right lines, and reply to one.
 5. Open a changed, an added and a deleted image. Check that both sides are shown, and that the side where the
    image does not exist is empty.

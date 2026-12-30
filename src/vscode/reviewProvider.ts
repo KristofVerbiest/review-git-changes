@@ -47,6 +47,7 @@ import {
 export const viewId = 'reviewGitChanges.changes';
 const refreshDebounceMilliseconds = 300;
 const editorTimeoutMilliseconds = 2000;
+const statusMessageMilliseconds = 3000;
 const allChangesLabel = 'All changes';
 
 export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
@@ -474,6 +475,16 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     await this.view?.webview.postMessage(message);
   }
 
+  /** Lets the user ask an agent for the first comments, when the view does not say anything about them yet. */
+  async copyCommentsPath(): Promise<void> {
+    await this.openSession();
+    if (!this.session) {
+      throw new Error(this.openingMessage || 'No Git repository open');
+    }
+    await this.comments.copyFolderPath(this.rootPath);
+    vscode.window.setStatusBarMessage('Path of the comments copied', statusMessageMilliseconds);
+  }
+
   private applyViewConfigs(session: ReviewSession, loaded: LoadedViewConfigs): void {
     this.loadedViewConfigs = loaded;
     session.setGroupRules(loaded.groups);
@@ -730,12 +741,9 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
 
   private describeComments(): ViewComments {
     const threads = this.commentFiles.getThreads(this.rootPath);
-    const state = this.session?.state;
-    // Comments are also counted without a review, such as for a branch without a base.
-    const isCounted = threads.length > 0 || state?.review !== undefined || state?.loading === true;
     return {
       type: 'comments',
-      review: isCounted ? describeReviewComments(threads) : undefined,
+      review: describeReviewComments(threads),
       switched: this.session?.hasSwitchedWithComments ? describeSwitch() : undefined,
       unreadable: this.commentFiles.getUnreadable(this.rootPath).map((unreadablePath) => ({
         path: unreadablePath,

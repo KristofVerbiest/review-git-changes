@@ -219,10 +219,20 @@ const tests = {
 
     // Deleting the folder is noticed too.
     rmSync(folder, { recursive: true });
-    await waitFor('no comments are counted', shows('0 comments'));
+    await waitFor('nothing is said about comments', () => user('evaluateInView', `view.querySelector('#review-comments').hidden`));
     mkdirSync(folder, { recursive: true });
     writeFileSync(source, text);
     await waitFor('the first comment is counted again', shows('1 comment'));
+  },
+
+  async 'the Get Started page opens, with its steps and pictures'() {
+    await vscode.commands.executeCommand('reviewGitChanges.getStarted');
+    const page = `document.querySelector('.gettingStartedContainer')`;
+    await waitFor('the steps are shown', () => user('evaluateInWindow',
+      `${page}?.querySelectorAll('.getting-started-step').length === 5 && ${page}.textContent.includes('Work with an AI agent')`));
+    await waitFor('the picture is shown', () => user('evaluateInWindow',
+      `[...${page}.querySelectorAll('.getting-started-media img')].some((image) => image.naturalWidth > 0)`));
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
   },
 
   async 'the review follows a checkout'() {

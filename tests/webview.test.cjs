@@ -690,7 +690,7 @@ test('says how the workspace differs, and offers the local changes when these ar
 const noComments = { type: 'comments', unreadable: [] };
 const allComments = {
   ...noComments,
-  review: { text: '3 comments, 1 resolved', isEmpty: false, hasUnresolved: true },
+  review: { text: '3 comments, 1 resolved', hasUnresolved: true },
   switched: { text: 'May be about another branch.', details: 'You switched.' },
   deleted: { text: '1 comment deleted.', details: 'a.ts-1' },
 };
@@ -730,19 +730,9 @@ test('the lines about comments copy, delete and undo, once for a double click', 
   ]);
 });
 
-test('without comments, the path can be copied but there is nothing to delete', (t) => {
-  const page = openPage(t);
-  page.receive({ ...noComments, review: { text: '0 comments', isEmpty: true, hasUnresolved: false } });
-  assert.equal(page.find('#review-comments').hidden, false);
-  assert.equal(page.find('#review-comments [title="Delete All"]').hidden, true);
-  assert.equal(page.find('#review-comments [title="Copy Path for Your Agent"]').hidden, false);
-  page.receive(allComments);
-  assert.equal(page.find('#review-comments [title="Delete All"]').hidden, false);
-});
-
 test('the focus goes to Undo when its button disappears, but is not taken from elsewhere', (t) => {
   const page = openPage(t);
-  const withoutReview = { ...allComments, review: { text: '0 comments', isEmpty: true, hasUnresolved: false } };
+  const withoutReview = { ...allComments, review: undefined };
   page.receive(allComments);
   page.find('#mode').focus();
   page.receive(withoutReview);
@@ -841,7 +831,7 @@ test('next and previous go through the comments that are not resolved, also in c
   page.takeSent();
   assert.equal(go('Previous'), 'openThread one');
 
-  page.receive({ ...allComments, review: { text: '1 comment, 1 resolved', isEmpty: false, hasUnresolved: false } });
+  page.receive({ ...allComments, review: { text: '1 comment, 1 resolved', hasUnresolved: false } });
   assert.equal(page.find('#review-comments [title="Next Comment"]').hidden, true);
 });
 

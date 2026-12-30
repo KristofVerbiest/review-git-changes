@@ -8,19 +8,19 @@ export interface CommentLine {
 }
 
 export interface CommentCount extends CommentLine {
-  /** True when there are no comments, and so nothing to delete. */
-  readonly isEmpty: boolean;
   /** True when there are comments to go through, which are the ones that are not resolved. */
   readonly hasUnresolved: boolean;
 }
 
-/** Counts the comments, and those that the user marked as resolved. */
-export function describeReviewComments(threads: readonly CommentThread[]): CommentCount {
+/** Counts the comments, and those that the user marked as resolved. Says nothing without comments. */
+export function describeReviewComments(threads: readonly CommentThread[]): CommentCount | undefined {
+  if (threads.length === 0) {
+    return undefined;
+  }
   const resolved = threads.filter((thread) => thread.resolved).length;
   const text = countComments(threads.length);
   return {
     text: resolved > 0 ? `${text}, ${resolved} resolved` : text,
-    isEmpty: threads.length === 0,
     hasUnresolved: resolved < threads.length,
   };
 }

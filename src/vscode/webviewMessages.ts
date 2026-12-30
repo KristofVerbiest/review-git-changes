@@ -51,8 +51,8 @@ export interface ViewStatus {
 export interface ViewComments {
   readonly type: 'comments';
   /**
-   * The comments in the repository, which all belong to the review. Also there when there are none,
-   * to ask an agent for the first ones.
+   * The comments in the repository, which all belong to the review. Not there when there are none, so
+   * that people who do not comment notice nothing of it.
    */
   readonly review?: CommentCount;
   /** Says that the review switched to another branch while there were comments. */

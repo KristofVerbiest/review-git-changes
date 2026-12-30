@@ -90,6 +90,7 @@ const vscode = {
       host.inputs.push(options);
       return host.input === undefined ? options.value : host.input;
     },
+    setStatusBarMessage: () => ({ dispose() {} }),
     showQuickPick: async () => undefined,
   },
   workspace: {
