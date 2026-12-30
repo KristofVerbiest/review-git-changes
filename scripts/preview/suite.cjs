@@ -64,6 +64,7 @@ const steps = {
     await receive({ type: 'status', message: '' });
     await receive(someComments);
     await capture('comments.png');
+    await receive(uncommitted);
     await receive({ ...someComments, switched: allComments.switched });
     await capture('comments-switched.png');
     await receive({ type: 'status', message: '"main" and "unrelated-history" have no common history' });

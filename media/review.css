@@ -1,4 +1,4 @@
-body { color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 0 8px; }
+body { --card-line: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 18%, transparent)); color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 0 8px; }
 select, #target-branch { box-sizing: border-box; min-width: 0; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border); padding: 4px; }
 #controls { position: relative; z-index: 3; display: flex; gap: 4px; margin-top: 6px; }
 /* At the top of the view, below its icon in the title bar. */
@@ -56,12 +56,15 @@ select, #target-branch { box-sizing: border-box; min-width: 0; color: var(--vsco
 .link:hover { text-decoration: underline; }
 .link:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 #warning, #invalid-view-config { margin-top: 6px; color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
-#workspace-notice { display: flex; gap: 6px; margin-top: 6px; color: var(--vscode-descriptionForeground); }
+#workspace-notice { margin-top: 6px; color: var(--vscode-descriptionForeground); }
 #workspace-notice[hidden], #workspace-notice [hidden] { display: none; }
-#workspace-notice .codicon { flex: 0 0 auto; font-size: 16px; }
 /* The button follows the text, as a part of the message. */
 #workspace-notice div { min-width: 0; overflow-wrap: anywhere; }
-#comments { margin: 6px 0; }
+/* A card like those of the groups, so that it stands apart from what is reviewed and from the files. */
+#comments:has(> :not([hidden])) { margin: 8px -1px 8px -4px; padding: 3px 4px 3px 8px; border: 1px solid var(--card-line); border-radius: 6px; background: color-mix(in srgb, var(--vscode-foreground) 3%, transparent); }
+/* The same icon as at the files. The lines below it start where its text does. */
+#review-comments > .codicon { flex: 0 0 auto; margin-right: 4px; font-size: 16px; color: var(--vscode-editorWarning-foreground, var(--vscode-editorInfo-foreground, var(--vscode-descriptionForeground))); }
+#review-comments:not([hidden]) ~ div { padding-left: 22px; }
 #comments > div { display: flex; align-items: center; gap: 2px; min-height: 22px; }
 #comments > [hidden] { display: none; }
 .comment-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -126,7 +129,7 @@ details:has(> summary > .chevron) > ul::before { content: ""; position: absolute
 .directory-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .directory-label:first-child { padding-left: 4px; }
 /* Each group is a card, which also contains the column with checkboxes. */
-.group-card { --card-line: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 18%, transparent)); --card-header: 28px; --row-overhang: 3px; position: relative; z-index: 0; width: calc(100% - 8px); }
+.group-card { --card-header: 28px; --row-overhang: 3px; position: relative; z-index: 0; width: calc(100% - 8px); }
 .group-card + li { margin-top: 10px; }
 .group-card::before { content: ""; box-sizing: border-box; position: absolute; z-index: -1; inset: -1px -1px -1px -20px; border: 1px solid var(--card-line); border-radius: 6px; background: linear-gradient(color-mix(in srgb, var(--vscode-foreground) 9%, transparent) 0 0) top / 100% var(--card-header) no-repeat, color-mix(in srgb, var(--vscode-foreground) 3%, transparent); }
 .group-card:has(> .directory-row > details[open]) { padding-bottom: 4px; }

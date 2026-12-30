@@ -55,7 +55,6 @@ export function getWebviewHtml(
     <button class="link" type="button">Open</button>
   </div>
   <div id="workspace-notice" role="status" hidden>
-    <span class="codicon codicon-info" aria-hidden="true"></span>
     <div>
       <span></span>
       <button class="link" type="button" aria-label="Show local changes">Show</button>
@@ -64,6 +63,7 @@ export function getWebviewHtml(
   <div id="status" role="status" aria-live="polite"></div>
   <div id="comments" role="status">
     <div id="review-comments" hidden>
+      <span class="codicon codicon-comment-discussion" aria-hidden="true"></span>
       <button class="comment-text" type="button"></button>
       <button class="icon-button" type="button" title="Copy Path of These Comments" aria-label="Copy Path of These Comments"><span class="codicon codicon-link" aria-hidden="true"></span></button>
       <button class="icon-button" type="button" title="Delete All" aria-label="Delete All"><span class="codicon codicon-trash" aria-hidden="true"></span></button>
