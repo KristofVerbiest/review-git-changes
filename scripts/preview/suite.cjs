@@ -2,7 +2,7 @@
 const path = require('node:path');
 const vscode = require('vscode');
 const { collapseOtherViews, runSteps, user, waitFor } = require('../../tests/vscode/client.cjs');
-const { allComments, branches, controls, noComments, otherBranch, someComments, uncommitted } = require('./branches.cjs');
+const { allComments, branches, controls, copied, noComments, otherBranch, someComments, uncommitted } = require('./branches.cjs');
 const { nodes, otherThreads } = require('./tree.cjs');
 
 const folder = path.join(__dirname, '..', '..', 'out', 'preview');
@@ -70,6 +70,11 @@ const steps = {
     await receive({ type: 'status', message: '' });
     await receive(noComments);
     await capture('comments-none.png');
+    await receive({ ...noComments, copied });
+    await capture('copied-path.png');
+    await setWidth('200px');
+    await capture('copied-path-narrow.png');
+    await setWidth('100%');
     await receive(someComments);
     await capture('comments.png');
     await receive(uncommitted);

@@ -70,6 +70,10 @@ export function getWebviewHtml(
       <button class="icon-button" type="button" title="Copy Path for Your Agent" aria-label="Copy Path of the Comments for Your Agent"><span class="codicon codicon-link" aria-hidden="true"></span></button>
       <button class="icon-button" type="button" title="Delete All" aria-label="Delete All"><span class="codicon codicon-trash" aria-hidden="true"></span></button>
     </div>
+    <div id="copied-path" hidden>
+      <span class="comment-text"></span>
+      <button class="link" type="button" aria-label="Dismiss the message about the copied path">Dismiss</button>
+    </div>
     <div id="switched-comments" hidden>
       <span class="comment-text"></span>
       <button class="link" type="button" aria-label="Dismiss the message about another branch">Dismiss</button>

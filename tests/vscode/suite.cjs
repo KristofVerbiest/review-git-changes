@@ -225,6 +225,18 @@ const tests = {
     await waitFor('the first comment is counted again', shows('1 comment'));
   },
 
+  async 'copying the path of the comments says in the view what to do with it'() {
+    const clipboard = await vscode.env.clipboard.readText();
+    try {
+      await vscode.commands.executeCommand('reviewGitChanges.copyCommentsPath');
+      await waitFor('the message is shown', () => user('evaluateInView', `view.querySelector('#copied-path:not([hidden])')?.textContent.includes('Paste it')`));
+    } finally {
+      await vscode.env.clipboard.writeText(clipboard);
+    }
+    await user('evaluateInView', `view.querySelector('#copied-path button').click() ?? true`);
+    await waitFor('the message is gone', () => user('evaluateInView', `view.querySelector('#copied-path').hidden`));
+  },
+
   async 'the Get Started page opens, with its steps and pictures'() {
     await vscode.commands.executeCommand('reviewGitChanges.getStarted');
     const page = `document.querySelector('.gettingStartedContainer')`;

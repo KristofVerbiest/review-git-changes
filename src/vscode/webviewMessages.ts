@@ -55,6 +55,8 @@ export interface ViewComments {
    * that people who do not comment notice nothing of it.
    */
   readonly review?: CommentCount;
+  /** Says what to do with the path that was just copied from the menu. */
+  readonly copied?: CommentLine;
   /** Says that the review switched to another branch while there were comments. */
   readonly switched?: CommentLine;
   /** What could not be read, with paths in the repository. */
@@ -108,6 +110,8 @@ export type WebviewMessage =
   | { readonly type: 'copyThreadPath'; readonly id: string }
   | { readonly type: 'resolveThread'; readonly id: string; readonly resolved: boolean }
   | { readonly type: 'deleteThread'; readonly id: string }
+  /** Hides the line about the copied path. */
+  | { readonly type: 'dismissCopied' }
   /** Hides the line about switching to another review. */
   | { readonly type: 'dismissSwitch' }
   | { readonly type: 'undoDelete' }

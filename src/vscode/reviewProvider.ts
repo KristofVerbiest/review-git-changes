@@ -1,7 +1,7 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { getBranchName } from '../git/branchBase';
-import { describeDeleted, describeReviewComments, describeSwitch } from '../review/commentSummary';
+import { describeCopiedPath, describeDeleted, describeReviewComments, describeSwitch } from '../review/commentSummary';
 import { listThreads, toThreadRow, type ThreadList } from '../review/threadList';
 import { GitComparisonEngine, type FileChange } from '../git/comparison';
 import { areContentsSupported, areImages } from '../core/diffContent';
@@ -47,7 +47,6 @@ import {
 export const viewId = 'reviewGitChanges.changes';
 const refreshDebounceMilliseconds = 300;
 const editorTimeoutMilliseconds = 2000;
-const statusMessageMilliseconds = 3000;
 const allChangesLabel = 'All changes';
 
 export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
@@ -67,6 +66,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   private viewConfigLoad = 0;
   private viewConfigSubscription: vscode.Disposable | undefined;
   private commentSubscription: vscode.Disposable | undefined;
+  /** Says what to do with a copied path, until the user dismisses it or the comments change. */
+  private copiedMessage: string | undefined;
   private view: vscode.WebviewView | undefined;
   private session: ReviewSession | undefined;
   private rootPath = '';
@@ -198,6 +199,10 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         return;
       case 'deleteThread':
         await this.comments.remove(this.rootPath, [message.id]);
+        return;
+      case 'dismissCopied':
+        this.copiedMessage = undefined;
+        this.postState();
         return;
       case 'dismissSwitch':
         session.dismissSwitch();
@@ -463,6 +468,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   /** Reads the comment files again, and shows what people or agents changed in them. */
   private async loadComments(): Promise<void> {
     if (await this.commentFiles.load(this.rootPath)) {
+      this.copiedMessage = undefined;
       this.refreshComments();
     }
   }
@@ -482,7 +488,15 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       throw new Error(this.openingMessage || 'No Git repository open');
     }
     await this.comments.copyFolderPath(this.rootPath);
-    vscode.window.setStatusBarMessage('Path of the comments copied', statusMessageMilliseconds);
+    // Only from the menu and the Get Started page. People who use the icons in the view know what it is for.
+    const text = describeCopiedPath(this.commentFiles.getThreads(this.rootPath));
+    if (this.view?.visible) {
+      // Close to the menu, while a notification is in the opposite corner of the window.
+      this.copiedMessage = text;
+      this.postState();
+    } else {
+      void vscode.window.showInformationMessage(text);
+    }
   }
 
   private applyViewConfigs(session: ReviewSession, loaded: LoadedViewConfigs): void {
@@ -744,6 +758,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     return {
       type: 'comments',
       review: describeReviewComments(threads),
+      copied: this.copiedMessage === undefined ? undefined : { text: this.copiedMessage },
       switched: this.session?.hasSwitchedWithComments ? describeSwitch() : undefined,
       unreadable: this.commentFiles.getUnreadable(this.rootPath).map((unreadablePath) => ({
         path: unreadablePath,

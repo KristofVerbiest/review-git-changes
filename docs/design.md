@@ -355,6 +355,7 @@ sequenceDiagram
 | Whether there was a switch that the user did not dismiss | `reviewSession`, in memory | The user dismisses the message, there are no comments left, or VS Code closes |
 | Chosen base of a branch, last opened review with the active branch at that time, active view config | VS Code workspace storage | Another choice |
 | Reviewed files | VS Code global storage | The user removes the tick, or the file changes |
+| What to do with a copied path | `reviewProvider`, in memory | The user dismisses the message, or the comments change |
 | Current review and its contents | `reviewSession`, in memory | The next load |
 | Text and images of open diffs | `reviewDocuments`, in memory | The document is closed |
 | Which review a diff belongs to | The address of its read-only document | The tab is closed |

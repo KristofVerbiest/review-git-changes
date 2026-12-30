@@ -744,6 +744,18 @@ test('the focus goes to Undo when its button disappears, but is not taken from e
   assert.equal(page.document.activeElement, page.find('#deleted-comments button'));
 });
 
+test('says what to do with a copied path, also without comments', (t) => {
+  const page = openPage(t);
+  page.takeSent();
+  page.receive({ ...noComments, copied: { text: 'Path copied.' } });
+  assert.equal(page.find('#copied-path').hidden, false);
+  assert.equal(page.find('#copied-path .comment-text').textContent, 'Path copied.');
+  page.click('#copied-path button');
+  assert.deepEqual(page.takeSent(), [{ type: 'dismissCopied' }]);
+  page.receive(noComments);
+  assert.equal(page.find('#copied-path').hidden, true);
+});
+
 test('names the comment files that cannot be read, and opens them', (t) => {
   const page = openPage(t);
   page.takeSent();

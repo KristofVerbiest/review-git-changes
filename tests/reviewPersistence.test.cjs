@@ -232,7 +232,7 @@ test('deletes all comments, also of files that are not in the review, and undoes
   commitAll('First');
   const view = await openView(t, root);
   const { type, ...nothing } = view.shown.comments;
-  assert.deepEqual(nothing, { review: undefined, switched: undefined, unreadable: [], deleted: undefined });
+  assert.deepEqual(nothing, { review: undefined, copied: undefined, switched: undefined, unreadable: [], deleted: undefined });
 
   view.send({ type: 'mode', mode: 'branch' });
   await view.waitFor(() => view.files().length === 1, 'the branch is shown');
@@ -432,6 +432,8 @@ test('an agent that only gets the path of the folder can write the first comment
   const view = await openView(t, root);
   assert.equal(view.shown.comments.review, undefined, 'the view says nothing about comments yet');
   await view.provider.copyCommentsPath();
+  assert.match(view.shown.comments.copied.text, /^Path copied\. .*Review my changes/);
+  assert.deepEqual(view.questions, []);
   assert.equal(view.copied(), '`.review-git-changes/comments/`');
   assert.match(readFileSync(commentPath(root, 'README.md'), 'utf8'), /Write a new comment/);
 
@@ -440,6 +442,11 @@ test('an agent that only gets the path of the folder can write the first comment
   await view.waitFor(() => view.threads.length === 1, 'the comment is shown');
   const [thread] = view.threads;
   assert.equal(thread.range.start.line, 2, 'the code counts more than the line number');
+  assert.equal(view.shown.comments.copied, undefined, 'the agent used the path');
+  await view.provider.copyCommentsPath();
+  assert.match(view.shown.comments.copied.text, /Respond to these comments/);
+  view.send({ type: 'dismissCopied' });
+  await view.waitFor(() => !view.shown.comments.copied, 'it is dismissed');
   assert.equal(thread.label, 'A *problem*');
   assert.equal(view.files()[0].threads[0].title, 'A *problem*');
   assert.equal(view.shown.comments.review.text, '1 comment');

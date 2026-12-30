@@ -60,4 +60,8 @@ const allComments = {
 const someComments = { type: 'comments', review: { text: '5 comments, 1 resolved', hasUnresolved: true }, unreadable: [] };
 const noComments = { type: 'comments', unreadable: [] };
 
-module.exports = { allComments, noComments, someComments, branches, controls, otherBranch, uncommitted };
+const copied = {
+  text: 'Path copied. Paste it in the chat with your AI agent, and say what to do. For example: "Review my changes, and write your comments in this folder".',
+};
+
+module.exports = { allComments, copied, noComments, someComments, branches, controls, otherBranch, uncommitted };

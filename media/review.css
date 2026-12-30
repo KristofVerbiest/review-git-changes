@@ -71,10 +71,10 @@ select, #target-branch { box-sizing: border-box; min-width: 0; color: var(--vsco
 .comment-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #review-comments .comment-text { flex: 1; }
 #switched-comments, #deleted-comments { color: var(--vscode-descriptionForeground); }
-#comments > #deleted-comments, #comments > #switched-comments { gap: 6px; }
-/* A sentence that has to be read completely, so it can need several lines. */
-#comments > #switched-comments { align-items: baseline; }
-#switched-comments .comment-text { padding: 2px 0; line-height: 18px; white-space: normal; overflow-wrap: anywhere; }
+#comments > :is(#copied-path, #deleted-comments, #switched-comments) { gap: 6px; }
+/* Sentences that have to be read completely, so it can need several lines. */
+#comments > :is(#copied-path, #switched-comments) { align-items: baseline; }
+:is(#copied-path, #switched-comments) .comment-text { padding: 2px 0; line-height: 18px; white-space: normal; overflow-wrap: anywhere; }
 /* Names every file, so it can need several lines. */
 #comments > #unreadable-comments:not([hidden]) { display: block; line-height: 22px; overflow-wrap: anywhere; color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
 #unreadable-comments .link { text-align: left; overflow-wrap: anywhere; }

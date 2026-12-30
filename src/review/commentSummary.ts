@@ -25,6 +25,14 @@ export function describeReviewComments(threads: readonly CommentThread[]): Comme
   };
 }
 
+/** Says what to do with the path of the folder with comments, after copying it. */
+export function describeCopiedPath(threads: readonly CommentThread[]): string {
+  const example = threads.some(({ resolved }) => !resolved)
+    ? 'Respond to these comments, and fix the issues'
+    : 'Review my changes, and write your comments in this folder';
+  return `Path copied. Paste it in the chat with your AI agent, and say what to do. For example: "${example}".`;
+}
+
 /** Says that the comments may be about another review than the one that is shown. */
 export function describeSwitch(): CommentLine {
   return {

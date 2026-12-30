@@ -27,6 +27,7 @@ const invalidViewConfig = /** @type {HTMLElement} */ (document.getElementById('i
 const workspaceNotice = /** @type {HTMLElement} */ (document.getElementById('workspace-notice'));
 const comments = /** @type {HTMLElement} */ (document.getElementById('comments'));
 const reviewComments = /** @type {HTMLElement} */ (document.getElementById('review-comments'));
+const copiedPath = /** @type {HTMLElement} */ (document.getElementById('copied-path'));
 const switchedComments = /** @type {HTMLElement} */ (document.getElementById('switched-comments'));
 const unreadableComments = /** @type {HTMLElement} */ (document.getElementById('unreadable-comments'));
 const deletedComments = /** @type {HTMLElement} */ (document.getElementById('deleted-comments'));
@@ -1159,12 +1160,13 @@ workspaceNotice.querySelector('button')?.addEventListener('click', () => {
 });
 
 /** @param {ViewComments} message */
-function showComments({ review, switched, unreadable, deleted }) {
+function showComments({ review, copied, switched, unreadable, deleted }) {
   const focused = comments.contains(document.activeElement) ? document.activeElement : null;
   showCommentLine(reviewComments, review);
   for (const title of ['Previous Comment', 'Next Comment']) {
     /** @type {HTMLElement} */ (reviewComments.querySelector('[title="' + title + '"]')).hidden = !review?.hasUnresolved;
   }
+  showCommentLine(copiedPath, copied, false);
   showCommentLine(switchedComments, switched, false);
   showCommentLine(deletedComments, deleted);
   unreadableComments.hidden = unreadable.length === 0;
@@ -1216,6 +1218,7 @@ function handleCommentButtons(line, messages) {
 reviewComments.querySelector('[title="Previous Comment"]')?.addEventListener('click', () => goToThread(-1));
 reviewComments.querySelector('[title="Next Comment"]')?.addEventListener('click', () => goToThread(1));
 handleCommentButtons(reviewComments, [{ type: 'copyCommentsPath' }, { type: 'deleteAll' }]);
+handleCommentButtons(copiedPath, [{ type: 'dismissCopied' }]);
 handleCommentButtons(switchedComments, [{ type: 'dismissSwitch' }]);
 handleCommentButtons(deletedComments, [{ type: 'undoDelete' }, { type: 'dismissDeleted' }]);
 
