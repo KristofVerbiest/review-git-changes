@@ -302,7 +302,7 @@ flowchart TD
   panel lists them. A thread in an unopened file is only listed once.
 - All threads in the repository belong to the review that is shown, and the view counts them all. A thread on a file
   that the reviewed branch does not have is outdated, and is only in the Comments panel.
-- After a switch while there are threads, the view says that these may be out of context. The session notices this by
+- After a switch while there are threads, the view says that these may be about another branch. The session notices this by
   comparing the branch with the last known one, so a rebase in between is not a switch. A branch that cannot be
   compared, such as one without a base, is one: the lines about comments are also there without a review. The message
   stays until the user dismisses it, or until there are no threads left.

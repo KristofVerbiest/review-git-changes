@@ -7,7 +7,7 @@ Versions with an odd second number, such as 0.5.2, are pre-releases.
 ### Changed
 
 - Comments no longer belong to a branch: all comments are shown in every review. When you switch to another
-  review while there are comments, the view says that they may be out of context.
+  review while there are comments, the view says that they may be about another branch.
 - All comments are stored directly in `.review-git-changes/comments/`, without a folder for each branch.
 - The link icons copy a path as inline code, so that it stands out in a chat.
 

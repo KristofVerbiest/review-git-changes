@@ -90,7 +90,7 @@ Delete a comment when you are done with it. You can undo that in the view, until
   **staged** and **unstaged**.
 - Click the number of comments above the files to see them all in the **Comments** panel of VS Code.
 - Comments are reminders for the review that you are doing, and do not belong to a branch. When you switch to
-  another review, they stay, and the view says that they may be out of context.
+  another review, they stay, and the view says that they may be about another branch.
 - Comments are stored in `.review-git-changes/comments/` in your repository. They are not posted to
   GitHub, Azure DevOps, or any other Git host. `git clean -x` deletes them, like other ignored files.
 

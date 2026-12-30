@@ -61,6 +61,7 @@ export function getWebviewHtml(
       <button class="link" type="button" aria-label="Show local changes">Show</button>
     </div>
   </div>
+  <div id="status" role="status" aria-live="polite"></div>
   <div id="comments" role="status">
     <div id="review-comments" hidden>
       <button class="comment-text" type="button"></button>
@@ -68,7 +69,6 @@ export function getWebviewHtml(
       <button class="icon-button" type="button" title="Delete All" aria-label="Delete All"><span class="codicon codicon-trash" aria-hidden="true"></span></button>
     </div>
     <div id="switched-comments" hidden>
-      <span class="codicon codicon-info" aria-hidden="true"></span>
       <span class="comment-text"></span>
       <button class="icon-button" type="button" title="Dismiss" aria-label="Dismiss the message about another review"><span class="codicon codicon-check" aria-hidden="true"></span></button>
     </div>
@@ -79,7 +79,6 @@ export function getWebviewHtml(
       <button class="icon-button" type="button" title="Dismiss" aria-label="Dismiss"><span class="codicon codicon-check" aria-hidden="true"></span></button>
     </div>
   </div>
-  <div id="status" role="status" aria-live="polite"></div>
   <div id="tree"></div>
   <div id="tooltip" role="tooltip" hidden></div>
   <script nonce="${nonce}" src="${scriptUri}"></script>

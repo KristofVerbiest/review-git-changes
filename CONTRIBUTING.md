@@ -43,7 +43,7 @@ change by hand:
    reply appears in the diff, and that the view counts it as answered. Reopen the diff, check that the comments are
    still there, delete them, and undo that in the view.
    Close the diffs, and click the line about comments: the Comments panel should still list them.
-   Review another branch, and check that the view says that the comments may be out of context. Dismiss that.
+   Review another branch, and check that the view says that the comments may be about another branch. Dismiss that.
 4. Open a changed, an added and a deleted image. Check that both sides are shown, and that the side where the
    image does not exist is empty.
 5. Create a view config with the layers icon in the title bar of the view. Change its groups, and check

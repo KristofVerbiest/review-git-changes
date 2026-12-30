@@ -263,7 +263,7 @@ test('says that comments may be out of context after a switch, until that is dis
   commitAll('Commit the change');
   git('switch', '-q', '-c', 'other', 'HEAD~1');
   await refresh(view, () => view.shown.comments.switched, 'the switch is noticed');
-  assert.match(view.shown.comments.switched.text, /out of context/);
+  assert.match(view.shown.comments.switched.text, /another branch/);
   // The code of the comment is not in this branch, but it is still counted and listed.
   assert.equal(view.shown.comments.review.text, '1 comment');
   assert.match(view.threads[0].label, /^Outdated.*gamma problem/);
