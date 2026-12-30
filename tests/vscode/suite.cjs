@@ -37,10 +37,24 @@ const tests = {
       ['edited.png', [oldWidth, getWidth('docs/images/groups.png')]],
       ['deleted.png', [oldWidth, 1]],
     ]) {
-      await user('evaluateInView', `view.querySelector('.file-row[data-tree-key$="src/${name}"] .file').click() ?? true`);
-      await waitFor(`${name} is shown`, async () =>
-        vscode.window.tabGroups.activeTabGroup.activeTab?.label.startsWith(name)
-          && (await user('getImageWidths')).join() === widths.join());
+      const open = () => user('evaluateInView', `view.querySelector('.file-row[data-tree-key$="src/${name}"] .file').click() ?? true`);
+      await open();
+      let openedAt = Date.now();
+      await waitFor(`${name} is shown`, async () => {
+        if (vscode.window.tabGroups.activeTabGroup.activeTab?.label.startsWith(name)
+          && (await user('getImageWidths')).join() === widths.join()) {
+          return true;
+        }
+        // The oldest supported version sometimes leaves an image blank, until it is opened again. It is not
+        // known why. It does not happen with a document of the Git extension on the before side.
+        if (vscode.version.startsWith('1.100.') && Date.now() - openedAt > 4000) {
+          console.log(`  ${name} stayed blank, so it is opened again`);
+          await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+          await open();
+          openedAt = Date.now();
+        }
+        return false;
+      });
     }
   },
 

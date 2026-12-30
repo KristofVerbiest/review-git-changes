@@ -117,6 +117,8 @@ Check these by hand after a change that affects them:
   someone has to look.
 - **Agents:** the tests write replies and comments themselves. Whether an agent understands a file or the guide, and
   follows it, is not tested.
+- **Images in VS Code 1.100:** one or both images in a diff sometimes stay blank until the diff is opened again. The cause is
+  not known, so the test opens it again in that version.
 - **Restart:** restoring diffs is only tested with the stub.
 - **Fetching:** the stub fetches with Git. The built-in Git extension is only tested with a remote on
   disk, so signing in is not tested.
