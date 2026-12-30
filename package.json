@@ -4,7 +4,7 @@
   "description": "Review local changes and branches in VS Code: track your progress, comment on lines, and let any AI agent read and answer your comments.",
   "license": "MIT",
   "publisher": "kristofverbiest",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "repository": {
     "type": "git",
     "url": "https://github.com/KristofVerbiest/review-git-changes.git"
@@ -236,33 +236,52 @@
             "id": "review",
             "title": "Review your changes",
             "description": "The view is in **Source Control**. Click a file to see what changed, and tick it when you have reviewed it. When the file changes again, its tick disappears.\n[Open the View](command:reviewGitChanges.changes.focus)",
-            "media": { "image": "docs/images/tick-files.png", "altText": "Changed files in folders, with ticks for those that are reviewed" },
-            "completionEvents": ["onView:reviewGitChanges.changes"]
+            "media": {
+              "image": "docs/images/tick-files.png",
+              "altText": "Changed files in folders, with ticks for those that are reviewed"
+            },
+            "completionEvents": [
+              "onView:reviewGitChanges.changes"
+            ]
           },
           {
             "id": "branch",
             "title": "Review a branch",
             "description": "Choose **Branch** at the top of the view, and click the name of the branch to choose another one. You do not have to check it out: your own branch and files stay as they are.",
-            "media": { "image": "docs/images/choose-review.png", "altText": "Choosing between local changes and a branch" }
+            "media": {
+              "image": "docs/images/choose-review.png",
+              "altText": "Choosing between local changes and a branch"
+            }
           },
           {
             "id": "comment",
             "title": "Comment on lines",
             "description": "In the diff, click the **+** beside a line number. The view then lists your comment below its file. Resolve it with its check mark when you are done with it.\nComments stay on your computer.",
-            "media": { "image": "docs/images/add-comment.png", "altText": "Writing a comment below a line in the diff" }
+            "media": {
+              "image": "docs/images/add-comment.png",
+              "altText": "Writing a comment below a line in the diff"
+            }
           },
           {
             "id": "agent",
             "title": "Work with an AI agent",
             "description": "Each comment is a small file that any agent can read and answer. Copy the path of your comments, paste it in the chat with your agent, and say what to do, such as *Respond to these comments, and fix the issues*.\nYou can also ask for a first review: *Review my changes, and write your comments in this folder*.\n[Copy Comments Path](command:reviewGitChanges.copyCommentsPath)",
-            "media": { "image": "docs/images/agent-reply.png", "altText": "A comment in the diff, with the reply of an agent" },
-            "completionEvents": ["onCommand:reviewGitChanges.copyCommentsPath"]
+            "media": {
+              "image": "docs/images/agent-reply.png",
+              "altText": "A comment in the diff, with the reply of an agent"
+            },
+            "completionEvents": [
+              "onCommand:reviewGitChanges.copyCommentsPath"
+            ]
           },
           {
             "id": "groups",
             "title": "Group files your way",
             "description": "Put the most important changes first, and generated code last. Click the layers icon in the title bar of the view to create your own groups.",
-            "media": { "image": "docs/images/groups.png", "altText": "Changed files in the groups Specs, Business logic, Generated code and Other" }
+            "media": {
+              "image": "docs/images/groups.png",
+              "altText": "Changed files in the groups Specs, Business logic, Generated code and Other"
+            }
           }
         ]
       }
