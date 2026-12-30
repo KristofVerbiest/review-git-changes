@@ -2,6 +2,26 @@
 
 Versions with an odd second number, such as 0.5.2, are pre-releases.
 
+## Unreleased
+
+### Added
+
+- An AI agent can write new comments, and not only answer yours. Copy the path of the comments with the link icon,
+  also when there are no comments yet, and ask your agent for a review. A `README.md` in the folder tells it how.
+
+### Changed
+
+- Comments no longer belong to a branch: all comments are shown in every review. When you switch to another
+  review while there are comments, the view says that they may be about another branch.
+- All comments are stored directly in `.review-git-changes/comments/`, without a folder for each branch.
+- The link icons copy a path as inline code, so that it stands out in a chat.
+
+### Removed
+
+- Comments that you wrote with an earlier version are no longer shown. Their files stay in
+  `.review-git-changes/comments/`.
+- The count of comments on other branches.
+
 ## 0.5.6 (pre-release) - 2026-12-28
 
 ### Added

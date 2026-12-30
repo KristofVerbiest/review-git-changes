@@ -1,6 +1,4 @@
 import type { CommentThread } from '../core/commentFile';
-import { getBranchName } from '../git/branchBase';
-import type { CommentBranches } from './threadPlacement';
 
 /** A line about comments, to show above the changed files. */
 export interface CommentLine {
@@ -9,53 +7,31 @@ export interface CommentLine {
   readonly details?: string;
 }
 
-/** Which comments: those of the review that is shown, or all others in the repository. */
-export type CommentScope = 'review' | 'others';
-
-/**
- * Divides threads into those of a review and all others.
- *
- * @param shownIds The threads that are shown in the review. One of another branch can be shown too.
- */
-export function divideThreads(
-  threads: readonly CommentThread[],
-  branches: CommentBranches,
-  shownIds: ReadonlySet<string>,
-): Record<CommentScope, readonly CommentThread[]> {
-  const isInReview = ({ id, branch }: CommentThread): boolean =>
-    branches.has(branch) || shownIds.has(id);
-  return {
-    review: threads.filter(isInReview),
-    others: threads.filter((thread) => !isInReview(thread)),
-  };
+export interface CommentCount extends CommentLine {
+  /** True when there are no comments, and so nothing to delete. */
+  readonly isEmpty: boolean;
 }
 
-/** Counts the comments of a review. Returns undefined when there are none. */
-export function describeReviewComments(threads: readonly CommentThread[]): CommentLine | undefined {
-  if (threads.length === 0) {
-    return undefined;
-  }
-  const answered = threads.filter(({ comments }) => comments.at(-1)?.author === 'Agent').length;
+/**
+ * Counts the comments. A comment is answered when an agent wrote last, but not when the agent
+ * started it and the user did not say anything yet.
+ */
+export function describeReviewComments(threads: readonly CommentThread[]): CommentCount {
+  const answered = threads.filter(({ comments }) =>
+    comments.at(-1)?.author === 'Agent' && comments.some(({ author }) => author === 'You')).length;
   const text = countComments(threads.length);
   return {
     text: answered > 0 ? `${text}, ${answered} answered` : text,
     details: 'Show in the Comments panel',
+    isEmpty: threads.length === 0,
   };
 }
 
-/** Counts the comments that are not in the review. Returns undefined when there are none. */
-export function describeOtherComments(threads: readonly CommentThread[]): CommentLine | undefined {
-  if (threads.length === 0) {
-    return undefined;
-  }
-  const counts = new Map<string, number>();
-  for (const { branch } of threads) {
-    const name = branch === undefined ? 'Without a branch' : getBranchName(branch);
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
+/** Says that the comments may be about another review than the one that is shown. */
+export function describeSwitch(): CommentLine {
   return {
-    text: `${countComments(threads.length)} on other branches`,
-    details: [...[...counts].map(([name, count]) => `${name}: ${count}`), 'Show the files'].join('\n'),
+    text: 'May be about another branch.',
+    details: 'You switched to another branch while there were comments, so they may be out of context.',
   };
 }
 

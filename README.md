@@ -12,7 +12,7 @@ It adds these features to VS Code:
 - **Track your progress:** tick off files and folders as you review them. When a file changes
   again, its tick disappears.
 - **Comment on lines:** leave comments in the diff, for yourself or for an AI agent.
-- **Work with any agent:** let it read your comments, fix the code and reply below them.
+- **Work with any agent:** let it answer your comments, or create comments itself.
 - **Group files your way:** put the most important changes first, and generated code last.
 - **See the size of a change:** the file tree shows the added and removed lines and the number
   of comments for each file.
@@ -69,13 +69,17 @@ Each comment is a small text file in your repository, which Git ignores. Any AI 
 change files there can answer it, in VS Code or in a terminal.
 
 1. Click the link icon of a comment to copy the path of its file. To give your agent all
-   comments of the review, use the link icon above the changed files.
+   comments, use the link icon above the changed files.
 2. Paste it in the chat with your agent, and say what to do. For example:
-   *"Respond to these comments, and fix the issues: .review-git-changes/comments/my-branch"*
+   *Respond to these comments, and fix the issues:* `.review-git-changes/comments/`
 
 The reply appears below your comment, and the view counts how many comments are answered.
 
 <img src="docs/images/agent-reply.png" alt="A comment in the diff, with the reply of an agent" width="514">
+
+An agent can also write comments itself. Copy the path with the same link icon above the changed files, also when
+there are no comments yet, and ask for example: *Review the changes in this branch, and write your comments in*
+`.review-git-changes/comments/`. A `README.md` in that folder tells the agent how.
 
 Delete a comment when you are done with it. You can undo that in the view, until you dismiss the message or close VS Code.
 
@@ -89,9 +93,9 @@ Delete a comment when you are done with it. You can undo that in the view, until
   see all your local changes at once. A file with both kinds of changes is listed twice, marked
   **staged** and **unstaged**.
 - Click the number of comments above the files to see them all in the **Comments** panel of VS Code.
-- Comments belong to the branch that you wrote them on. The view also counts the comments on other
-  branches, so that you do not forget them. Click that number to see their files in the Explorer.
-- Comments are stored in `.review-git-changes/comments/` in your repository, in a folder for each branch. They are not posted to
+- Comments are reminders for the review that you are doing, and do not belong to a branch. When you switch to
+  another review, they stay, and the view says that they may be about another branch.
+- Comments are stored in `.review-git-changes/comments/` in your repository. They are not posted to
   GitHub, Azure DevOps, or any other Git host. `git clean -x` deletes them, like other ignored files.
 
 ## Requirements

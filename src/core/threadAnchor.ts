@@ -66,7 +66,8 @@ export function moveLine(line: number, edits: readonly TextEdit[]): number {
 
 /**
  * Finds the commented lines. Lines that occur more than once, or that say little, such
- * as a closing brace, only count when the lines around them match too.
+ * as a closing brace, only count when the lines around them match too. An agent only writes the
+ * commented lines, and then the closest ones count.
  */
 export function locateAnchor(
   anchor: ThreadAnchor,
@@ -106,8 +107,10 @@ export function locateAnchor(
   }
 
   // If other lines took their place there, the same lines elsewhere are a coincidence.
+  const hasSurroundings = anchor.before.length + anchor.after.length > 0;
   const isFound = best && best.score >= surroundings.score && (
-    best.score > 0
+    !hasSurroundings
+    || best.score > 0
     || (candidates.length === 1 && anchor.lines.some(isDistinctive))
     || hasSameContext(anchor, content, best.startLine)
   );

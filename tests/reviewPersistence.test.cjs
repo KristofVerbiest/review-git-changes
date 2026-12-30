@@ -55,18 +55,18 @@ test('the panel lists the comments of a review without opening a diff', async (t
   await view.waitFor(() => view.commands.some(([command]) => command === 'workbench.action.focusCommentsPanel'), 'the panel is shown');
 
   // Deleting and undoing also work for files that are not open.
-  view.send({ type: 'deleteAll', scope: 'review' });
+  view.send({ type: 'deleteAll' });
   await view.waitFor(() => view.threads.length === 0, 'the comments are gone');
   view.send({ type: 'undoDelete' });
   await view.waitFor(() => view.threads.length === 2, 'the comments are back');
 
-  // The comments of another branch are not in the panel.
+  // They are still there for another branch, where their code is gone.
   commitAll('Commit the changes');
   git('switch', '-q', '-c', 'other', 'HEAD~1');
   write('c.txt', lines('new'));
   await refresh(view, () => view.paths()[0] === 'c.txt', 'the other branch is shown');
-  assert.equal(view.shown.comments.others.text, '2 comments on other branches');
-  assert.deepEqual(view.threads, []);
+  assert.equal(view.shown.comments.review.text, '2 comments');
+  assert.deepEqual(view.threads.map(({ label }) => label?.split('.')[0]), ['Outdated', 'Outdated']);
 });
 
 test('the panel lists a comment once when its file is staged and changed again', async (t) => {
@@ -227,53 +227,110 @@ test('a reply is shown in every open document with the thread', async (t) => {
   assert.deepEqual(view.threads.map((thread) => thread.comments.length), [2, 2]);
 });
 
-test('deletes the comments of this review or of other branches, and undoes that', async (t) => {
-  const { root, git, write, commitAll } = createChangedRepository(t);
+test('deletes all comments, also of files that are not in the review, and undoes that', async (t) => {
+  const { root, git, commitAll } = createChangedRepository(t);
+  git('branch', 'other');
   git('checkout', '-q', '-b', 'feature');
   commitAll('First');
-  write('a.txt', lines(...original, 'one more'));
-  write('b.txt', lines('new'));
   const view = await openView(t, root);
   const { type, ...nothing } = view.shown.comments;
-  assert.deepEqual(nothing, { review: undefined, others: undefined, unreadable: [], deleted: undefined });
+  assert.deepEqual(nothing, { review: { text: '0 comments', details: 'Show in the Comments panel', isEmpty: true }, switched: undefined, unreadable: [], deleted: undefined });
 
+  view.send({ type: 'mode', mode: 'branch' });
+  await view.waitFor(() => view.files().length === 1, 'the branch is shown');
   await view.addComment(view.files()[0], 1);
   await view.addComment(view.files()[0], 2);
-  git('checkout', '-q', '-b', 'other');
-  await refresh(view, () => view.shown.controls.activeBranch === 'other', 'another branch is active');
-  // Their code is in a changed file, so they are still part of this review.
+  view.send({ type: 'target', targetBranch: 'other' });
+  await view.waitFor(() => view.shown.controls.targetBranch === 'other' && view.shown.comments.review, 'another branch is shown');
   assert.equal(view.shown.comments.review.text, '2 comments');
-  await view.addComment(view.files()[1], 0);
-  write('a.txt', lines('something else'));
-  await refresh(view, () => view.files()[0].commentCount === 0, 'the code of the other branch is gone');
-  git('branch', '-q', '-D', 'feature');
-  assert.equal(view.shown.comments.review.text, '1 comment');
-  assert.deepEqual(view.shown.comments.others, { text: '2 comments on other branches', details: 'feature: 2\nShow the files' });
 
-  const revealed = (command) => view.commands.find(([name]) => name === command)?.[1].fsPath;
-  view.send({ type: 'showOtherComments' });
-  await view.waitFor(() => revealed('revealFileInOS'), 'the files are shown outside VS Code');
-  assert.equal(revealed('revealFileInOS'), commentPath(root, 'feature'));
-
-  const branches = () => view.commentFiles.getThreads(root).map(({ branch }) => branch);
-  view.send({ type: 'deleteAll', scope: 'review' });
-  await view.waitFor(() => !view.shown.comments.review, 'the comment is deleted');
-  assert.deepEqual(branches(), ['feature', 'feature']);
-  assert.deepEqual(view.shown.comments.deleted, { text: '1 comment deleted.', details: 'other/b.txt-1' });
-
-  view.send({ type: 'deleteAll', scope: 'others' });
-  await view.waitFor(() => !view.shown.comments.others, 'the other comments are deleted');
-  assert.deepEqual(branches(), []);
-  assert.deepEqual(view.threads, []);
-  assert.equal(view.shown.comments.deleted.text, '2 comments deleted.');
+  view.send({ type: 'deleteAll' });
+  await view.waitFor(() => view.shown.comments.review.isEmpty, 'the comments are deleted');
+  assert.deepEqual(view.commentFiles.getThreads(root), []);
+  assert.deepEqual(view.shown.comments.deleted, { text: '2 comments deleted.', details: 'a.txt-2\na.txt-3' });
 
   view.send({ type: 'undoDelete' });
-  await view.waitFor(() => view.shown.comments.others?.text === '2 comments on other branches', 'they are back');
-  view.send({ type: 'undoDelete' });
-  await view.waitFor(() => view.shown.comments.review?.text === '1 comment', 'the first one is back');
+  await view.waitFor(() => view.shown.comments.review?.text === '2 comments', 'they are back');
   assert.equal(view.shown.comments.deleted, undefined);
-  assert.equal(view.files()[1].commentCount, 1);
   assert.deepEqual(view.questions, []);
+  assert.deepEqual(view.errors, []);
+});
+
+test('says that comments may be out of context after a switch, until that is dismissed', async (t) => {
+  const { root, git, commitAll } = createChangedRepository(t);
+  const view = await openView(t, root);
+  await view.addComment(view.files()[0], 2);
+  commitAll('Commit the change');
+  git('switch', '-q', '-c', 'other', 'HEAD~1');
+  await refresh(view, () => view.shown.comments.switched, 'the switch is noticed');
+  assert.match(view.shown.comments.switched.text, /another branch/);
+  assert.match(view.shown.comments.switched.details, /out of context/);
+  // The code of the comment is not in this branch, but it is still counted and listed.
+  assert.equal(view.shown.comments.review.text, '1 comment');
+  assert.match(view.threads[0].label, /^Outdated.*gamma problem/);
+
+  view.send({ type: 'dismissSwitch' });
+  await view.waitFor(() => !view.shown.comments.switched, 'the message is gone');
+
+  git('switch', '-q', 'main');
+  await refresh(view, () => view.shown.comments.switched, 'the switch back is noticed');
+  view.send({ type: 'deleteAll' });
+  await view.waitFor(() => view.shown.comments.review.isEmpty && !view.shown.comments.switched, 'nothing is left to say');
+  assert.deepEqual(view.errors, []);
+});
+
+test('also counts comments and notices a switch when the other branch cannot be compared', async (t) => {
+  const { root, git, commitAll } = createChangedRepository(t);
+  git('switch', '-q', '-c', 'feature');
+  commitAll('First');
+  git('branch', 'unrelated', git('commit-tree', '-m', 'Unrelated', 'HEAD^{tree}'));
+  const view = await openView(t, root);
+  view.send({ type: 'mode', mode: 'branch' });
+  await view.waitFor(() => view.files().length === 1, 'the branch is shown');
+  await view.addComment(view.files()[0], 2);
+
+  for (const targetBranch of ['main', 'feature', 'unrelated']) {
+    view.send({ type: 'target', targetBranch });
+    await view.waitFor(() => view.shown.controls.targetBranch === targetBranch && view.shown.comments.switched, `the switch to ${targetBranch} is noticed`);
+    assert.equal(view.shown.comments.review.text, '1 comment');
+    view.send({ type: 'dismissSwitch' });
+    await view.waitFor(() => !view.shown.comments.switched, 'the message is gone');
+  }
+  // There is nothing to compare, but the comments can still be deleted.
+  assert.deepEqual(view.files(), []);
+  view.send({ type: 'deleteAll' });
+  await view.waitFor(() => !view.shown.comments.review, 'the comment is deleted');
+});
+
+test('a comment on a file that the reviewed branch does not have is listed as outdated', async (t) => {
+  const { root, git, write, commitAll } = createChangedRepository(t);
+  commitAll('Commit the change');
+  git('switch', '-q', '-c', 'feature');
+  write('new.txt', lines('new code'));
+  // A file here is a folder in the other branch.
+  write('place', lines('some code'));
+  commitAll('Add files');
+  git('switch', '-q', '-c', 'other', 'main');
+  write('place/file.txt', lines('else'));
+  commitAll('Add a folder');
+  git('switch', '-q', 'feature');
+
+  const view = await openView(t, root);
+  view.send({ type: 'mode', mode: 'branch' });
+  await view.waitFor(() => view.files().length === 2, 'the branch is shown');
+  await view.addComment(view.files().find(({ path: name }) => name === 'new.txt'), 0);
+  await view.addComment(view.files().find(({ path: name }) => name === 'place'), 0);
+
+  view.send({ type: 'target', targetBranch: 'other' });
+  await view.waitFor(() => view.paths()[0] === 'place/file.txt', 'the other branch is shown');
+  assert.equal(view.shown.comments.review.text, '2 comments');
+  const outdated = () => view.threads.filter(({ label }) => label?.startsWith('Outdated'));
+  assert.deepEqual(outdated().map(({ uri }) => path.basename(uri.path)).sort(), ['new.txt', 'place']);
+
+  git('switch', '-q', 'other');
+  view.send({ type: 'mode', mode: 'local' });
+  await view.waitFor(() => view.shown.controls.mode === 'local' && view.shown.comments.review, 'the local changes are shown');
+  assert.equal(view.shown.comments.review.text, '2 comments');
   assert.deepEqual(view.errors, []);
 });
 
@@ -323,13 +380,14 @@ test('a comment is a file that Git does not see, until it is deleted', async (t)
   const { root, git } = createChangedRepository(t);
   const view = await openView(t, root);
   const thread = await view.addComment(view.files()[0], 2, 'Why?');
-  const text = readFileSync(commentPath(root, 'main/a.txt-3.md'), 'utf8');
-  assert.match(text, /^# a\.txt:3\n\nReview: branch main\n/);
+  const text = readFileSync(commentPath(root, 'a.txt-3.md'), 'utf8');
+  assert.match(text, /^# a\.txt:3\n\n```\n/);
   assert.match(text, /^> 3 \| gamma problem$/m);
   assert.equal(git('status', '--porcelain'), 'M a.txt');
 
   await view.comments.delete(thread);
-  assert.equal(existsSync(path.join(root, '.review-git-changes')), false);
+  assert.equal(existsSync(commentPath(root, 'a.txt-3.md')), false);
+  assert.equal(git('status', '--porcelain'), 'M a.txt');
   assert.equal(view.files()[0].commentCount, 0);
   assert.deepEqual(view.threads, []);
 });
@@ -339,7 +397,7 @@ test('a reply that an agent writes in the file appears in the open diff', async 
   const view = await openView(t, root);
   const thread = await view.addComment(view.files()[0], 2, 'Why?');
 
-  writeReply(view, root, 'main/a.txt-3.md', 'Because `gamma`.');
+  writeReply(view, root, 'a.txt-3.md', 'Because `gamma`.');
   await view.waitFor(() => thread.comments.length === 2, 'the reply is shown');
   assert.deepEqual(bodies(thread), ['Why?', 'Because `gamma`.']);
   assert.equal(view.shown.comments.review.text, '1 comment, 1 answered');
@@ -347,7 +405,7 @@ test('a reply that an agent writes in the file appears in the open diff', async 
 
   await view.comments.addComment({ thread, text: 'Fine' });
   assert.deepEqual(bodies(thread), ['Why?', 'Because `gamma`.', 'Fine']);
-  writeReply(view, root, 'main/a.txt-3.md', 'Thanks');
+  writeReply(view, root, 'a.txt-3.md', 'Thanks');
   await view.waitFor(() => thread.comments.length === 4, 'the second reply is shown');
   assert.equal(view.threads.length, 1);
   assert.deepEqual(view.errors, []);
@@ -358,29 +416,65 @@ test('copies a path that an agent can use in the folder that is open', async (t)
   const view = await openView(t, root);
   const thread = await view.addComment(view.files()[0], 2);
   await view.comments.copyPath(thread);
-  assert.equal(view.copied(), '.review-git-changes/comments/main/a.txt-3.md');
+  assert.equal(view.copied(), '`.review-git-changes/comments/a.txt-3.md`');
   view.send({ type: 'copyCommentsPath' });
-  await view.waitFor(() => view.copied() === '.review-git-changes/comments/main', 'the path of the folder is copied');
-
-  // This one is only shown because a changed file has the same code. The other one is not shown.
-  const text = readFileSync(commentPath(root, 'main/a.txt-3.md'), 'utf8').replace('branch main', 'branch old');
-  mkdirSync(commentPath(root, 'old'));
-  writeFileSync(commentPath(root, 'old/a.txt-3.md'), text);
-  writeFileSync(commentPath(root, 'old/gone.txt-3.md'), text.replace('# a.txt', '# gone.txt'));
-  view.commentFileChanged();
-  await view.waitFor(() => view.shown.comments.others, 'the other comments are counted');
-  view.send({ type: 'copyCommentsPath' });
-  await view.waitFor(() => view.copied() === [
-    '.review-git-changes/comments/main',
-    '.review-git-changes/comments/old/a.txt-3.md',
-  ].join('\n'), 'only the comments of the review are copied');
+  await view.waitFor(() => view.copied() === '`.review-git-changes/comments/`', 'the path of the folder is copied');
 
   view.openFolders(path.join(root, 'src'));
   await view.comments.copyPath(thread);
-  assert.equal(view.copied(), commentPath(root, 'main/a.txt-3.md'));
+  assert.equal(view.copied(), `\`${commentPath(root, 'a.txt-3.md')}\``);
   view.openFolders(root, path.join(root, '..', 'other'));
   await view.comments.copyPath(thread);
-  assert.equal(view.copied(), commentPath(root, 'main/a.txt-3.md'));
+  assert.equal(view.copied(), `\`${commentPath(root, 'a.txt-3.md')}\``);
+});
+
+test('an agent that only gets the path of the folder can write the first comment', async (t) => {
+  const { root } = createChangedRepository(t);
+  const view = await openView(t, root);
+  view.send({ type: 'copyCommentsPath' });
+  await view.waitFor(() => view.copied() === '`.review-git-changes/comments/`', 'the path is copied');
+  assert.match(readFileSync(commentPath(root, 'README.md'), 'utf8'), /Write a new comment/);
+
+  writeFileSync(commentPath(root, 'a.txt-2.md'), '# a.txt:2\n\n```\ngamma problem\n```\n\n## Agent\n\nIs this a *problem*?\n');
+  view.commentFileChanged();
+  await view.waitFor(() => view.threads.length === 1, 'the comment is shown');
+  const [thread] = view.threads;
+  assert.equal(thread.range.start.line, 2, 'the code counts more than the line number');
+  assert.equal(thread.label, undefined);
+  assert.equal(view.shown.comments.review.text, '1 comment');
+  assert.equal(view.files()[0].commentCount, 1);
+
+  await view.comments.addComment({ thread, text: 'No' });
+  assert.deepEqual(bodies(thread), ['Is this a *problem*?', 'No']);
+  writeReply(view, root, 'a.txt-2.md', 'Fine');
+  await view.waitFor(() => view.shown.comments.review.text === '1 comment, 1 answered', 'the reply is counted');
+  assert.deepEqual(view.errors, []);
+});
+
+test('a comment of an agent on a file without text does not get in the way of the others', async (t) => {
+  const { root, git, write } = createChangedRepository(t);
+  write('data.bin', Buffer.from([1, 0, 2]));
+  write('same.bin', Buffer.from([1, 0, 2]));
+  git('add', 'same.bin');
+  git('commit', '-qm', 'Add a file');
+  write('nested/file.txt', 'nested\n');
+  git('init', '-q', 'nested');
+  const view = await openView(t, root);
+  view.send({ type: 'copyCommentsPath' });
+  await view.waitFor(() => view.copied(), 'the folder exists');
+  for (const name of ['data.bin', 'same.bin', 'nested', 'src', 'missing.txt', 'a.txt']) {
+    writeFileSync(commentPath(root, `${name}-3.md`), `# ${name}:3\n\n\`\`\`\ngamma problem\n\`\`\`\n\n## Agent\n\nOn ${name}\n`);
+  }
+  view.commentFileChanged();
+  await view.waitFor(() => view.threads.length === 6, 'all comments are listed');
+  assert.equal(view.shown.comments.review.text, '6 comments');
+  const thread = view.threads.find(({ uri }) => uri.path.endsWith('a.txt'));
+  assert.equal(thread.label, undefined);
+  assert.equal(thread.range.start.line, 2);
+  view.repositoryChanged();
+  const again = await openView(t, root);
+  await again.waitFor(() => again.threads.length === 6, 'they are listed after a restart');
+  assert.deepEqual([...view.errors, ...again.errors], []);
 });
 
 test('a reply does not disturb the user who is editing a comment', async (t) => {
@@ -391,7 +485,7 @@ test('a reply does not disturb the user who is editing a comment', async (t) => 
   const [editing] = thread.comments;
   assert.equal(editing.contextValue, 'editing');
 
-  writeReply(view, root, 'main/a.txt-3.md', 'Because');
+  writeReply(view, root, 'a.txt-3.md', 'Because');
   await view.waitFor(() => thread.comments.length === 2, 'the reply is shown');
   assert.equal(thread.comments[0], editing);
 
@@ -399,7 +493,7 @@ test('a reply does not disturb the user who is editing a comment', async (t) => 
   editing.body = 'Why so?';
   await view.comments.saveEdit(editing);
   assert.deepEqual(bodies(thread), ['Why so?', 'Because']);
-  assert.match(readFileSync(commentPath(root, 'main/a.txt-3.md'), 'utf8'), /Why so\?\n\n## Agent\n\nBecause/);
+  assert.match(readFileSync(commentPath(root, 'a.txt-3.md'), 'utf8'), /Why so\?\n\n## Agent\n\nBecause/);
 
   view.comments.startEdit(thread.comments[0]);
   thread.comments[0].body = 'Never mind';
@@ -411,7 +505,7 @@ test('uses a reply that was not noticed yet, instead of overwriting it', async (
   const { root } = createChangedRepository(t);
   const view = await openView(t, root);
   const thread = await view.addComment(view.files()[0], 2, 'Why?');
-  const file = commentPath(root, 'main/a.txt-3.md');
+  const file = commentPath(root, 'a.txt-3.md');
   writeFileSync(file, readFileSync(file, 'utf8').replace(hint, 'Because'));
   await view.comments.addComment({ thread, text: 'Any news?' });
   assert.deepEqual(bodies(thread), ['Why?', 'Because', 'Any news?']);
@@ -421,9 +515,9 @@ test('says that a file cannot be read, and does not overwrite it', async (t) => 
   const { root } = createChangedRepository(t);
   const view = await openView(t, root);
   const thread = await view.addComment(view.files()[0], 2, 'Why?');
-  const file = commentPath(root, 'main/a.txt-3.md');
+  const file = commentPath(root, 'a.txt-3.md');
   const text = readFileSync(file, 'utf8');
-  const damaged = text.replace('Review:', 'Status: fixed\nReview:');
+  const damaged = text.replace('```', 'Status: fixed\n\n```');
   writeFileSync(file, damaged);
   await assert.rejects(view.comments.addComment({ thread, text: 'More' }), /Cannot read .*a\.txt-3\.md/);
   assert.equal(readFileSync(file, 'utf8'), damaged);
@@ -432,19 +526,19 @@ test('says that a file cannot be read, and does not overwrite it', async (t) => 
   await view.waitFor(() => view.shown.comments.unreadable.length > 0, 'the problem is shown');
   const [unreadable] = view.shown.comments.unreadable;
   assert.deepEqual(unreadable, {
-    path: '.review-git-changes/comments/main/a.txt-3.md', name: 'a.txt-3.md', canOpen: true,
+    path: '.review-git-changes/comments/a.txt-3.md', name: 'a.txt-3.md', canOpen: true,
   });
   view.send({ type: 'openUnreadableComment', path: unreadable.path });
   await view.waitFor(() => view.shownDocuments.length > 0, 'the file is opened');
   assert.equal(view.shownDocuments[0].fsPath, file);
   // Deleting the others does not touch it.
-  view.send({ type: 'deleteAll', scope: 'review' });
+  view.send({ type: 'deleteAll' });
   writeFileSync(file, text);
   view.commentFileChanged();
   await view.waitFor(() => view.shown.comments.unreadable.length === 0 && view.files()[0].commentCount === 1, 'it is readable again');
 });
 
-test('a comment stays after a commit and in a new branch, but not where its code is gone', async (t) => {
+test('a comment stays after a commit and in a new branch, and is outdated where its code is gone', async (t) => {
   const { root, git, write, commitAll } = createChangedRepository(t);
   const view = await openView(t, root);
   await view.addComment(view.files()[0], 2);
@@ -461,7 +555,8 @@ test('a comment stays after a commit and in a new branch, but not where its code
   write('a.txt', lines('something else'));
   commitAll('Replace the code');
   await refresh(view, () => view.files()[0]?.addedLines === 1, 'the new commit is shown');
-  assert.equal(view.files()[0].commentCount, 0);
+  assert.equal(view.files()[0].commentCount, 1);
+  assert.match(view.threads.at(-1).label, /^Outdated/);
 });
 
 test('a reply is shown in the diff of another review than the one in the view', async (t) => {
@@ -476,6 +571,6 @@ test('a reply is shown in the diff of another review than the one in the view', 
   view.send({ type: 'mode', mode: 'local' });
   await view.waitFor(() => view.paths()[0] === 'b.txt', 'the local changes are shown');
 
-  writeReply(view, root, 'feature/a.txt-3.md', 'Because');
+  writeReply(view, root, 'a.txt-3.md', 'Because');
   await view.waitFor(() => thread.comments.length === 2, 'the reply is shown');
 });

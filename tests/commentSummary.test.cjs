@@ -1,34 +1,19 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {
-  describeOtherComments, describeDeleted, describeReviewComments, divideThreads,
-} = require('../out/review/commentSummary.js');
+const { describeDeleted, describeReviewComments } = require('../out/review/commentSummary.js');
 
-const thread = (id, branch, ...authors) =>
-  ({ id, branch, comments: ['You', ...authors].map((author) => ({ author, body: 'Text' })) });
-
-test('a comment is in the review because of its branch, or because it is shown', () => {
-  const threads = [thread('own', 'main'), thread('shown', 'feature'), thread('other', 'feature'), thread('none')];
-  const { review, others } = divideThreads(threads, new Set(['main']), new Set(['shown']));
-  assert.deepEqual(review.map(({ id }) => id), ['own', 'shown']);
-  assert.deepEqual(others.map(({ id }) => id), ['other', 'none']);
-});
+const thread = (id, ...authors) =>
+  ({ id, comments: ['You', ...authors].map((author) => ({ author, body: 'Text' })) });
 
 test('a comment is answered when the last message is from the agent', () => {
-  assert.equal(describeReviewComments([]), undefined);
+  assert.deepEqual([describeReviewComments([]).text, describeReviewComments([]).isEmpty], ['0 comments', true]);
   assert.equal(describeReviewComments([thread('a')]).text, '1 comment');
   assert.equal(
-    describeReviewComments([thread('a', 'main', 'Agent'), thread('b', 'main', 'Agent', 'You'), thread('c')]).text,
+    describeReviewComments([thread('a', 'Agent'), thread('b', 'Agent', 'You'), thread('c')]).text,
     '3 comments, 1 answered',
   );
-});
-
-test('says on which other branches there are comments', () => {
-  assert.equal(describeOtherComments([]), undefined);
-  assert.deepEqual(
-    describeOtherComments([thread('a', 'old'), thread('b', 'refs/remotes/origin/old'), thread('c', 'old'), thread('d')]),
-    { text: '4 comments on other branches', details: 'old: 2\norigin/old: 1\nWithout a branch: 1\nShow the files' },
-  );
+  const started = { ...thread('d'), comments: [{ author: 'Agent', body: 'Text' }] };
+  assert.equal(describeReviewComments([started]).text, '1 comment', 'an agent started it');
 });
 
 test('says which comments were deleted last', () => {

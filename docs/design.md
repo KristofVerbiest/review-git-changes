@@ -66,7 +66,7 @@ There are two kinds:
 ### The review
 
 Everything in this part belongs to a **review**: what is reviewed, what changed, which files are
-reviewed, and the comment threads. A thread can be shown in more than one review.
+reviewed, and the comment threads. The threads are those of the whole repository, so every review has the same ones.
 
 ```mermaid
 flowchart TD
@@ -128,9 +128,11 @@ What the two sides are in each mode:
 | Term | Meaning |
 | --- | --- |
 | Comment thread | A comment with its replies, on one side of a file. Called "thread" for short. It exists until the user deletes it |
-| Comment file | The Markdown file with a thread. It says where the comment is, on which branch, and what the code was |
+| Comment file | The Markdown file with a thread. It says where the comment is, and what the code was. An agent can write one with only the commented lines, and the extension writes line numbers and the lines around them too |
+| Guide for agents | The `README.md` in the folder with comments. It says how to answer a comment and how to write a new one |
 | Thread anchor | The commented lines and a few lines around them. Stored with the thread, to show it at the right lines after the code changes |
-| Answered thread | A thread whose last comment is from an agent |
+| Answered thread | A thread with a comment of the user, whose last comment is from an agent. A thread that an agent started is therefore not answered |
+| Switch | The review goes to another branch, also because that is checked out. Going between local changes and a review of the same branch is not a switch |
 | Outdated thread | A thread whose commented code is gone. It is shown near the lines that were around it |
 
 ### Configuration
@@ -197,8 +199,7 @@ The modules that carry the design. The others support them, and are named after 
 - **`commentFile`** (`core/`): the format of a comment file. Refuses a file that it does not understand completely.
 - **`threadAnchor`** (`core/`): finds commented lines again, and moves lines along with edits.
 - **`threadPlacement`** (`review/`): decides in which files of a review a thread is shown, and where.
-- **`commentSummary`** (`review/`): decides which threads count for a review and which for other branches, and how to
-  say that to the user.
+- **`commentSummary`** (`review/`): decides what to say to the user about the threads, such as how many there are.
 - **`workspaceDifference`** (`review/`): decides how the workspace differs from the review, and how to say that
   to the user.
 - **`commentFiles`** (`storage/`): owns the comment files. Keeps the threads of a repository in memory, and is the only
@@ -285,7 +286,7 @@ flowchart TD
   add[User adds a comment] --> save[Save the thread in a file, with its anchor]
   save --> change[The file changes, or the review is refreshed]
   change --> listed{Is the file still<br/>in the comparison?}
-  listed -->|no| extra[Only list it in the Comments panel,<br/>if the thread belongs to the review]
+  listed -->|no| extra[Only list it in the Comments panel]
   listed -->|yes| found{Is the commented<br/>code found?}
   extra --> found
   found -->|yes| move[Show the thread at its new lines]
@@ -300,14 +301,14 @@ flowchart TD
   the commented code.
 - VS Code gets all threads of the review in the view, also those in files that are not open, so that its Comments
   panel lists them. A thread in an unopened file is only listed once.
-- A thread belongs to the reviews of the branch that it was written on. For local changes, that is the active
-  branch. A review of another branch only shows it where a changed file has the commented code.
-- The view counts the threads that belong to the review or are shown in it, and those on other branches apart. A
-  thread is therefore always counted somewhere, also when its branch is gone.
-- The count for other branches opens the folder of one of them in the Explorer of VS Code, where the user can look at
-  the files and delete them. When the Explorer does not list them, it is the file manager.
+- All threads in the repository belong to the review that is shown, and the view counts them all. A thread on a file
+  that the reviewed branch does not have is outdated, and is only in the Comments panel.
+- After a switch while there are threads, the view says that these may be about another branch. The session notices this by
+  comparing the branch with the last known one, so a rebase in between is not a switch. A branch that cannot be
+  compared, such as one without a base, is one: the lines about comments are also there without a review. The message
+  stays until the user dismisses it, or until there are no threads left.
 
-### An agent answers a comment
+### An agent answers or writes a comment
 
 ```mermaid
 sequenceDiagram
@@ -331,18 +332,21 @@ sequenceDiagram
   reply that it did not notice yet is kept.
 - A file that is not understood is not shown as a comment and never overwritten. The view names it, and opens it as
   text.
-- The user copies the path of a comment file, or of all comments of the review, and pastes it in the chat with an
+- The user copies the path of a comment file, or of the folder with all comments, and pastes it in the chat with an
   agent. The extension does not know whether an agent is working on it.
-- For all comments of the review, that is the folder of the branch. When a folder also has comments that are not of
-  the review, the paths of the files are copied instead.
+- An agent can also add a file with a new comment, for example when the user asks it for a first review. The guide in
+  the folder says how. Copying the path of the folder creates it when it is missing, so the view also shows the number
+  of comments when there are none.
+- The extension does not rewrite the file of an agent when it reads it, but only when the user replies.
 
 ## State
 
 | What | Where | Kept until |
 | --- | --- | --- |
-| Comment threads | A file for each thread, in a folder for each branch in `.review-git-changes/comments/` in the repository | The user deletes them |
+| Comment threads | A file for each thread, in `.review-git-changes/comments/` in the repository | The user deletes them |
 | The same threads, as they were last read | `commentFiles`, in memory | A file changes |
 | The files of deleted threads, to undo that | `commentFiles`, in memory | The user undoes it or dismisses the message, or VS Code closes |
+| Whether there was a switch that the user did not dismiss | `reviewSession`, in memory | The user dismisses the message, there are no comments left, or VS Code closes |
 | Chosen base of a branch, last opened review with the active branch at that time, active view config | VS Code workspace storage | Another choice |
 | Reviewed files | VS Code global storage | The user removes the tick, or the file changes |
 | Current review and its contents | `reviewSession`, in memory | The next load |
@@ -353,7 +357,8 @@ sequenceDiagram
 - View configs are in `.review-git-changes/views/`. The extension creates one when the user asks for it, and never
   changes it afterwards.
 - The folder with comments has its own `.gitignore`, so Git ignores it and the user's own files do not change. It is
-  created with the first comment, and deleted with the last one.
+  created with the first comment, or when the user copies its path, and it stays with its guide for agents. A guide
+  that is already there is not changed.
 - Data in VS Code storage has a version. Data from a newer version is refused, not overwritten.
 
 ## Design decisions
@@ -369,7 +374,7 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
 
 - **Review a branch without checking it out.** The files and the active branch of the user stay as they are.
 - **A review key does not depend on commits or the base.** Reviewed files therefore survive new commits on a
-  branch, and choosing another base. For comment threads, the branch does the same.
+  branch, and choosing another base.
 - **A remote branch is another review than the local branch with the same name.** Their commits can
   differ. It is identified by its full name, because a local branch can also be called `origin/feature`.
 - **Follow the active branch while it is selected.** Users mostly review the branch that they work on. A
@@ -377,8 +382,8 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   the review changes. Without an active branch, the last known one counts, so that the review does not
   jump during a rebase.
 - **Say when the workspace has other code than the review.** Searching, navigating and agents use the
-  workspace, so they can give answers about other code. The view shows at most one message. Agents
-  see the branch in the comment file.
+  workspace, so they can give answers about other code. The view shows at most one message. An agent
+  that reads a comment does not see which branch it is about, only what the code was.
 - **Compare commits to find out, not names.** Another branch at the same commit has the same code. The files
   of a branch are opened from the workspace when it is at the same commit, so that they can be edited, and
   otherwise as they are in the branch.
@@ -411,12 +416,16 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   is worth it because it only happens when the user comments, and Git does not see it. Inside `.git` it would be
   more hidden, but many agents cannot write there.
 - **Copy a path, not a prompt.** The user decides what the agent does, for example to answer without changing
-  code. How to answer is in the file.
+  code. How to answer is in the file, and how to write a comment is in the guide in the folder.
+- **Keep the folder and its guide after the last comment.** Agents may remember where the guide is. The cost is a small
+  folder that stays in the repository, which Git ignores.
+- **Let agents write a shorter format.** Line numbers and marks are easy to get wrong, and a file with a mistake is
+  refused.
+- **Copy the path as inline code.** It then stands out from the text around it in a chat. The cost is that the
+  backticks have to be removed to use it in a shell or a file dialog.
 - **One file for each thread.** The user and an agent then rarely change the same file, and a mistake in one file
   does not affect the others.
-- **A folder for each branch.** The user can then give an agent only the comments of the review, also those added
-  later. The folder is only a place: the file says what its branch is, so a moved file or two branches with the same
-  folder name do no harm.
+- **One folder for all threads.** Its path is always the same, and gives an agent all comments, also those added later.
 - **Delete a thread instead of resolving it.** A resolved comment would be expected to stay somewhere. Comments are
   reminders for a review that takes minutes. Git has the change itself.
 - **VS Code's Comments panel is the list of comments.** It can already filter and go to a comment. The cost is that
@@ -426,11 +435,18 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   puts back the file exactly as it was, for the last time that the user deleted something, and then for the time
   before. Dismissing the message forgets all of these, because it would otherwise come back for the time before.
 - **Only the user deletes threads.** An agent can be wrong about having fixed something.
-- **A thread belongs to a branch, not to a review.** It then stays when local changes are committed.
+- **A thread does not belong to a branch or a review.** Comments are reminders for a review that takes minutes, so
+  there is seldom more than one set. They stay when local changes are committed, and nothing has to be explained about
+  comments that are somewhere else. The cost is that comments for several branches cannot be kept apart, and that a
+  comment from another branch looks the same as one whose code was fixed: outdated.
+- **Say when the review was switched while there were comments.** They may then be about other code. It is only
+  about what the user just did, so it is not remembered after a restart, and a thread does not say where it is from.
 - **Find threads by their code, not their line number.** Line numbers are wrong after the
   first edit, for example by an agent that fixes the comment.
 - **Rather outdated than wrong.** Code that occurs more than once, or says little, only counts
-  as found when the lines around it match too.
+  as found when the lines around it match too. A comment of an agent has no lines around it. The match closest to its
+  line number then counts, so it can be shown at the wrong one of several equal lines. That is better than calling most
+  comments on short lines outdated.
 
 ### Loading and Git
 

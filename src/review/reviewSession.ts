@@ -6,7 +6,7 @@ import {
   type BranchBase,
   type BranchSummary,
 } from '../git/branchBase';
-import { isThreadOnFile, type CommentBranches } from './threadPlacement';
+import { isThreadOnFile } from './threadPlacement';
 import type {
   ComparisonMode,
   FileChange,
@@ -65,22 +65,12 @@ export interface Review {
   readonly shortTitle: string;
   /** Identifies the review, to remember its reviewed files. */
   readonly key: string;
-  /**
-   * The branch with the reviewed code. For local changes this is the active branch, and undefined
-   * when there is none.
-   */
-  readonly branch?: string;
-  /**
-   * Comments on these branches belong to this review. Other ones are only shown when a changed file
-   * has their code.
-   */
-  readonly commentBranches: CommentBranches;
   readonly changes: readonly FileChange[];
   /** Undefined when the workspace has the reviewed code. */
   readonly workspaceDifference?: WorkspaceDifference;
   /** The changes in their folders, which are in groups if there are group rules. */
   readonly tree: readonly ReviewTreeNode[];
-  /** Files that are not changed in this review, but have comments that belong to it. */
+  /** Files that are not changed in this review, but have comments. */
   readonly commentedFiles: readonly FileNode[];
   /** The files that are ticked, by the ID of their node, with the key that is stored. */
   readonly reviewedFiles: ReadonlyMap<string, string>;
@@ -128,6 +118,9 @@ export class ReviewSession {
   private groupRules: readonly GroupRule[] = [];
   private refreshQueued = false;
   private disposed = false;
+  /** The last known branch that was chosen, or that was active for local changes. */
+  private lastReviewedBranch: string | undefined;
+  private switchedWithComments = false;
   /** The last fetch of each remote branch, by its full name. */
   private readonly fetches = new Map<string, {
     readonly startedAt: number;
@@ -158,6 +151,21 @@ export class ReviewSession {
       }
     }
     return this.currentState;
+  }
+
+  /**
+   * True after the review switched to another branch while there were comments. These may then be
+   * out of context. Stays true until it is dismissed, or until there are no comments left.
+   */
+  get hasSwitchedWithComments(): boolean {
+    return this.switchedWithComments;
+  }
+
+  dismissSwitch(): void {
+    if (this.switchedWithComments) {
+      this.switchedWithComments = false;
+      this.onDidChange();
+    }
   }
 
   /** Loads the review that was open last, or the local changes. Rejects when it cannot be loaded. */
@@ -308,12 +316,15 @@ export class ReviewSession {
 
   /** Loads what is needed to show comments on files that had none before. */
   async commentsChanged(): Promise<void> {
+    if (this.comments.getThreads(this.repositoryPath).length === 0) {
+      this.dismissSwitch();
+    }
     const review = this.currentState.review;
     if (!review) {
       return;
     }
     const files = [...this.getFiles(), ...review.commentedFiles].map(({ change }) => change);
-    if (this.getUnlistedPaths(review.commentBranches, files).length > 0) {
+    if (this.getUnlistedPaths(files).length > 0) {
       await this.refresh();
       return;
     }
@@ -422,11 +433,12 @@ export class ReviewSession {
           : this.engine.readWorkspaceState().catch(() => undefined),
       ]);
       const review = comparison && {
-        ...await this.createReview(target, options, comparison),
+        ...await this.createReview(target, comparison),
         workspaceDifference: findWorkspaceDifference(comparison, workspace),
       };
       if (generation === this.generation) {
         this.optionsOutdated &&= !optionsRead;
+        this.noticeSwitch(target, options);
         this.setState({
           target,
           options,
@@ -440,6 +452,7 @@ export class ReviewSession {
         return;
       }
       this.optionsOutdated &&= !optionsRead;
+      this.noticeSwitch(target, options);
       const message = error instanceof Error ? error.message : String(error);
       const review = this.getReviewOf(target, options.base);
       this.setState({
@@ -502,15 +515,10 @@ export class ReviewSession {
 
   private async createReview(
     target: ReviewTarget,
-    { activeBranch, lastActiveBranch }: ReviewOptions,
     comparison: GitComparison,
   ): Promise<Omit<Review, 'tree'>> {
     const key = getReviewKey(this.repositoryPath, comparison);
-    const isLocal = comparison.mode === 'local';
-    const commentBranches = new Set(isLocal
-      ? [undefined, activeBranch ?? lastActiveBranch]
-      : [comparison.targetBranch]);
-    const unlistedPaths = this.getUnlistedPaths(commentBranches, comparison.files);
+    const unlistedPaths = this.getUnlistedPaths(comparison.files);
     const commentedFiles = unlistedPaths.length > 0
       ? await this.engine.readUnchangedFiles(unlistedPaths, comparison.targetRevision)
       : [];
@@ -543,8 +551,6 @@ export class ReviewSession {
           title: getComparisonTitle(comparison),
           shortTitle: getShortTitle(comparison),
           key,
-          branch: isLocal ? activeBranch : comparison.targetBranch,
-          commentBranches,
           changes: comparison.files.map(addProblem),
           commentedFiles: commentedFiles.map((file) => createFileNode(addProblem(file), file.path)),
           reviewedFiles: new Map([...checkedKeys].flatMap(([id, reviewedKey]) =>
@@ -566,6 +572,25 @@ export class ReviewSession {
       }
       const keys = await this.getReviewedKeys(unchecked, contents);
       unchecked.forEach(({ id }) => checkedKeys.set(id, keys.get(id)));
+    }
+  }
+
+  /**
+   * Local changes and a review of the same branch are not a switch, and neither is a rebase. A
+   * branch that cannot be compared is one, because the comments are not about it either.
+   */
+  private noticeSwitch(
+    { mode, targetBranch }: ReviewTarget,
+    { activeBranch }: ReviewOptions,
+  ): void {
+    const branch = mode === 'local' ? activeBranch : targetBranch;
+    if (branch === undefined) {
+      return;
+    }
+    const isSwitch = this.lastReviewedBranch !== undefined && branch !== this.lastReviewedBranch;
+    this.lastReviewedBranch = branch;
+    if (isSwitch && this.comments.getThreads(this.repositoryPath).length > 0) {
+      this.switchedWithComments = true;
     }
   }
 
@@ -599,11 +624,10 @@ export class ReviewSession {
     return keys;
   }
 
-  /** Returns the paths with comments on the given branches that are not in the given files. */
-  private getUnlistedPaths(branches: CommentBranches, files: GitComparison['files']): string[] {
+  /** Returns the paths with comments that are not in the given files. */
+  private getUnlistedPaths(files: GitComparison['files']): string[] {
     return [...new Set(
       this.comments.getThreads(this.repositoryPath)
-        .filter((thread) => branches.has(thread.branch))
         .filter((thread) => !files.some((file) => isThreadOnFile(thread, file)))
         .map((thread) => thread.path),
     )].sort();

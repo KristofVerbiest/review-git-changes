@@ -38,15 +38,17 @@ change by hand:
 
 1. Open **Review Git Changes** and select a changed file.
 2. Add a comment from the diff editor's gutter, reply to it, and edit it. Check that the number of comments in the
-   file tree changes, and that `.review-git-changes/comments/` has a file for it,
-   in the folder of the branch.
+   file tree changes, and that `.review-git-changes/comments/` has a file for it.
 3. Click the link icon of the comment, and ask an agent to respond to the path that you paste. Check that its
    reply appears in the diff, and that the view counts it as answered. Reopen the diff, check that the comments are
    still there, delete them, and undo that in the view.
    Close the diffs, and click the line about comments: the Comments panel should still list them.
-4. Open a changed, an added and a deleted image. Check that both sides are shown, and that the side where the
+   Review another branch, and check that the view says that the comments may be about another branch. Dismiss that.
+4. Delete all comments, click the link icon next to "0 comments", and ask an agent to review the changes and write its
+   comments in the path that you paste. Check that they appear at the right lines, and reply to one.
+5. Open a changed, an added and a deleted image. Check that both sides are shown, and that the side where the
    image does not exist is empty.
-5. Create a view config with the layers icon in the title bar of the view. Change its groups, and check
+6. Create a view config with the layers icon in the title bar of the view. Change its groups, and check
    that the view follows when you save. Then choose **Default view** again.
 
 ### When a test in VS Code fails

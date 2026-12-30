@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { formatCommentFile, getEndLine, getLastUserCommentIndex, parseCommentFile } = require('../out/core/commentFile.js');
+const { commentGuide } = require('../out/core/commentGuide.js');
 const { createAnchor } = require('../out/core/threadAnchor.js');
 
 const hint = '<!-- Write your reply here. Leave the rest of this file as it is, and do not delete it. -->';
@@ -16,7 +17,6 @@ const you = (body) => ({ author: 'You', body });
 const agent = (body) => ({ author: 'Agent', body });
 const createFile = (changes = {}) => ({
   path: 'src/cart/cart.ts',
-  branch: 'feature/discounts',
   side: 'after',
   startLine: 2,
   anchor: createAnchor(code, 2, 2),
@@ -29,8 +29,6 @@ const roundTrip = (file) => parseCommentFile(formatCommentFile(file));
 
 test('writes a file that explains itself to an agent', () => {
   assert.equal(formatCommentFile(createFile()), `# src/cart/cart.ts:3
-
-Review: branch feature/discounts
 
 \`\`\`
   1 | export class Cart {
@@ -57,7 +55,6 @@ test('reads back what it wrote', () => {
     {},
     { comments: [you('Why?'), agent('Because.\n\nReally.'), you('Fine')] },
     { side: 'before' },
-    { branch: 'refs/remotes/origin/feature/discounts' },
     { path: 'docs/a file: 12.md' },
     { startLine: 97, anchor: createAnchor(manyLines, 97, 99) },
     { startLine: 0, anchor: createAnchor(code, 0, 5) },
@@ -66,21 +63,16 @@ test('reads back what it wrote', () => {
   ]) {
     assert.deepEqual(roundTrip(createFile(changes)), createFile(changes));
   }
-  const { branch, ...withoutBranch } = createFile();
-  assert.deepEqual(roundTrip(withoutBranch), withoutBranch);
 });
 
 test('says what a person or an agent needs to know about the code', () => {
   const text = formatCommentFile(createFile({
     side: 'before',
-    branch: 'refs/remotes/origin/feature',
     startLine: 1,
     anchor: createAnchor(code, 1, 2),
   }));
   assert.match(text, /^# src\/cart\/cart\.ts:2-3$/m);
-  assert.match(text, /^Review: remote branch origin\/feature$/m);
-  assert.match(text, /^Side: before the change$/m);
-  assert.match(formatCommentFile({ ...createFile(), branch: undefined }), /^Review: local changes$/m);
+  assert.match(text, /\n\nSide: before the change\n\n```\n/);
 });
 
 test('reads a reply, wherever the agent writes it', () => {
@@ -127,6 +119,38 @@ test('reads a file that an editor changed without changing its meaning', () => {
   assert.deepEqual(parseCommentFile(text.replace(/ +$/gm, '')), file);
 });
 
+const short = (title, block, rest = '## Agent\n\nWhy?\n') => parseCommentFile(`# ${title}\n\n${block}\n\n${rest}`);
+
+test('reads a comment of an agent that only has the commented lines', () => {
+  assert.deepEqual(short('src/cart.ts:17-18', '```\n  a();\n\n```'), {
+    path: 'src/cart.ts', side: 'after', startLine: 16,
+    anchor: { lines: ['  a();', ''], before: [], after: [] },
+    comments: [agent('Why?')],
+  });
+  assert.equal(short('a.ts:3', 'Side: before the change\n\n```\nx\n```').side, 'before');
+  assert.deepEqual(short('a.ts:3-9', '```ts\nx\n```').anchor.lines, ['x'], 'the code counts, not the title');
+  assert.deepEqual(short('a.md:3', '````md\n```\nx\n```\n````').anchor.lines, ['```', 'x', '```']);
+  for (const [title, block] of [['a.ts:3', '```\n```'], ['a.ts:0', '```\nx\n```'], ['a.ts', '```\nx\n```'], ['a.ts:3', 'x'], ['a.ts:3', '```\nx']]) {
+    assert.equal(short(title, block), undefined, title + block);
+  }
+  assert.equal(short('a.ts:3', '```\nx\n```', 'Why?'), undefined);
+});
+
+test('writes line numbers in the comment of an agent when the user replies', () => {
+  const file = short('a.ts:3', '```\nx\n```');
+  const replied = { ...file, comments: [...file.comments, you('Because')] };
+  assert.match(formatCommentFile(replied), /^> 3 \| x$/m);
+  assert.deepEqual(roundTrip(replied), replied);
+});
+
+test('the guide for agents has an example that can be read', () => {
+  const example = commentGuide.match(/````markdown\n([^]*?)\n````/)[1];
+  const { path, startLine, anchor, comments } = parseCommentFile(example);
+  assert.deepEqual([path, startLine, anchor.lines.length], ['src/cart.ts', 16, 2]);
+  assert.equal(comments[0].author, 'Agent');
+  assert.ok(commentGuide.includes('`Side: before the change`'));
+});
+
 test('refuses a file that it does not understand completely', () => {
   const text = formatCommentFile(createFile());
   for (const damaged of [
@@ -135,9 +159,8 @@ test('refuses a file that it does not understand completely', () => {
     text.replace('# src/cart/cart.ts:3', '# Comment'),
     ...['../cart.ts', '/cart.ts', 'src/../../cart.ts', 'C:/cart.ts', '..\\cart.ts']
       .map((outside) => text.replace('src/cart/cart.ts', () => outside)),
-    text.replace('Review: branch feature/discounts', ''),
-    text.replace('Review: branch feature/discounts', '$&\nStatus: fixed'),
-    text.replace('Review: branch feature/discounts', '$&\nSide: before the change\nStatus: fixed'),
+    text.replace('cart.ts:3', '$&\n\nReview: branch main'),
+    text.replace('cart.ts:3', '$&\n\nSide: before the change\nStatus: fixed'),
     text.replaceAll('```', ''),
     text.replace('> 3 |', '  3 |'),
     text.replace('  2 |   total', 'total'),

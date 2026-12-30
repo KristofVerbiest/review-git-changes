@@ -55,30 +55,30 @@ export function getWebviewHtml(
     <button class="link" type="button">Open</button>
   </div>
   <div id="workspace-notice" role="status" hidden>
-    <span class="codicon codicon-info" aria-hidden="true"></span>
     <div>
       <span></span>
       <button class="link" type="button" aria-label="Show local changes">Show</button>
     </div>
   </div>
+  <div id="status" role="status" aria-live="polite"></div>
   <div id="comments" role="status">
     <div id="review-comments" hidden>
+      <span class="codicon codicon-comment-discussion" aria-hidden="true"></span>
       <button class="comment-text" type="button"></button>
-      <button class="icon-button" type="button" title="Copy Path of These Comments" aria-label="Copy Path of These Comments"><span class="codicon codicon-link" aria-hidden="true"></span></button>
+      <button class="icon-button" type="button" title="Copy Path for Your Agent" aria-label="Copy Path of the Comments for Your Agent"><span class="codicon codicon-link" aria-hidden="true"></span></button>
       <button class="icon-button" type="button" title="Delete All" aria-label="Delete All"><span class="codicon codicon-trash" aria-hidden="true"></span></button>
     </div>
-    <div id="other-comments" hidden>
-      <button class="comment-text" type="button"></button>
-      <button class="icon-button" type="button" title="Delete All" aria-label="Delete all on other branches"><span class="codicon codicon-trash" aria-hidden="true"></span></button>
+    <div id="switched-comments" hidden>
+      <span class="comment-text"></span>
+      <button class="link" type="button" aria-label="Dismiss the message about another branch">Dismiss</button>
     </div>
     <div id="unreadable-comments" hidden></div>
     <div id="deleted-comments" hidden>
       <span class="comment-text"></span>
       <button class="link" type="button">Undo</button>
-      <button class="icon-button" type="button" title="Dismiss" aria-label="Dismiss"><span class="codicon codicon-check" aria-hidden="true"></span></button>
+      <button class="link" type="button" aria-label="Dismiss the message about deleted comments">Dismiss</button>
     </div>
   </div>
-  <div id="status" role="status" aria-live="polite"></div>
   <div id="tree"></div>
   <div id="tooltip" role="tooltip" hidden></div>
   <script nonce="${nonce}" src="${scriptUri}"></script>

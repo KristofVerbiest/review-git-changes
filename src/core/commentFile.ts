@@ -11,11 +11,6 @@ export interface WrittenComment {
 /** What the file of a comment thread says. */
 export interface CommentFile {
   readonly path: string;
-  /**
-   * The branch with the commented code: a local one, or the full name of a remote one, such as
-   * `refs/remotes/origin/feature`. For local changes it is the active branch, if there is one.
-   */
-  readonly branch?: string;
   readonly side: 'before' | 'after';
   /** The first commented line, counted from 0. The anchor says how many lines there are. */
   readonly startLine: number;
@@ -30,10 +25,6 @@ export interface CommentThread extends CommentFile {
 
 const replyHint = '<!-- Write your reply here. Leave the rest of this file as it is, and do not delete it. -->';
 const beforeSide = 'Side: before the change';
-const noBranch = 'Review: local changes';
-const localBranchPrefix = 'Review: branch ';
-const remoteBranchPrefix = 'Review: remote branch ';
-const remoteRefPrefix = 'refs/remotes/';
 const codeFence = '```';
 
 /** Returns the text of a comment file. It ends with an empty place for the reply of an agent. */
@@ -44,9 +35,7 @@ export function formatCommentFile(file: CommentFile): string {
   return [
     `# ${file.path}:${lineRange}`,
     '',
-    formatBranch(file.branch),
-    ...file.side === 'before' ? [beforeSide] : [],
-    '',
+    ...file.side === 'before' ? [beforeSide, ''] : [],
     codeFence,
     ...formatCode(anchor, startLine),
     codeFence,
@@ -60,26 +49,27 @@ export function formatCommentFile(file: CommentFile): string {
 }
 
 /**
- * Reads the text of a comment file, after people or agents may have changed it. Returns undefined
+ * Reads the text of a comment file, after people or agents may have changed it. An agent can also
+ * have written the whole file, with only the commented lines in the code block. Returns undefined
  * when something in it is not understood, so that it is never ignored or overwritten.
  */
 export function parseCommentFile(text: string): CommentFile | undefined {
   const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
-  const codeStart = lines.indexOf(codeFence);
-  const codeEnd = lines.indexOf(codeFence, codeStart + 1);
+  const codeStart = lines.findIndex((line) => getFenceAfter(line, undefined));
+  const fence = getFenceAfter(lines[codeStart] ?? '', undefined);
+  const codeEnd = lines.findIndex((line, index) => index > codeStart && !getFenceAfter(line, fence));
   if (codeStart < 0 || codeEnd < 0) {
     return undefined;
   }
-  const [title, review, side, ...unknown] = lines.slice(0, codeStart).filter((line) => line.trim());
-  const path = title?.match(/^# (.+):\d+(?:-\d+)?$/)?.[1];
-  const branch = parseBranch(review);
-  const code = parseCode(lines.slice(codeStart + 1, codeEnd));
+  const [title, side, ...unknown] = lines.slice(0, codeStart).filter((line) => line.trim());
+  const [, path, firstNumber] = title?.match(/^# (.+):(\d+)(?:-\d+)?\s*$/) ?? [];
+  const code = parseCode(lines.slice(codeStart + 1, codeEnd), Number(firstNumber));
   const comments = parseComments(lines.slice(codeEnd + 1));
-  if (!path || !isInRepository(path) || !branch || !code || !comments || unknown.length > 0
-    || (side !== undefined && side !== beforeSide)) {
+  if (!path || !isInRepository(path) || !code || !comments || unknown.length > 0
+    || (side !== undefined && side.trimEnd() !== beforeSide)) {
     return undefined;
   }
-  return { path, ...branch, side: side ? 'before' : 'after', ...code, comments };
+  return { path, side: side ? 'before' : 'after', ...code, comments };
 }
 
 /** Returns the last commented line, counted from 0. */
@@ -98,27 +88,6 @@ function isInRepository(filePath: string): boolean {
     && filePath.split(/[\\/]/).every((part) => part !== '' && part !== '.' && part !== '..');
 }
 
-function formatBranch(branch: string | undefined): string {
-  if (branch === undefined) {
-    return noBranch;
-  }
-  return branch.startsWith(remoteRefPrefix)
-    ? `${remoteBranchPrefix}${branch.slice(remoteRefPrefix.length)}`
-    : `${localBranchPrefix}${branch}`;
-}
-
-function parseBranch(line: string | undefined): Pick<CommentFile, 'branch'> | undefined {
-  if (line === noBranch) {
-    return {};
-  }
-  if (line?.startsWith(remoteBranchPrefix)) {
-    return { branch: `${remoteRefPrefix}${line.slice(remoteBranchPrefix.length)}` };
-  }
-  return line?.startsWith(localBranchPrefix)
-    ? { branch: line.slice(localBranchPrefix.length) }
-    : undefined;
-}
-
 /** Shows the code with line numbers, and a mark before the commented lines. */
 function formatCode({ before, lines, after }: ThreadAnchor, startLine: number): string[] {
   const code = [...before, ...lines, ...after];
@@ -131,11 +100,18 @@ function formatCode({ before, lines, after }: ThreadAnchor, startLine: number): 
   });
 }
 
+/** @param firstNumber The line number in the title. Only used for code without line numbers. */
 function parseCode(
   code: readonly string[],
+  firstNumber: number,
 ): Pick<CommentFile, 'startLine' | 'anchor'> | undefined {
   // The space after the bar can be gone, because some editors remove spaces at the end of a line.
   const parsed = code.map((line) => line.match(/^([> ]) +(\d+) \|(?: (.*))?$/s));
+  if (parsed.every((match) => !match)) {
+    return code.length > 0 && firstNumber > 0
+      ? { startLine: firstNumber - 1, anchor: { lines: code, before: [], after: [] } }
+      : undefined;
+  }
   const marks = parsed.map((match) => match?.[1] ?? '?').join('');
   const [, before, commented] = marks.match(/^( *)(>+) *$/) ?? [];
   if (!commented) {
