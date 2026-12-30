@@ -2,6 +2,8 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import {
   getLastUserCommentIndex,
+  type CommentAuthor,
+  type CommentFile,
   type CommentThread,
   type WrittenComment,
 } from '../core/commentFile';
@@ -10,7 +12,7 @@ import type { ThreadPlacement } from '../review/threadPlacement';
 import { commentFolder, getCommentPath, type CommentFiles } from '../storage/commentFiles';
 
 /** Which stored thread is meant. An ID is only unique in its repository. */
-interface ThreadReference {
+export interface ThreadReference {
   readonly repositoryPath: string;
   readonly id: string;
 }
@@ -34,6 +36,7 @@ export class ReviewCommentController implements vscode.Disposable {
   constructor(
     private readonly files: CommentFiles,
     private readonly controller: vscode.CommentController,
+    private readonly extensionUri: vscode.Uri,
     private readonly onDidChange: () => void,
   ) {
     controller.options = { prompt: 'Add a comment' };
@@ -50,7 +53,7 @@ export class ReviewCommentController implements vscode.Disposable {
   private readonly references = new WeakMap<vscode.CommentThread, ThreadReference>();
   /** The same thread can be shown in several documents. */
   private readonly threadsByReference = new Map<string, Set<vscode.CommentThread>>();
-  /** The stored comments that each thread shows, to notice when they change. */
+  /** What each thread shows of the stored one, to notice when that changes. */
   private readonly shownComments = new WeakMap<vscode.CommentThread, string>();
 
   /** Allows adding comments to a document. */
@@ -74,17 +77,17 @@ export class ReviewCommentController implements vscode.Disposable {
       const existing = shown.get(stored.id);
       shown.delete(stored.id);
       const reference = { repositoryPath: location.repositoryPath, id: stored.id };
-      const label = outdated ? getOutdatedLabel(stored) : undefined;
+      const label = getLabel(stored, outdated);
       if (existing) {
         // Its line was tracked while editing, which is more exact than searching the code.
         if (existing.range && isAnchorAt(stored.anchor, lines, existing.range.start.line)) {
-          existing.label = undefined;
+          existing.label = getLabel(stored, false);
         } else {
           setLines(existing, startLine, endLine);
           existing.label = label;
         }
-        if (this.shownComments.get(existing) !== JSON.stringify(stored.comments)) {
-          this.showComments(existing, reference, stored.comments, true);
+        if (this.shownComments.get(existing) !== getShownState(stored)) {
+          this.showComments(existing, reference, stored, true);
         }
         continue;
       }
@@ -94,9 +97,8 @@ export class ReviewCommentController implements vscode.Disposable {
         [],
       );
       thread.label = label;
-      thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
       this.registerThread(reference, thread);
-      this.showComments(thread, reference, stored.comments);
+      this.showComments(thread, reference, stored);
     }
     shown.forEach((thread) => this.disposeThread(thread));
   }
@@ -125,7 +127,11 @@ export class ReviewCommentController implements vscode.Disposable {
 
     const existing = this.references.get(reply.thread);
     if (existing) {
-      await this.updateThread(existing, ({ comments }) => [...comments, comment], true);
+      await this.updateThread(
+        existing,
+        (thread) => ({ ...thread, comments: [...thread.comments, comment] }),
+        true,
+      );
       return;
     }
     const location = this.locations.get(reply.thread.uri.toString());
@@ -146,7 +152,7 @@ export class ReviewCommentController implements vscode.Disposable {
     });
     const reference = { repositoryPath, id: thread.id };
     this.registerThread(reference, reply.thread);
-    this.showComments(reply.thread, reference, thread.comments);
+    this.showComments(reply.thread, reference, thread);
     this.onDidChange();
   }
 
@@ -182,8 +188,11 @@ export class ReviewCommentController implements vscode.Disposable {
     }
     await this.updateThread(reference, (thread) => {
       checkEditable(thread, index);
-      return thread.comments.map((entry, entryIndex) =>
-        entryIndex === index ? { ...entry, body } : entry);
+      return {
+        ...thread,
+        comments: thread.comments.map((entry, entryIndex) =>
+          entryIndex === index ? { ...entry, body } : entry),
+      };
     });
   }
 
@@ -195,16 +204,39 @@ export class ReviewCommentController implements vscode.Disposable {
       throw new Error('Comment not found');
     }
     this.getLiveThreads(reference)
-      .forEach((thread) => this.showComments(thread, reference, stored.comments));
+      .forEach((thread) => this.showComments(thread, reference, stored));
   }
 
-  /** Copies the path of the file of a thread, to paste it in the chat with an agent. */
-  async copyPath(thread: vscode.CommentThread): Promise<void> {
+  /** Returns which stored thread is shown in a thread on the screen. */
+  getReference(thread: vscode.CommentThread): ThreadReference {
     const reference = this.references.get(thread);
     if (!reference) {
       throw new Error('Comment not found');
     }
-    await copyRepositoryPath(reference.repositoryPath, getCommentPath(reference.id));
+    return reference;
+  }
+
+  /** Copies the path of the file of a thread, to paste it in the chat with an agent. */
+  async copyPath({ repositoryPath, id }: ThreadReference): Promise<void> {
+    await copyRepositoryPath(repositoryPath, getCommentPath(id));
+  }
+
+  /** Marks a thread as resolved, or as not resolved. Only the user decides that. */
+  async setResolved(reference: ThreadReference, resolved: boolean): Promise<void> {
+    await this.updateThread(
+      reference,
+      ({ resolved: _, ...thread }) => resolved ? { ...thread, resolved } : thread,
+      true,
+    );
+  }
+
+  /** Opens a thread in the documents that show it, also when the user closed it there. */
+  expand(reference: ThreadReference): void {
+    for (const thread of this.getLiveThreads(reference)) {
+      // VS Code does not report that the user closed it, and ignores a value that stays the same.
+      thread.collapsibleState = vscode.CommentThreadCollapsibleState.Collapsed;
+      thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
+    }
   }
 
   /**
@@ -218,11 +250,8 @@ export class ReviewCommentController implements vscode.Disposable {
 
   /** Removes a thread, because the user is done with it. */
   async delete(thread: vscode.CommentThread): Promise<void> {
-    const reference = this.references.get(thread);
-    if (!reference) {
-      throw new Error('Comment not found');
-    }
-    await this.remove(reference.repositoryPath, [reference.id]);
+    const { repositoryPath, id } = this.getReference(thread);
+    await this.remove(repositoryPath, [id]);
   }
 
   /** Removes threads with their files. */
@@ -268,33 +297,30 @@ export class ReviewCommentController implements vscode.Disposable {
     this.controller.dispose();
   }
 
-  /** Changes the comments that are in the file now, and shows them in every document. */
+  /** Changes the thread that is in the file now, and shows it in every document. */
   private async updateThread(
     reference: ThreadReference,
-    change: (thread: CommentThread) => readonly WrittenComment[],
+    change: (thread: CommentThread) => CommentFile,
     keepEditing = false,
   ): Promise<void> {
-    const { comments } = await this.files.update(
-      reference.repositoryPath,
-      reference.id,
-      (thread) => ({ ...thread, comments: change(thread) }),
-    );
+    const stored = await this.files.update(reference.repositoryPath, reference.id, change);
     this.getLiveThreads(reference)
-      .forEach((thread) => this.showComments(thread, reference, comments, keepEditing));
+      .forEach((thread) => this.showComments(thread, reference, stored, keepEditing));
     this.onDidChange();
   }
 
   /**
-   * Shows the stored comments in a thread.
+   * Shows the stored comments in a thread, and whether it is resolved.
    *
    * @param keepEditing Whether to leave a comment alone that the user is editing.
    */
   private showComments(
     thread: vscode.CommentThread,
     reference: ThreadReference,
-    comments: readonly WrittenComment[],
+    stored: CommentThread,
     keepEditing = false,
   ): void {
+    const { comments, resolved = false } = stored;
     const editing = keepEditing
       ? thread.comments.find(({ mode }) => mode === vscode.CommentMode.Editing)
       : undefined;
@@ -308,14 +334,29 @@ export class ReviewCommentController implements vscode.Disposable {
         index,
         // Agents write Markdown. The user sees exactly what they typed.
         body: author === 'Agent' ? new vscode.MarkdownString(body) : body,
-        author: { name: author },
+        author: { name: author, iconPath: this.getAuthorIcon(author) },
         mode: vscode.CommentMode.Preview,
         contextValue: index === editableIndex ? 'editable' : undefined,
       };
       return shown;
     });
-    thread.state = vscode.CommentThreadState.Unresolved;
-    this.shownComments.set(thread, JSON.stringify(comments));
+    const state = resolved
+      ? vscode.CommentThreadState.Resolved
+      : vscode.CommentThreadState.Unresolved;
+    if (thread.state !== state) {
+      // A resolved thread stays out of the way, but only closes when that changes.
+      thread.collapsibleState = resolved
+        ? vscode.CommentThreadCollapsibleState.Collapsed
+        : vscode.CommentThreadCollapsibleState.Expanded;
+    }
+    thread.state = state;
+    thread.contextValue = resolved ? 'resolved' : 'unresolved';
+    this.shownComments.set(thread, getShownState(stored));
+  }
+
+  /** The view shows the same icons, see review.css. */
+  private getAuthorIcon(author: CommentAuthor): vscode.Uri {
+    return vscode.Uri.joinPath(this.extensionUri, 'media', `author-${author.toLowerCase()}.svg`);
   }
 
   private getLiveThreads(reference: ThreadReference): vscode.CommentThread[] {
@@ -373,6 +414,15 @@ function setLines(thread: vscode.CommentThread, startLine: number, endLine: numb
   if (thread.range?.start.line !== startLine || thread.range.end.line !== endLine) {
     thread.range = new vscode.Range(startLine, 0, endLine, 0);
   }
+}
+
+function getShownState({ comments, resolved }: CommentThread): string {
+  return JSON.stringify([comments, resolved]);
+}
+
+/** Without a label, VS Code names who wrote in the thread. */
+function getLabel(thread: CommentThread, outdated: boolean): string | undefined {
+  return [thread.title, outdated && getOutdatedLabel(thread)].filter(Boolean).join(' · ') || undefined;
 }
 
 function getOutdatedLabel({ anchor }: CommentThread): string {

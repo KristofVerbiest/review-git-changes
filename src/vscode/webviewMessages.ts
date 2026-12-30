@@ -2,6 +2,7 @@ import type { BranchSummary } from '../git/branchBase';
 import type { ComparisonMode, FileChangeStatus, StagingState } from '../git/comparison';
 import type { getRenameAction, splitRename } from '../git/renames';
 import type { CommentCount, CommentLine } from '../review/commentSummary';
+import type { ThreadRow } from '../review/threadList';
 import type { ReviewOptions, ReviewSessionState } from '../review/reviewSession';
 import type { WorkspaceNotice } from '../review/workspaceDifference';
 import type { ReviewTarget } from '../storage/reviewIdentity';
@@ -32,6 +33,8 @@ export interface BranchList {
 export interface ViewNodes {
   readonly type: 'nodes';
   readonly nodes: readonly SerializedTreeNode[];
+  /** The comment threads that are not on one of these files. */
+  readonly otherThreads: readonly ThreadRow[];
 }
 
 export interface ViewStatus {
@@ -48,10 +51,12 @@ export interface ViewStatus {
 export interface ViewComments {
   readonly type: 'comments';
   /**
-   * The comments in the repository, which all belong to the review. Also there when there are none,
-   * to ask an agent for the first ones.
+   * The comments in the repository, which all belong to the review. Not there when there are none, so
+   * that people who do not comment notice nothing of it.
    */
   readonly review?: CommentCount;
+  /** Says what to do with the path that was just copied from the menu. */
+  readonly copied?: CommentLine;
   /** Says that the review switched to another branch while there were comments. */
   readonly switched?: CommentLine;
   /** What could not be read, with paths in the repository. */
@@ -99,9 +104,14 @@ export type WebviewMessage =
   | { readonly type: 'useViewConfig'; readonly name?: string }
   | { readonly type: 'openViewConfig'; readonly name: string }
   | { readonly type: 'createViewConfig' }
-  | { readonly type: 'showCommentsPanel' }
   | { readonly type: 'copyCommentsPath' }
   | { readonly type: 'deleteAll' }
+  | { readonly type: 'openThread'; readonly id: string; readonly pinned: boolean }
+  | { readonly type: 'copyThreadPath'; readonly id: string }
+  | { readonly type: 'resolveThread'; readonly id: string; readonly resolved: boolean }
+  | { readonly type: 'deleteThread'; readonly id: string }
+  /** Hides the line about the copied path. */
+  | { readonly type: 'dismissCopied' }
   /** Hides the line about switching to another review. */
   | { readonly type: 'dismissSwitch' }
   | { readonly type: 'undoDelete' }
@@ -158,5 +168,6 @@ export type SerializedTreeNode =
     readonly warning?: string;
     /** False when there is no file to open, such as for a submodule. */
     readonly canOpenFile: boolean;
-    readonly commentCount: number;
+    /** The comment threads on this file, from top to bottom. */
+    readonly threads: readonly ThreadRow[];
   };

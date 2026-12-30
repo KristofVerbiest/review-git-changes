@@ -8,23 +8,29 @@ export interface CommentLine {
 }
 
 export interface CommentCount extends CommentLine {
-  /** True when there are no comments, and so nothing to delete. */
-  readonly isEmpty: boolean;
+  /** True when there are comments to go through, which are the ones that are not resolved. */
+  readonly hasUnresolved: boolean;
 }
 
-/**
- * Counts the comments. A comment is answered when an agent wrote last, but not when the agent
- * started it and the user did not say anything yet.
- */
-export function describeReviewComments(threads: readonly CommentThread[]): CommentCount {
-  const answered = threads.filter(({ comments }) =>
-    comments.at(-1)?.author === 'Agent' && comments.some(({ author }) => author === 'You')).length;
+/** Counts the comments, and those that the user marked as resolved. Says nothing without comments. */
+export function describeReviewComments(threads: readonly CommentThread[]): CommentCount | undefined {
+  if (threads.length === 0) {
+    return undefined;
+  }
+  const resolved = threads.filter((thread) => thread.resolved).length;
   const text = countComments(threads.length);
   return {
-    text: answered > 0 ? `${text}, ${answered} answered` : text,
-    details: 'Show in the Comments panel',
-    isEmpty: threads.length === 0,
+    text: resolved > 0 ? `${text}, ${resolved} resolved` : text,
+    hasUnresolved: resolved < threads.length,
   };
+}
+
+/** Says what to do with the path of the folder with comments, after copying it. */
+export function describeCopiedPath(threads: readonly CommentThread[]): string {
+  const example = threads.some(({ resolved }) => !resolved)
+    ? 'Respond to these comments, and fix the issues'
+    : 'Review my changes, and write your comments in this folder';
+  return `Path copied. Paste it in the chat with your AI agent, and say what to do. For example: "${example}".`;
 }
 
 /** Says that the comments may be about another review than the one that is shown. */

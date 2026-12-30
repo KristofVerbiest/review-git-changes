@@ -13,9 +13,13 @@ function file(path, properties = {}) {
     addedLines: 2,
     removedLines: 1,
     canOpenFile: true,
-    commentCount: 0,
+    threads: [],
     ...properties,
   };
+}
+
+function thread(title, path, line, properties = {}) {
+  return { id: `${path}-${line}`, title, path, line, resolved: false, outdated: false, lastAuthor: 'You', ...properties };
 }
 
 function directory(path, ...children) {
@@ -33,9 +37,13 @@ const nodes = [
         directory('src/features/nested',
           // Everything that a row can have, with the least space for it.
           file('src/features/nested/discount.ts', {
-            addedLines: 36, removedLines: 4, commentCount: 2,
+            addedLines: 36, removedLines: 4,
+            threads: [
+              thread('Check that the percentage is between 0 and 100', 'src/features/nested/discount.ts', 7, { lastAuthor: 'Agent' }),
+              thread('Rounding', 'src/features/nested/discount.ts', 1234),
+            ],
           }),
-          file('src/features/nested/new.ts', { status: 'added', checked: true, removedLines: 0, commentCount: 1 }),
+          file('src/features/nested/new.ts', { status: 'added', checked: true, removedLines: 0, threads: [thread('A name that says what this returns', 'src/features/nested/new.ts', 2, { resolved: true })] }),
         ),
       ),
       file('src/calculateShippingCostsForInternationalOrders.ts', { addedLines: 1234, removedLines: 567 }),
@@ -63,4 +71,9 @@ const nodes = [
   ),
 ];
 
-module.exports = { nodes };
+const otherThreads = [
+  thread('This still uses the old price', 'src/invoice.ts', 88),
+  thread('Also applies to orders without a shipping address', 'src/calculateShippingCosts.ts', 12, { outdated: true }),
+];
+
+module.exports = { nodes, otherThreads };

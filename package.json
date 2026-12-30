@@ -45,6 +45,16 @@
         "icon": "$(layers)"
       },
       {
+        "command": "reviewGitChanges.getStarted",
+        "title": "Get Started",
+        "category": "Review Git Changes"
+      },
+      {
+        "command": "reviewGitChanges.copyCommentsPath",
+        "title": "Copy Comments Path for Your Agent",
+        "category": "Review Git Changes"
+      },
+      {
         "command": "reviewGitChanges.createComment",
         "title": "Add Comment",
         "enablement": "!commentIsEmpty"
@@ -58,6 +68,16 @@
         "command": "reviewGitChanges.copyCommentPath",
         "title": "Copy Path",
         "icon": "$(link)"
+      },
+      {
+        "command": "reviewGitChanges.resolveComment",
+        "title": "Resolve",
+        "icon": "$(check)"
+      },
+      {
+        "command": "reviewGitChanges.reopenComment",
+        "title": "Reopen",
+        "icon": "$(issue-reopened)"
       },
       {
         "command": "reviewGitChanges.deleteComment",
@@ -97,6 +117,14 @@
           "when": "false"
         },
         {
+          "command": "reviewGitChanges.resolveComment",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.reopenComment",
+          "when": "false"
+        },
+        {
           "command": "reviewGitChanges.deleteComment",
           "when": "false"
         },
@@ -122,6 +150,16 @@
         {
           "command": "reviewGitChanges.refresh",
           "group": "navigation@2",
+          "when": "view == reviewGitChanges.changes"
+        },
+        {
+          "command": "reviewGitChanges.copyCommentsPath",
+          "group": "1_comments",
+          "when": "view == reviewGitChanges.changes"
+        },
+        {
+          "command": "reviewGitChanges.getStarted",
+          "group": "2_help",
           "when": "view == reviewGitChanges.changes"
         }
       ],
@@ -163,8 +201,18 @@
           "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
         },
         {
-          "command": "reviewGitChanges.deleteComment",
+          "command": "reviewGitChanges.resolveComment",
           "group": "navigation@2",
+          "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty && commentThread == unresolved"
+        },
+        {
+          "command": "reviewGitChanges.reopenComment",
+          "group": "navigation@2",
+          "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty && commentThread == resolved"
+        },
+        {
+          "command": "reviewGitChanges.deleteComment",
+          "group": "navigation@3",
           "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
         }
       ]
@@ -178,6 +226,47 @@
         }
       ]
     },
+    "walkthroughs": [
+      {
+        "id": "getStarted",
+        "title": "Get Started with the “Review Git Changes” Extension",
+        "description": "Review local changes and branches, and comment on them.",
+        "steps": [
+          {
+            "id": "review",
+            "title": "Review your changes",
+            "description": "The view is in **Source Control**. Click a file to see what changed, and tick it when you have reviewed it. When the file changes again, its tick disappears.\n[Open the View](command:reviewGitChanges.changes.focus)",
+            "media": { "image": "docs/images/tick-files.png", "altText": "Changed files in folders, with ticks for those that are reviewed" },
+            "completionEvents": ["onView:reviewGitChanges.changes"]
+          },
+          {
+            "id": "branch",
+            "title": "Review a branch",
+            "description": "Choose **Branch** at the top of the view, and click the name of the branch to choose another one. You do not have to check it out: your own branch and files stay as they are.",
+            "media": { "image": "docs/images/choose-review.png", "altText": "Choosing between local changes and a branch" }
+          },
+          {
+            "id": "comment",
+            "title": "Comment on lines",
+            "description": "In the diff, click the **+** beside a line number. The view then lists your comment below its file. Resolve it with its check mark when you are done with it.\nComments stay on your computer.",
+            "media": { "image": "docs/images/add-comment.png", "altText": "Writing a comment below a line in the diff" }
+          },
+          {
+            "id": "agent",
+            "title": "Work with an AI agent",
+            "description": "Each comment is a small file that any agent can read and answer. Copy the path of your comments, paste it in the chat with your agent, and say what to do, such as *Respond to these comments, and fix the issues*.\nYou can also ask for a first review: *Review my changes, and write your comments in this folder*.\n[Copy Comments Path](command:reviewGitChanges.copyCommentsPath)",
+            "media": { "image": "docs/images/agent-reply.png", "altText": "A comment in the diff, with the reply of an agent" },
+            "completionEvents": ["onCommand:reviewGitChanges.copyCommentsPath"]
+          },
+          {
+            "id": "groups",
+            "title": "Group files your way",
+            "description": "Put the most important changes first, and generated code last. Click the layers icon in the title bar of the view to create your own groups.",
+            "media": { "image": "docs/images/groups.png", "altText": "Changed files in the groups Specs, Business logic, Generated code and Other" }
+          }
+        ]
+      }
+    ],
     "configuration": {
       "title": "Review Git Changes",
       "properties": {

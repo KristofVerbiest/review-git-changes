@@ -2,7 +2,7 @@
 const { readdirSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
-const { choose, collapseOtherViews, openCommentBox, runSteps, user, waitFor, waitForComment } = require('../../tests/vscode/client.cjs');
+const { choose, collapseOtherViews, openCommentBox, runSteps, submitComment, user, waitFor, waitForComment } = require('../../tests/vscode/client.cjs');
 
 const images = path.join(__dirname, '..', '..', 'docs', 'images');
 const comment = 'Check that the percentage is between 0 and 100.';
@@ -47,9 +47,9 @@ const pictures = {
   },
 
   async 'agent-reply.png'(file) {
-    await user('pressCtrlEnter');
+    await submitComment();
     await waitFor('the comment is counted', () =>
-      user('evaluateInView', `Boolean(${row('cart.ts')}.querySelector('.comment-count'))`));
+      user('evaluateInView', `Boolean(view.querySelector('.thread-row'))`));
     const folder = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, '.review-git-changes', 'comments');
     const commentFile = path.join(folder, readdirSync(folder).find((name) => /-\d+\.md$/.test(name)));
     writeFileSync(commentFile, readFileSync(commentFile, 'utf8').replace(/<!--.*-->/, reply));

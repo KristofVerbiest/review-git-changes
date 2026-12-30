@@ -36,10 +36,25 @@ test('the package has the files of the view', async () => {
   const viewFiles = [
     'media/review.js',
     'media/review.css',
+    'media/author-you.svg',
+    'media/author-agent.svg',
     'node_modules/@vscode/codicons/dist/codicon.css',
     'node_modules/@vscode/codicons/dist/codicon.ttf',
   ];
   assert.deepEqual(viewFiles.filter((file) => !files.includes(file)), []);
+});
+
+const pictures = manifest.contributes.walkthroughs
+  .flatMap(({ steps }) => steps.map(({ media }) => media.image));
+
+test('the package has the pictures of the Get Started page, and its buttons exist', async () => {
+  const files = await listPackage();
+  assert.deepEqual(pictures.filter((file) => !files.includes(file)), []);
+  const commands = manifest.contributes.commands.map(({ command }) => command);
+  const views = manifest.contributes.views.scm.map(({ id }) => `${id}.focus`);
+  const used = [...JSON.stringify(manifest.contributes.walkthroughs).matchAll(/\(command:([^)]+)\)/g)].map(([, command]) => command);
+  assert.equal(used.length, 2);
+  assert.deepEqual(used.filter((command) => ![...commands, ...views].includes(command)), []);
 });
 
 test('the package has the changelog', async () => {
@@ -51,7 +66,7 @@ test('the package has nothing that users do not need', async () => {
   const rootFiles = ['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
   const folders = ['out/', 'media/', ...dependencies.map((name) => `node_modules/${name}/`)];
   const extra = (await listPackage()).filter((file) =>
-    !rootFiles.includes(file) && !folders.some((folder) => file.startsWith(folder)));
+    !rootFiles.includes(file) && !pictures.includes(file) && !folders.some((folder) => file.startsWith(folder)));
   assert.deepEqual(extra, []);
 });
 

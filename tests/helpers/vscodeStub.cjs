@@ -43,6 +43,7 @@ async function openView(t, root, context = createContext()) {
   host.input = undefined;
   host.textDocuments = [];
   host.shownDocuments = [];
+  host.visibleTextEditors = [];
   host.progressBars = 0;
   host.repository = {
     rootUri: Uri.file(root),
@@ -77,13 +78,14 @@ async function openView(t, root, context = createContext()) {
       },
       dispose() {},
     },
+    context.extensionUri,
     () => provider.refreshComments(),
   );
   const documents = new ReviewDocuments(comments, commentFiles, (target) => provider.loadReview(target));
   provider = new ChangeReviewViewProvider(context, comments, commentFiles, storage, documents);
   t.after(() => provider.dispose());
 
-  const shown = { branchList: undefined, comments: undefined, controls: undefined, nodes: [], status: '', warning: undefined, invalidViewConfig: undefined, workspaceNotice: undefined, viewConfigs: undefined };
+  const shown = { branchList: undefined, comments: undefined, controls: undefined, nodes: [], otherThreads: [], status: '', warning: undefined, invalidViewConfig: undefined, workspaceNotice: undefined, viewConfigs: undefined };
   const posted = [];
   let receive;
   provider.resolveWebviewView({
@@ -101,7 +103,7 @@ async function openView(t, root, context = createContext()) {
         if (message.type === 'comments') shown.comments = message;
         if (message.type === 'branchList') shown.branchList = message;
         if (message.type === 'viewConfigs') shown.viewConfigs = message;
-        if (message.type === 'nodes') shown.nodes = message.nodes;
+        if (message.type === 'nodes') Object.assign(shown, { nodes: message.nodes, otherThreads: message.otherThreads });
         if (message.type === 'status') {
           shown.status = message.message;
           shown.warning = message.warning;
@@ -135,6 +137,8 @@ async function openView(t, root, context = createContext()) {
     openFolders: (...folders) => { host.folders = folders; },
     /** The files that were opened as text. */
     shownDocuments: host.shownDocuments,
+    /** The editors of the last diff that was opened: before and after. */
+    editors: () => host.visibleTextEditors,
     copied: () => host.clipboard,
     send: (message) => receive(message),
     /** Reads a read-only document, as VS Code does to show it. */

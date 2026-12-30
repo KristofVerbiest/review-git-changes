@@ -19,7 +19,7 @@ export function getWebviewHtml(
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}' ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}' ${webview.cspSource};">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}' ${webview.cspSource}; font-src ${webview.cspSource}; img-src ${webview.cspSource}; script-src 'nonce-${nonce}' ${webview.cspSource};">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="${codiconsCssUri}">
   <link rel="stylesheet" href="${styleUri}">
@@ -64,9 +64,15 @@ export function getWebviewHtml(
   <div id="comments" role="status">
     <div id="review-comments" hidden>
       <span class="codicon codicon-comment-discussion" aria-hidden="true"></span>
-      <button class="comment-text" type="button"></button>
+      <span class="comment-text"></span>
+      <button class="icon-button" type="button" title="Previous Comment" aria-label="Previous Comment"><span class="codicon codicon-arrow-up" aria-hidden="true"></span></button>
+      <button class="icon-button" type="button" title="Next Comment" aria-label="Next Comment"><span class="codicon codicon-arrow-down" aria-hidden="true"></span></button>
       <button class="icon-button" type="button" title="Copy Path for Your Agent" aria-label="Copy Path of the Comments for Your Agent"><span class="codicon codicon-link" aria-hidden="true"></span></button>
       <button class="icon-button" type="button" title="Delete All" aria-label="Delete All"><span class="codicon codicon-trash" aria-hidden="true"></span></button>
+    </div>
+    <div id="copied-path" hidden>
+      <span class="comment-text"></span>
+      <button class="link" type="button" aria-label="Dismiss the message about the copied path">Dismiss</button>
     </div>
     <div id="switched-comments" hidden>
       <span class="comment-text"></span>

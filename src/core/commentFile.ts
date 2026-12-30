@@ -10,11 +10,15 @@ export interface WrittenComment {
 
 /** What the file of a comment thread says. */
 export interface CommentFile {
+  /** Says what the comment is about. Free text that an agent can write. */
+  readonly title?: string;
   readonly path: string;
   readonly side: 'before' | 'after';
   /** The first commented line, counted from 0. The anchor says how many lines there are. */
   readonly startLine: number;
   readonly anchor: ThreadAnchor;
+  /** True when the user marked it as resolved. Left out otherwise. */
+  readonly resolved?: true;
   readonly comments: readonly WrittenComment[];
 }
 
@@ -24,7 +28,8 @@ export interface CommentThread extends CommentFile {
 }
 
 const replyHint = '<!-- Write your reply here. Leave the rest of this file as it is, and do not delete it. -->';
-const beforeSide = 'Side: before the change';
+const beforeSide = 'before the change';
+const resolvedStatus = 'resolved';
 const codeFence = '```';
 
 /** Returns the text of a comment file. It ends with an empty place for the reply of an agent. */
@@ -33,9 +38,11 @@ export function formatCommentFile(file: CommentFile): string {
   const endLine = startLine + anchor.lines.length;
   const lineRange = anchor.lines.length > 1 ? `${startLine + 1}-${endLine}` : `${endLine}`;
   return [
-    `# ${file.path}:${lineRange}`,
+    ...file.title ? [`# ${file.title}`, ''] : [],
+    `File: ${file.path}:${lineRange}`,
+    ...file.side === 'before' ? [`Side: ${beforeSide}`] : [],
+    ...file.resolved ? [`Status: ${resolvedStatus}`] : [],
     '',
-    ...file.side === 'before' ? [beforeSide, ''] : [],
     codeFence,
     ...formatCode(anchor, startLine),
     codeFence,
@@ -61,15 +68,27 @@ export function parseCommentFile(text: string): CommentFile | undefined {
   if (codeStart < 0 || codeEnd < 0) {
     return undefined;
   }
-  const [title, side, ...unknown] = lines.slice(0, codeStart).filter((line) => line.trim());
-  const [, path, firstNumber] = title?.match(/^# (.+):(\d+)(?:-\d+)?\s*$/) ?? [];
+  const header = parseHeader(lines.slice(0, codeStart));
+  const [, path, firstNumber] = header?.file?.match(/^(.+):(\d+)(?:-\d+)?$/) ?? [];
   const code = parseCode(lines.slice(codeStart + 1, codeEnd), Number(firstNumber));
   const comments = parseComments(lines.slice(codeEnd + 1));
-  if (!path || !isInRepository(path) || !code || !comments || unknown.length > 0
-    || (side !== undefined && side.trimEnd() !== beforeSide)) {
+  if (!header || !path || !isInRepository(path) || !code || !comments) {
     return undefined;
   }
-  return { path, side: side ? 'before' : 'after', ...code, comments };
+  const { title, side, status } = header;
+  return {
+    ...title ? { title } : {},
+    path,
+    side: side ? 'before' : 'after',
+    ...code,
+    ...status ? { resolved: true } : {},
+    comments,
+  };
+}
+
+/** Returns what to call a comment in a list: its title, or else the start of the first comment. */
+export function getTitle({ title, comments }: CommentFile): string {
+  return title ?? comments[0].body.split(/\r\n|\n|\r/).find((line) => line.trim())?.trim() ?? '';
 }
 
 /** Returns the last commented line, counted from 0. */
@@ -80,6 +99,35 @@ export function getEndLine({ startLine, anchor }: CommentFile): number {
 /** Returns the index of the last comment of the user, or -1. Only that one can be edited. */
 export function getLastUserCommentIndex(comments: readonly WrittenComment[]): number {
   return comments.map(({ author }) => author).lastIndexOf('You');
+}
+
+interface Header {
+  readonly title?: string;
+  readonly file?: string;
+  readonly side?: string;
+  readonly status?: string;
+}
+
+/**
+ * Reads the lines above the code. Any title is fine, or none. Returns undefined when another line
+ * is not understood, or is there twice.
+ */
+function parseHeader(lines: readonly string[]): Header | undefined {
+  const header: { -readonly [Name in keyof Header]: Header[Name] } = {};
+  for (const line of lines.filter((text) => text.trim())) {
+    const [, title] = line.match(/^#+(?:\s+(.*))?$/) ?? [];
+    const [, label, value] = line.match(/^(File|Side|Status):\s*(.*?)\s*$/) ?? [];
+    const name = label?.toLowerCase() as 'file' | 'side' | 'status' | undefined;
+    if (name && header[name] === undefined) {
+      header[name] = value;
+    } else if (!name && line.startsWith('#') && header.title === undefined) {
+      header.title = title?.trim() ?? '';
+    } else {
+      return undefined;
+    }
+  }
+  const { side = beforeSide, status = resolvedStatus } = header;
+  return side === beforeSide && status === resolvedStatus ? header : undefined;
 }
 
 /** Git refuses other paths, and then the whole review could not be loaded. */
@@ -100,7 +148,7 @@ function formatCode({ before, lines, after }: ThreadAnchor, startLine: number): 
   });
 }
 
-/** @param firstNumber The line number in the title. Only used for code without line numbers. */
+/** @param firstNumber The line number above the code. Only used for code without line numbers. */
 function parseCode(
   code: readonly string[],
   firstNumber: number,

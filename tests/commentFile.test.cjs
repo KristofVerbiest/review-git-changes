@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { formatCommentFile, getEndLine, getLastUserCommentIndex, parseCommentFile } = require('../out/core/commentFile.js');
+const { formatCommentFile, getEndLine, getLastUserCommentIndex, getTitle, parseCommentFile } = require('../out/core/commentFile.js');
 const { commentGuide } = require('../out/core/commentGuide.js');
 const { createAnchor } = require('../out/core/threadAnchor.js');
 
@@ -28,7 +28,7 @@ const parseWithReply = (reply, file = createFile()) =>
 const roundTrip = (file) => parseCommentFile(formatCommentFile(file));
 
 test('writes a file that explains itself to an agent', () => {
-  assert.equal(formatCommentFile(createFile()), `# src/cart/cart.ts:3
+  assert.equal(formatCommentFile(createFile()), `File: src/cart/cart.ts:3
 
 \`\`\`
   1 | export class Cart {
@@ -55,6 +55,8 @@ test('reads back what it wrote', () => {
     {},
     { comments: [you('Why?'), agent('Because.\n\nReally.'), you('Fine')] },
     { side: 'before' },
+    { title: 'Any: title, for a.ts:3 `x`' },
+    { title: 'File: a.ts:3', side: 'before', resolved: true },
     { path: 'docs/a file: 12.md' },
     { startLine: 97, anchor: createAnchor(manyLines, 97, 99) },
     { startLine: 0, anchor: createAnchor(code, 0, 5) },
@@ -67,12 +69,13 @@ test('reads back what it wrote', () => {
 
 test('says what a person or an agent needs to know about the code', () => {
   const text = formatCommentFile(createFile({
+    title: 'Quantity',
     side: 'before',
+    resolved: true,
     startLine: 1,
     anchor: createAnchor(code, 1, 2),
   }));
-  assert.match(text, /^# src\/cart\/cart\.ts:2-3$/m);
-  assert.match(text, /\n\nSide: before the change\n\n```\n/);
+  assert.match(text, /^# Quantity\n\nFile: src\/cart\/cart\.ts:2-3\nSide: before the change\nStatus: resolved\n\n```\n/);
 });
 
 test('reads a reply, wherever the agent writes it', () => {
@@ -119,7 +122,7 @@ test('reads a file that an editor changed without changing its meaning', () => {
   assert.deepEqual(parseCommentFile(text.replace(/ +$/gm, '')), file);
 });
 
-const short = (title, block, rest = '## Agent\n\nWhy?\n') => parseCommentFile(`# ${title}\n\n${block}\n\n${rest}`);
+const short = (place, block, rest = '## Agent\n\nWhy?\n') => parseCommentFile(`File: ${place}\n\n${block}\n\n${rest}`);
 
 test('reads a comment of an agent that only has the commented lines', () => {
   assert.deepEqual(short('src/cart.ts:17-18', '```\n  a();\n\n```'), {
@@ -128,15 +131,30 @@ test('reads a comment of an agent that only has the commented lines', () => {
     comments: [agent('Why?')],
   });
   assert.equal(short('a.ts:3', 'Side: before the change\n\n```\nx\n```').side, 'before');
-  assert.deepEqual(short('a.ts:3-9', '```ts\nx\n```').anchor.lines, ['x'], 'the code counts, not the title');
+  assert.deepEqual(short('a.ts:3-9', '```ts\nx\n```').anchor.lines, ['x'], 'the code counts, not the line numbers');
   assert.deepEqual(short('a.md:3', '````md\n```\nx\n```\n````').anchor.lines, ['```', 'x', '```']);
-  for (const [title, block] of [['a.ts:3', '```\n```'], ['a.ts:0', '```\nx\n```'], ['a.ts', '```\nx\n```'], ['a.ts:3', 'x'], ['a.ts:3', '```\nx']]) {
-    assert.equal(short(title, block), undefined, title + block);
+  for (const [place, block] of [['a.ts:3', '```\n```'], ['a.ts:0', '```\nx\n```'], ['a.ts', '```\nx\n```'], ['a.ts:3', 'x'], ['a.ts:3', '```\nx']]) {
+    assert.equal(short(place, block), undefined, place + block);
   }
   assert.equal(short('a.ts:3', '```\nx\n```', 'Why?'), undefined);
 });
 
-test('writes line numbers in the comment of an agent when the user replies', () => {
+test('accepts any title, or none, and lines in another order', () => {
+  const read = (header) => parseCommentFile(`${header}\n\n\`\`\`\nx\n\`\`\`\n\n## Agent\n\n\nWhy?\nBecause\n`);
+  for (const title of ['src/cart.ts:17', 'Side: before the change', '"Quantity" is *ignored* #1', '## You']) {
+    assert.deepEqual([read(`# ${title}\n\nFile: a.ts:3`).title, read(`# ${title}\n\nFile: a.ts:3`).path], [title, 'a.ts']);
+  }
+  assert.equal(read('### Smaller\nFile: a.ts:3').title, 'Smaller');
+  const reordered = read('Status: resolved\nSide: before the change\nFile: a.ts:3\n# Last');
+  assert.deepEqual([reordered.title, reordered.side, reordered.resolved], ['Last', 'before', true]);
+
+  assert.equal(getTitle(read('# Quantity\nFile: a.ts:3')), 'Quantity');
+  for (const header of ['File: a.ts:3', '#\nFile: a.ts:3', '# \nFile: a.ts:3']) {
+    assert.equal(getTitle(read(header)), 'Why?', header);
+  }
+});
+
+test('writes line numbers in the commen of an agent when the user replies', () => {
   const file = short('a.ts:3', '```\nx\n```');
   const replied = { ...file, comments: [...file.comments, you('Because')] };
   assert.match(formatCommentFile(replied), /^> 3 \| x$/m);
@@ -145,7 +163,8 @@ test('writes line numbers in the comment of an agent when the user replies', () 
 
 test('the guide for agents has an example that can be read', () => {
   const example = commentGuide.match(/````markdown\n([^]*?)\n````/)[1];
-  const { path, startLine, anchor, comments } = parseCommentFile(example);
+  const { title, path, startLine, anchor, comments } = parseCommentFile(example);
+  assert.equal(title, 'The total ignores the quantity');
   assert.deepEqual([path, startLine, anchor.lines.length], ['src/cart.ts', 16, 2]);
   assert.equal(comments[0].author, 'Agent');
   assert.ok(commentGuide.includes('`Side: before the change`'));
@@ -156,7 +175,10 @@ test('refuses a file that it does not understand completely', () => {
   for (const damaged of [
     '',
     'Some notes',
-    text.replace('# src/cart/cart.ts:3', '# Comment'),
+    text.replace('File: src/cart/cart.ts:3', '# src/cart/cart.ts:3'),
+    text.replace('File: src/cart/cart.ts:3', '# One\n# Two\n$&'),
+    text.replace('File: src/cart/cart.ts:3', '$&\n$&'),
+    text.replace('cart.ts:3', '$&\nSide: after'),
     ...['../cart.ts', '/cart.ts', 'src/../../cart.ts', 'C:/cart.ts', '..\\cart.ts']
       .map((outside) => text.replace('src/cart/cart.ts', () => outside)),
     text.replace('cart.ts:3', '$&\n\nReview: branch main'),

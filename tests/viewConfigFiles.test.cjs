@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { existsSync, readFileSync, rmSync } = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const {
@@ -9,6 +9,7 @@ const {
   listViewConfigs,
   readViewConfig,
 } = require('../out/storage/viewConfigFiles.js');
+const { CommentFiles } = require('../out/storage/commentFiles.js');
 const { createRepository } = require('./helpers/gitRepository.cjs');
 
 test('lists only the view configs, by name', async (t) => {
@@ -18,6 +19,25 @@ test('lists only the view configs, by name', async (t) => {
     write(`.review-git-changes/views/${file}`, '');
   }
   assert.deepEqual(await listViewConfigs(root), ['A view', 'b']);
+});
+
+test('gives VS Code time to watch a new folder before there is another one in it', async (t) => {
+  const { root } = createRepository(t);
+  const outer = path.join(root, '.review-git-changes');
+  for (const [name, create] of [
+    ['views', () => createViewConfig(root, 'Impact', '')],
+    ['comments', () => new CommentFiles().prepareFolder(root)],
+  ]) {
+    const created = create();
+    while (!existsSync(outer)) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(existsSync(path.join(outer, name)), false);
+    await created;
+    assert.equal(existsSync(path.join(outer, name)), true);
+    rmSync(outer, { recursive: true });
+  }
 });
 
 test('creates a view config and its folder, but never overwrites one', async (t) => {

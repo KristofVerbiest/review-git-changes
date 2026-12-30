@@ -8,6 +8,13 @@
 !media/**/*.css
 !media/**/*.js
 !media/icon.png
+!media/author-*.svg
+# The pictures of the Get Started page.
+!docs/images/tick-files.png
+!docs/images/choose-review.png
+!docs/images/add-comment.png
+!docs/images/agent-reply.png
+!docs/images/groups.png
 !out/**/*.js
 !node_modules/jsonc-parser/package.json
 !node_modules/jsonc-parser/LICENSE.md

@@ -375,7 +375,7 @@ test('ticks and comments stay visible when another file is committed', async (t)
 
   const [remaining] = view.files();
   assert.equal(remaining.checked, true);
-  assert.equal(remaining.commentCount, 1);
+  assert.equal(remaining.threads.length, 1);
 });
 
 test('restores ticks when the view is opened again', async (t) => {
@@ -415,7 +415,7 @@ test('follows a checkout, also after a restart, and keeps the comments and diffs
   git('switch', '-q', 'first');
   const restarted = await openView(t, root, context);
   await restarted.waitFor(() => restarted.paths()[0] === 'first.txt', 'the active branch is shown');
-  assert.equal(restarted.files()[0].commentCount, 1);
+  assert.equal(restarted.files()[0].threads.length, 1);
   assert.deepEqual([...view.errors, ...restarted.errors], []);
 });
 
@@ -572,7 +572,7 @@ test('reviews a branch that someone else published, without checking it out', as
   remote.git('commit', '--amend', '-m', 'Feature again');
   await view.provider.refresh();
   await view.waitFor(() => view.paths().includes('late.txt'), 'the new commit is shown');
-  assert.equal(view.files().find(({ path: name }) => name === 'a.txt').commentCount, 1);
+  assert.equal(view.files().find(({ path: name }) => name === 'a.txt').threads.length, 1);
   assert.deepEqual(view.errors, []);
 });
 

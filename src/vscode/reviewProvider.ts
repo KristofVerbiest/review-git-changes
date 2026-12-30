@@ -1,14 +1,14 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { getBranchName } from '../git/branchBase';
-import { describeDeleted, describeReviewComments, describeSwitch } from '../review/commentSummary';
-import type { ThreadPlacement } from '../review/threadPlacement';
+import { describeCopiedPath, describeDeleted, describeReviewComments, describeSwitch } from '../review/commentSummary';
+import { listThreads, toThreadRow, type ThreadList } from '../review/threadList';
 import { GitComparisonEngine, type FileChange } from '../git/comparison';
 import { areContentsSupported, areImages } from '../core/diffContent';
 import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renames';
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
-import { commentFolder, type CommentFiles } from '../storage/commentFiles';
+import { commentFolder, getCommentPath, type CommentFiles } from '../storage/commentFiles';
 import type { ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
 import {
@@ -35,6 +35,7 @@ import type {
 } from './webviewMessages';
 import {
   allChangesNodeId,
+  createFileNode,
   findFileNodes,
   findNode,
   getDirectoryCheckState,
@@ -45,6 +46,7 @@ import {
 
 export const viewId = 'reviewGitChanges.changes';
 const refreshDebounceMilliseconds = 300;
+const editorTimeoutMilliseconds = 2000;
 const allChangesLabel = 'All changes';
 
 export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
@@ -64,6 +66,8 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   private viewConfigLoad = 0;
   private viewConfigSubscription: vscode.Disposable | undefined;
   private commentSubscription: vscode.Disposable | undefined;
+  /** Says what to do with a copied path, until the user dismisses it or the comments change. */
+  private copiedMessage: string | undefined;
   private view: vscode.WebviewView | undefined;
   private session: ReviewSession | undefined;
   private rootPath = '';
@@ -172,9 +176,6 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       case 'openViewConfig':
         await this.viewConfigs.open(this.rootPath, message.name);
         return;
-      case 'showCommentsPanel':
-        await vscode.commands.executeCommand('workbench.action.focusCommentsPanel');
-        return;
       case 'copyCommentsPath':
         await this.comments.copyFolderPath(this.rootPath);
         return;
@@ -183,6 +184,25 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
           this.rootPath,
           this.commentFiles.getThreads(this.rootPath).map(({ id }) => id),
         );
+        return;
+      case 'openThread':
+        await this.openThread(session, message.id, message.pinned);
+        return;
+      case 'copyThreadPath':
+        await this.comments.copyPath({ repositoryPath: this.rootPath, id: message.id });
+        return;
+      case 'resolveThread':
+        await this.comments.setResolved(
+          { repositoryPath: this.rootPath, id: message.id },
+          message.resolved,
+        );
+        return;
+      case 'deleteThread':
+        await this.comments.remove(this.rootPath, [message.id]);
+        return;
+      case 'dismissCopied':
+        this.copiedMessage = undefined;
+        this.postState();
         return;
       case 'dismissSwitch':
         session.dismissSwitch();
@@ -334,10 +354,10 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
 
   private serializeReview(
     review: Review,
-    placements: ReadonlyMap<FileChange, readonly ThreadPlacement[]>,
+    byFile: ThreadList['byFile'],
   ): SerializedTreeNode[] {
     const nodes: SerializedTreeNode[] = [];
-    const children = this.serializeNodes(review.tree, review, placements);
+    const children = this.serializeNodes(review.tree, review, byFile);
     if (review.tree.some(({ kind }) => kind === 'group')) {
       // Groups are reviewed one by one, so there is no row for all changes.
       nodes.push(...children);
@@ -357,7 +377,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   private serializeNodes(
     nodes: readonly ReviewTreeNode[],
     review: Review,
-    placements: ReadonlyMap<FileChange, readonly ThreadPlacement[]>,
+    byFile: ThreadList['byFile'],
   ): SerializedTreeNode[] {
     const fileCounts = new Map<string, number>();
     for (const node of nodes) {
@@ -367,7 +387,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
     return nodes.map((node): SerializedTreeNode => {
       if (node.kind === 'group') {
-        const children = this.serializeNodes(node.children, review, placements);
+        const children = this.serializeNodes(node.children, review, byFile);
         return {
           kind: 'group',
           id: node.id,
@@ -380,7 +400,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
         };
       }
       if (node.kind === 'directory') {
-        const children = this.serializeNodes(node.children, review, placements);
+        const children = this.serializeNodes(node.children, review, byFile);
         return {
           kind: 'directory',
           id: node.id,
@@ -415,7 +435,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
           ? 'Not UTF-8 text, no diff'
           : undefined),
         canOpenFile: canOpenFile(node.change),
-        commentCount: placements.get(node.change)?.length ?? 0,
+        threads: (byFile.get(node.change) ?? []).map(toThreadRow),
       };
     });
   }
@@ -448,6 +468,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   /** Reads the comment files again, and shows what people or agents changed in them. */
   private async loadComments(): Promise<void> {
     if (await this.commentFiles.load(this.rootPath)) {
+      this.copiedMessage = undefined;
       this.refreshComments();
     }
   }
@@ -458,6 +479,24 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     await vscode.commands.executeCommand(`${viewId}.focus`);
     const message: ViewMessage = { type: 'toggleViewConfigMenu' };
     await this.view?.webview.postMessage(message);
+  }
+
+  /** Lets the user ask an agent for the first comments, when the view does not say anything about them yet. */
+  async copyCommentsPath(): Promise<void> {
+    await this.openSession();
+    if (!this.session) {
+      throw new Error(this.openingMessage || 'No Git repository open');
+    }
+    await this.comments.copyFolderPath(this.rootPath);
+    // Only from the menu and the Get Started page. People who use the icons in the view know what it is for.
+    const text = describeCopiedPath(this.commentFiles.getThreads(this.rootPath));
+    if (this.view?.visible) {
+      // Close to the menu, while a notification is in the opposite corner of the window.
+      this.copiedMessage = text;
+      this.postState();
+    } else {
+      void vscode.window.showInformationMessage(text);
+    }
   }
 
   private applyViewConfigs(session: ReviewSession, loaded: LoadedViewConfigs): void {
@@ -516,8 +555,71 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
   }
 
-  /** Opens a diff in the preview tab, or in a tab of its own when pinned. */
-  private async openDiff(session: ReviewSession, id: string, pinned: boolean): Promise<void> {
+  /**
+   * Opens a comment thread where it is shown: in the diff of its file, or in the file itself when that
+   * is not changed. A thread that cannot be shown there is opened as text.
+   */
+  private async openThread(session: ReviewSession, id: string, pinned: boolean): Promise<void> {
+    const thread = this.commentFiles.getThreads(this.rootPath).find((entry) => entry.id === id);
+    if (!thread) {
+      throw new Error('Comment not found');
+    }
+    const findFiles = (): FileNode[] => {
+      const { review } = session.state;
+      const nodes = review ? [...getFileNodes(review.tree), ...review.commentedFiles] : [];
+      const { byFile } = this.listThreads(review, nodes.map(({ change }) => change));
+      return nodes.filter(({ change }) =>
+        byFile.get(change)?.some((placement) => placement.thread.id === id));
+    };
+    const { review, changes: [change] } = session.state.review
+      ? await this.loadFiles(session, findFiles)
+      : { review: undefined, changes: [] };
+    const contents = change && review?.contents.get(change);
+    const isMissing = change?.status === 'unchanged' && !contents?.afterContent;
+    if (!review || !change || !contents || isMissing || !areContentsSupported(contents)) {
+      await vscode.window.showTextDocument(
+        vscode.Uri.file(path.join(this.rootPath, getCommentPath(id))),
+        { preview: !pinned },
+      );
+      return;
+    }
+
+    if (change.status !== 'unchanged') {
+      await this.openDiff(session, createFileNode(change, change.path).id, pinned, id);
+    } else {
+      const { before, after } = this.documents.addDiff(review, change, this.rootPath);
+      this.documents.refresh(review);
+      const uri = thread.side === 'before' ? before : after;
+      await vscode.commands.executeCommand(
+        'vscode.open',
+        uri,
+        { preview: !pinned, selection: this.getThreadRange(review, change, id) },
+        uri.scheme === 'file'
+          ? undefined
+          : `${path.posix.basename(change.path)} (${review.shortTitle})`,
+      );
+    }
+    this.comments.expand({ repositoryPath: this.rootPath, id });
+  }
+
+  /** Returns an empty range at the start of the commented lines, as they are now. */
+  private getThreadRange(review: Review, change: FileChange, id: string): vscode.Range | undefined {
+    const placement = this.documents.placeThreads(review).get(change)
+      ?.find(({ thread }) => thread.id === id);
+    return placement && new vscode.Range(placement.startLine, 0, placement.startLine, 0);
+  }
+
+  /**
+   * Opens a diff in the preview tab, or in a tab of its own when pinned.
+   *
+   * @param threadId The comment thread to go to. Otherwise that is the first one.
+   */
+  private async openDiff(
+    session: ReviewSession,
+    id: string,
+    pinned: boolean,
+    threadId?: string,
+  ): Promise<void> {
     const { review, changes: [change] } = await this.loadFiles(
       session,
       () => [this.getFile(session, id)],
@@ -529,7 +631,11 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     const { before, after } = this.documents.addDiff(review, change, this.rootPath);
     this.documents.refresh(review);
     const name = path.posix.basename(change.path);
-    const options: vscode.TextDocumentShowOptions = { preview: !pinned };
+    const range = threadId === undefined
+      ? undefined
+      : this.getThreadRange(review, change, threadId);
+    // Without a selection, VS Code goes to the first change.
+    const options: vscode.TextDocumentShowOptions = { preview: !pinned, ...range && { selection: range } };
     await vscode.commands.executeCommand(
       'vscode.diff',
       before,
@@ -537,7 +643,18 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       `${name} (${change.stagingState ?? review.shortTitle})`,
       options,
     );
-    if (this.documents.placeThreads(review).has(change)) {
+    if (range) {
+      const side = this.commentFiles.getThreads(this.rootPath)
+        .find((thread) => thread.id === threadId)?.side;
+      if (side === 'before') {
+        // The selection is only for the after side. The other side scrolls along with this one.
+        const editor = await findVisibleEditor(before);
+        if (editor) {
+          editor.selection = new vscode.Selection(range.start, range.end);
+          editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
+        }
+      }
+    } else if (this.documents.placeThreads(review).has(change)) {
       await vscode.commands.executeCommand('editor.action.nextCommentThreadAction');
     }
   }
@@ -627,14 +744,21 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     void this.session?.commentsChanged();
   }
 
+  /** Decides where each thread is listed. Without a review, that is not at a file. */
+  private listThreads(review: Review | undefined, files: readonly FileChange[]): ThreadList {
+    return listThreads(
+      this.commentFiles.getThreads(this.rootPath),
+      review ? this.documents.placeThreads(review) : new Map(),
+      files,
+    );
+  }
+
   private describeComments(): ViewComments {
     const threads = this.commentFiles.getThreads(this.rootPath);
-    const state = this.session?.state;
-    // Comments are also counted without a review, such as for a branch without a base.
-    const isCounted = threads.length > 0 || state?.review !== undefined || state?.loading === true;
     return {
       type: 'comments',
-      review: isCounted ? describeReviewComments(threads) : undefined,
+      review: describeReviewComments(threads),
+      copied: this.copiedMessage === undefined ? undefined : { text: this.copiedMessage },
       switched: this.session?.hasSwitchedWithComments ? describeSwitch() : undefined,
       unreadable: this.commentFiles.getUnreadable(this.rootPath).map((unreadablePath) => ({
         path: unreadablePath,
@@ -670,11 +794,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       }
     }
     const review = state?.review;
-    const placements = review && this.documents.placeThreads(review);
+    const list = this.listThreads(review, getFileNodes(review?.tree ?? []).map(({ change }) => change));
     this.post(this.describeComments());
     this.post({
       type: 'nodes',
-      nodes: review && placements ? this.serializeReview(review, placements) : [],
+      nodes: review ? this.serializeReview(review, list.byFile) : [],
+      // While a review is loading, it is not known yet which threads are on its files.
+      otherThreads: review || state?.loading !== true ? list.others.map(toThreadRow) : [],
     });
     this.post({
       type: 'status',
@@ -734,6 +860,25 @@ function canOpenFile({ status, isRepository }: FileChange): boolean {
 function isSameTarget(first: ReviewTarget | undefined, second: ReviewTarget): boolean {
   return first?.mode === second.mode
     && first.targetBranch === second.targetBranch;
+}
+
+/** Finds the editor of a document that was just opened, which VS Code can report a bit later. */
+async function findVisibleEditor(uri: vscode.Uri): Promise<vscode.TextEditor | undefined> {
+  const find = (): vscode.TextEditor | undefined => vscode.window.visibleTextEditors
+    .find(({ document }) => document.uri.toString() === uri.toString());
+  return find() ?? new Promise((resolve) => {
+    const finish = (): void => {
+      clearTimeout(timer);
+      subscription.dispose();
+      resolve(find());
+    };
+    const timer = setTimeout(finish, editorTimeoutMilliseconds);
+    const subscription = vscode.window.onDidChangeVisibleTextEditors(() => {
+      if (find()) {
+        finish();
+      }
+    });
+  });
 }
 
 /** Shows a progress bar in the view while the task runs. */

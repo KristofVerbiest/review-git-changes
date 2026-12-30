@@ -4,10 +4,12 @@ const { execFileSync } = require('node:child_process');
 const { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
-const { choose, openCommentBox, runSteps, user, waitFor, waitForComment } = require('./client.cjs');
+const { choose, openCommentBox, runSteps, submitComment, user, waitFor, waitForComment } = require('./client.cjs');
 
 const extensionId = 'kristofverbiest.review-git-changes';
 const row = `view.querySelector('.file-row[data-tree-key$="src/a.txt"]')`;
+
+const threadRow = `view.querySelector('.thread-row')`;
 
 const tests = {
   async 'the extension starts'() {
@@ -35,10 +37,24 @@ const tests = {
       ['edited.png', [oldWidth, getWidth('docs/images/groups.png')]],
       ['deleted.png', [oldWidth, 1]],
     ]) {
-      await user('evaluateInView', `view.querySelector('.file-row[data-tree-key$="src/${name}"] .file').click() ?? true`);
-      await waitFor(`${name} is shown`, async () =>
-        vscode.window.tabGroups.activeTabGroup.activeTab?.label.startsWith(name)
-          && (await user('getImageWidths')).join() === widths.join());
+      const open = () => user('evaluateInView', `view.querySelector('.file-row[data-tree-key$="src/${name}"] .file').click() ?? true`);
+      await open();
+      let openedAt = Date.now();
+      await waitFor(`${name} is shown`, async () => {
+        if (vscode.window.tabGroups.activeTabGroup.activeTab?.label.startsWith(name)
+          && (await user('getImageWidths')).join() === widths.join()) {
+          return true;
+        }
+        // The oldest supported version sometimes leaves an image blank, until it is opened again. It is not
+        // known why. It does not happen with a document of the Git extension on the before side.
+        if (vscode.version.startsWith('1.100.') && Date.now() - openedAt > 4000) {
+          console.log(`  ${name} stayed blank, so it is opened again`);
+          await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+          await open();
+          openedAt = Date.now();
+        }
+        return false;
+      });
     }
   },
 
@@ -58,11 +74,11 @@ const tests = {
     await user('pressEnter');
     await user('typeText', 'Second');
     await waitForComment('First\nSecond');
-    await user('pressCtrlEnter');
+    await submitComment();
     const file = await waitFor('the comment is stored', findCommentFile);
-    assert.match(readFileSync(file, 'utf8'), /^# src\/a\.txt:2\n[^]*\n## You\n\nFirst\nSecond\n\n## Agent\n/);
-    await waitFor('the comment is counted in the view', () =>
-      user('evaluateInView', `Boolean(${row}.querySelector('.comment-count'))`));
+    assert.match(readFileSync(file, 'utf8'), /^File: src\/a\.txt:2\n[^]*\n## You\n\nFirst\nSecond\n\n## Agent\n/);
+    await waitFor('the comment is below its file', () =>
+      user('evaluateInView', `${threadRow}?.querySelector('.thread-title').textContent === 'First'`));
   },
 
   async 'a reply that is written in the file of a comment appears in the diff'() {
@@ -76,6 +92,11 @@ const tests = {
     await waitFor('the reply is shown as Markdown', () => user('evaluateInWindow', `
       ${comments}.length === 2 && ${comments}[1].querySelectorAll('.comment-body li').length === 2
         && ${comments}[1].querySelector('.comment-body code')?.textContent === 'this'`));
+
+    // Both authors have their own icon, which is loaded in the diff and in the view.
+    await waitFor('the icons are shown', () => user('evaluateInWindow', `[...document.querySelectorAll('.review-widget .review-comment img.avatar')]
+      .map((image) => image.naturalWidth > 0 && image.src.match(/author-(\\w+)/)?.[1]).join() === 'you,agent'`));
+    await waitFor('the view shows who wrote last', () => user('evaluateInView', `${threadRow}.querySelector('.author-icon').dataset.author === 'Agent'`));
 
     // Clicking it would replace what the user has on the clipboard.
     await waitFor('the path can be copied', () => user('evaluateInWindow', `Boolean(document.querySelector('.review-widget .head .codicon-link'))`));
@@ -94,7 +115,7 @@ const tests = {
     const text = readFileSync(file, 'utf8');
     const line = (id) => `view.querySelector('#${id}:not([hidden])')`;
     await waitFor('the comment is counted', () => user('evaluateInView',
-      `${line('review-comments')}?.querySelector('.comment-text').textContent === '1 comment, 1 answered'`));
+      `${line('review-comments')}?.querySelector('.comment-text').textContent === '1 comment'`));
     await user('evaluateInView', `${line('review-comments')}.querySelector('[title="Delete All"]').click() ?? true`);
     await waitFor('the comment is gone from the diff', async () => !findCommentFile()
       && await user('evaluateInWindow', `!document.querySelector('.review-widget .review-comment')`));
@@ -107,10 +128,51 @@ const tests = {
     assert.equal(readFileSync(file, 'utf8'), text);
   },
 
-  async 'the line about comments opens the panel, which lists comments of files that are not open'() {
+  async 'a comment is resolved in the view and reopened in the diff'() {
+    const click = (icon) => user('evaluateInWindow', `document.querySelector('.review-widget .head .codicon-${icon}').click() ?? true`);
+    const isShown = `(document.querySelector('.review-widget .review-comment')?.getBoundingClientRect().height > 0)`;
+    await user('evaluateInView', `${threadRow}.querySelector('[data-action="resolve"]').click() ?? true`);
+    await waitFor('the view says that it is resolved', () => user('evaluateInView',
+      `${threadRow}.dataset.resolved === 'true' && view.querySelector('#review-comments .comment-text').textContent === '1 comment, 1 resolved'`));
+    assert.match(readFileSync(findCommentFile(), 'utf8'), /^Status: resolved$/m);
+    await waitFor('it is closed in the diff', async () => !await user('evaluateInWindow', isShown));
+
+    await user('evaluateInView', `${threadRow}.querySelector('.thread').click() ?? true`);
+    await waitFor('it is open again', () => user('evaluateInWindow', isShown));
+    await waitFor('it can be reopened', () => user('evaluateInWindow', `Boolean(document.querySelector('.review-widget .head .codicon-issue-reopened'))`));
+    await click('issue-reopened');
+    await waitFor('it is not resolved', () => user('evaluateInView', `${threadRow}.dataset.resolved === 'false'`));
+    assert.doesNotMatch(readFileSync(findCommentFile(), 'utf8'), /^Status/m);
+  },
+
+  async 'next and previous open the comments, on both sides of the diff'() {
+    const folder = path.dirname(findCommentFile());
+    const added = path.join(folder, 'before.md');
+    writeFileSync(added, '# Old text\n\nFile: src/a.txt:3\nSide: before the change\n\n```\nthree\n```\n\n## Agent\n\nOn the old side\n');
+    await waitFor('both comments are listed', () => user('evaluateInView', `view.querySelectorAll('.thread-row').length === 2`));
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    const go = (title) => user('evaluateInView', `view.querySelector('#review-comments [title="${title} Comment"]').click() ?? true`);
+    const getEditors = () => {
+      const { input } = vscode.window.tabGroups.activeTabGroup.activeTab ?? {};
+      return input instanceof vscode.TabInputTextDiff && [input.original, input.modified].map((uri) =>
+        vscode.window.visibleTextEditors.find(({ document }) => document.uri.toString() === uri.toString()));
+    };
+    await user('evaluateInView', `${threadRow}.querySelector('.thread').click() ?? true`);
+    await waitFor('the first comment is open', () => getEditors()?.[1]?.selection.active.line === 1);
+    await go('Next');
+    await waitFor('the comment on the old side is open', () => getEditors()?.[0]?.selection.active.line === 2);
+    await waitFor('its title is shown', () => user('evaluateInWindow',
+      `[...document.querySelectorAll('.review-widget .head')].some((head) => head.textContent.includes('Old text'))`));
+    await go('Previous');
+    await waitFor('the first comment is open again', () => getEditors()?.[1]?.selection.active.line === 1);
+    rmSync(added);
+    await waitFor('one comment is left', () => user('evaluateInView', `view.querySelectorAll('.thread-row').length === 1`));
+  },
+
+  async 'the Comments panel lists comments of files that are not open'() {
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     await vscode.commands.executeCommand('workbench.action.closePanel');
-    await user('evaluateInView', `view.querySelector('#review-comments button.comment-text').click() ?? true`);
+    await vscode.commands.executeCommand('workbench.action.focusCommentsPanel');
     await waitFor('the panel has the focus', () => user('evaluateInWindow', `Boolean(document.activeElement.closest('.comments-panel'))`));
     const comment = `[...document.querySelectorAll('.comments-panel .monaco-list-row')].find((row) => row.textContent.includes('First'))`;
     await waitFor('the comment is listed', () => user('evaluateInWindow', `Boolean(${comment})`));
@@ -164,17 +226,39 @@ const tests = {
     const folder = path.dirname(source);
     const shows = (count) => () => user('evaluateInView',
       `view.querySelector('#review-comments .comment-text').textContent.startsWith('${count}')`);
-    writeFileSync(path.join(folder, 'a.txt-3.md'), '# src/a.txt:3\n\n```\nthree\n```\n\n## Agent\n\nWritten by an agent\n');
-    await waitFor('the comment of an agent is counted', shows('2 comments, 1 answered'));
+    writeFileSync(path.join(folder, 'a.txt-3.md'), '# Third line\n\nFile: src/a.txt:3\n\n```\nthree\n```\n\n## Agent\n\nWritten by an agent\n');
+    await waitFor('the comment of an agent is counted', shows('2 comments'));
     await waitFor('the comment of an agent is in the panel', () => user('evaluateInWindow',
       `[...document.querySelectorAll('.comments-panel .monaco-list-row')].some((row) => row.textContent.includes('Written by an agent') && row.textContent.includes('[Ln 3]'))`));
 
     // Deleting the folder is noticed too.
     rmSync(folder, { recursive: true });
-    await waitFor('no comments are counted', shows('0 comments'));
+    await waitFor('nothing is said about comments', () => user('evaluateInView', `view.querySelector('#review-comments').hidden`));
     mkdirSync(folder, { recursive: true });
     writeFileSync(source, text);
-    await waitFor('the first comment is counted again', shows('1 comment,'));
+    await waitFor('the first comment is counted again', shows('1 comment'));
+  },
+
+  async 'copying the path of the comments says in the view what to do with it'() {
+    const clipboard = await vscode.env.clipboard.readText();
+    try {
+      await vscode.commands.executeCommand('reviewGitChanges.copyCommentsPath');
+      await waitFor('the message is shown', () => user('evaluateInView', `view.querySelector('#copied-path:not([hidden])')?.textContent.includes('Paste it')`));
+    } finally {
+      await vscode.env.clipboard.writeText(clipboard);
+    }
+    await user('evaluateInView', `view.querySelector('#copied-path button').click() ?? true`);
+    await waitFor('the message is gone', () => user('evaluateInView', `view.querySelector('#copied-path').hidden`));
+  },
+
+  async 'the Get Started page opens, with its steps and pictures'() {
+    await vscode.commands.executeCommand('reviewGitChanges.getStarted');
+    const page = `document.querySelector('.gettingStartedContainer')`;
+    await waitFor('the steps are shown', () => user('evaluateInWindow',
+      `${page}?.querySelectorAll('.getting-started-step').length === 5 && ${page}.textContent.includes('Work with an AI agent')`));
+    await waitFor('the picture is shown', () => user('evaluateInWindow',
+      `[...${page}.querySelectorAll('.getting-started-media img')].some((image) => image.naturalWidth > 0)`));
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
   },
 
   async 'the review follows a checkout'() {

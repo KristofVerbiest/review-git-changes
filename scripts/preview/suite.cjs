@@ -2,8 +2,8 @@
 const path = require('node:path');
 const vscode = require('vscode');
 const { collapseOtherViews, runSteps, user, waitFor } = require('../../tests/vscode/client.cjs');
-const { allComments, branches, controls, noComments, otherBranch, someComments, uncommitted } = require('./branches.cjs');
-const { nodes } = require('./tree.cjs');
+const { allComments, branches, controls, copied, noComments, otherBranch, someComments, uncommitted } = require('./branches.cjs');
+const { nodes, otherThreads } = require('./tree.cjs');
 
 const folder = path.join(__dirname, '..', '..', 'out', 'preview');
 
@@ -14,7 +14,7 @@ const steps = {
     // From then on, the extension only sends something when the repository changes.
     await waitFor('the real tree is shown', async () => await countFiles() === 1);
     await collapseOtherViews();
-    await receive({ type: 'nodes', nodes });
+    await receive({ type: 'nodes', nodes, otherThreads });
     await waitFor('the made-up tree is shown', async () => await countFiles() > 1);
   },
 
@@ -25,6 +25,12 @@ const steps = {
   async 'narrow.png'() {
     await setWidth('200px');
     await capture('narrow.png');
+    // Its buttons are only there while it is used. A click would open the made-up comment.
+    await user('evaluateInView', `view.querySelector('.thread-row').classList.add('selected') ?? true`);
+    await capture('selected-comment-narrow.png');
+    await setWidth('100%');
+    await capture('selected-comment.png');
+    await user('evaluateInView', `view.querySelector('.thread-row').classList.remove('selected') ?? true`);
     await setWidth('100%');
   },
 
@@ -64,16 +70,21 @@ const steps = {
     await receive({ type: 'status', message: '' });
     await receive(noComments);
     await capture('comments-none.png');
+    await receive({ ...noComments, copied });
+    await capture('copied-path.png');
+    await setWidth('200px');
+    await capture('copied-path-narrow.png');
+    await setWidth('100%');
     await receive(someComments);
     await capture('comments.png');
     await receive(uncommitted);
     await receive({ ...someComments, switched: allComments.switched });
     await capture('comments-switched.png');
     await receive({ type: 'status', message: '"main" and "unrelated-history" have no common history' });
-    await receive({ type: 'nodes', nodes: [] });
+    await receive({ type: 'nodes', nodes: [], otherThreads });
     await capture('comments-no-review.png');
     await receive({ type: 'status', message: '' });
-    await receive({ type: 'nodes', nodes });
+    await receive({ type: 'nodes', nodes, otherThreads });
     await receive(allComments);
     await capture('comments-all.png');
   },
