@@ -70,13 +70,13 @@ export function getWebviewHtml(
     </div>
     <div id="switched-comments" hidden>
       <span class="comment-text"></span>
-      <button class="icon-button" type="button" title="Dismiss" aria-label="Dismiss the message about another review"><span class="codicon codicon-check" aria-hidden="true"></span></button>
+      <button class="link" type="button" aria-label="Dismiss the message about another branch">Dismiss</button>
     </div>
     <div id="unreadable-comments" hidden></div>
     <div id="deleted-comments" hidden>
       <span class="comment-text"></span>
       <button class="link" type="button">Undo</button>
-      <button class="icon-button" type="button" title="Dismiss" aria-label="Dismiss"><span class="codicon codicon-check" aria-hidden="true"></span></button>
+      <button class="link" type="button" aria-label="Dismiss the message about deleted comments">Dismiss</button>
     </div>
   </div>
   <div id="tree"></div>

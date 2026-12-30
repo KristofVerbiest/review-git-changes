@@ -692,7 +692,7 @@ const noComments = { type: 'comments', unreadable: [] };
 const allComments = {
   ...noComments,
   review: { text: '3 comments, 1 answered' },
-  switched: { text: 'You switched to another review.' },
+  switched: { text: 'May be about another branch.', details: 'You switched.' },
   deleted: { text: '1 comment deleted.', details: 'a.ts-1' },
 };
 
@@ -706,7 +706,8 @@ test('only shows the lines about comments that have something to say', (t) => {
   page.receive(allComments);
   assert.deepEqual(shown(), ['review-comments', 'switched-comments', 'deleted-comments']);
   assert.equal(page.find('#review-comments .comment-text').textContent, '3 comments, 1 answered');
-  assert.equal(page.find('#switched-comments .comment-text').textContent, 'You switched to another review.');
+  assert.equal(page.find('#switched-comments .comment-text').textContent, 'May be about another branch.');
+  assert.equal(page.find('#switched-comments .comment-text').title, 'You switched.');
   assert.equal(page.find('#deleted-comments .comment-text').title, '1 comment deleted.\na.ts-1');
 });
 
@@ -718,10 +719,10 @@ test('the lines about comments open the panel, copy, delete and undo, once for a
   page.click('#review-comments [title="Copy Path of These Comments"]');
   page.click('#review-comments [title="Delete All"]');
   page.click('#review-comments [title="Delete All"]', 2);
-  page.click('#switched-comments [title="Dismiss"]');
+  page.click('#switched-comments button');
   page.click('#deleted-comments button', 0);
   page.click('#deleted-comments button', 2);
-  page.click('#deleted-comments [title="Dismiss"]');
+  page.click('#deleted-comments button:last-child');
   assert.deepEqual(page.takeSent(), [
     { type: 'showCommentsPanel' },
     { type: 'copyCommentsPath' },

@@ -22,7 +22,10 @@ export function describeReviewComments(threads: readonly CommentThread[]): Comme
 
 /** Says that the comments may be about another review than the one that is shown. */
 export function describeSwitch(): CommentLine {
-  return { text: 'May be about another branch.' };
+  return {
+    text: 'May be about another branch.',
+    details: 'You switched to another branch while there were comments, so they may be out of context.',
+  };
 }
 
 /** Says what can be undone. The IDs are those of the threads that were deleted last. */

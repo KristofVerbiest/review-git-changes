@@ -1022,7 +1022,7 @@ workspaceNotice.querySelector('button')?.addEventListener('click', () => {
 function showComments({ review, switched, unreadable, deleted }) {
   const focused = comments.contains(document.activeElement) ? document.activeElement : null;
   showCommentLine(reviewComments, review);
-  showCommentLine(switchedComments, switched);
+  showCommentLine(switchedComments, switched, false);
   showCommentLine(deletedComments, deleted);
   unreadableComments.hidden = unreadable.length === 0;
   unreadableComments.replaceChildren('⚠ Could not read ', ...unreadable.flatMap(({ path, name, canOpen }, index) => {
@@ -1048,13 +1048,13 @@ function showComments({ review, switched, unreadable, deleted }) {
 /**
  * @param {HTMLElement} element
  * @param {CommentLine | undefined} line
+ * @param {boolean} canBeCutOff Whether the text is cut off in a narrow side bar. The tooltip then repeats it.
  */
-function showCommentLine(element, line) {
+function showCommentLine(element, line, canBeCutOff = true) {
   element.hidden = !line;
   const text = /** @type {HTMLElement} */ (element.querySelector('.comment-text'));
   text.textContent = line?.text ?? '';
-  // The text is cut off in a narrow side bar.
-  text.title = [line?.text, line?.details].filter(Boolean).join('\n');
+  text.title = [canBeCutOff && line?.text, line?.details].filter(Boolean).join('\n');
 }
 
 /**
