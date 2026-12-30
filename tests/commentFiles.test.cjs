@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
+const { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
@@ -27,7 +27,7 @@ test('names files after the commented line, and never overwrites one', async (t)
   await files.add(root, createFile({ startLine: 1 }));
   const expected = ['cart.ts-2', 'cart.ts-17', 'cart.ts-17-2', 'cart.ts-17-3', 'my-notes-.md-1'];
   assert.deepEqual(ids(files, root), expected);
-  assert.deepEqual(readdirSync(folder).sort(), ['.gitignore', ...expected.map((name) => `${name}.md`)].sort());
+  assert.deepEqual(readdirSync(folder).sort(), ['.gitignore', 'README.md', ...expected.map((name) => `${name}.md`)].sort());
 });
 
 test('gives a comment a file name that works everywhere and is not hidden', async (t) => {
@@ -80,25 +80,25 @@ test('a failed change does not block the next one', async (t) => {
   assert.equal(files.getThreads(root).length, 1);
 });
 
-test('removes its folder with the last comment, but not the files of someone else', async (t) => {
+test('keeps its folder with the guide for agents, and does not change what is there', async (t) => {
   const { root, folder } = createFolder(t);
   const files = new CommentFiles();
-  const add = async () => (await files.add(root, createFile())).id;
-
-  await files.remove(root, [await add()]);
-  assert.equal(existsSync(path.dirname(folder)), false);
-
-  const config = path.join(path.dirname(folder), 'Impact.jsonc');
-  mkdirSync(path.dirname(folder));
-  writeFileSync(config, '{}');
-  await files.remove(root, [await add()]);
-  assert.deepEqual(readdirSync(path.dirname(folder)), ['Impact.jsonc']);
-
-  const id = await add();
-  writeFileSync(path.join(folder, 'notes.txt'), 'Notes');
-  await files.remove(root, [id]);
-  assert.deepEqual(readdirSync(folder).sort(), ['.gitignore', 'notes.txt']);
+  await files.prepareFolder(root);
+  await files.load(root);
+  assert.deepEqual(readdirSync(folder).sort(), ['.gitignore', 'README.md']);
   assert.equal(readFileSync(path.join(folder, '.gitignore'), 'utf8'), '*\n');
+  assert.deepEqual([files.getThreads(root), files.getUnreadable(root)], [[], []]);
+
+  writeFileSync(path.join(folder, 'README.md'), 'Mine');
+  const { id } = await files.add(root, createFile());
+  await files.remove(root, [id]);
+  assert.deepEqual(readdirSync(folder).sort(), ['.gitignore', 'README.md']);
+  assert.equal(readFileSync(path.join(folder, 'README.md'), 'utf8'), 'Mine');
+
+  // Someone can delete the folder, and then it is created again.
+  rmSync(folder, { recursive: true });
+  await files.add(root, createFile());
+  assert.match(readFileSync(path.join(folder, 'README.md'), 'utf8'), /## Agent/);
 });
 
 test('puts removed files back exactly as they were, the last removal first', async (t) => {
@@ -114,7 +114,6 @@ test('puts removed files back exactly as they were, the last removal first', asy
   await files.remove(root, [first]);
   await files.remove(root, [second, third]);
   await files.remove(root, ['missing']);
-  assert.equal(existsSync(folder), false);
   assert.deepEqual(files.getLastRemoved(root), [second, third]);
 
   await files.undoRemove(root);
@@ -148,6 +147,7 @@ test('undo can be tried again when the files cannot be written', async (t) => {
   const { id } = await files.add(root, createFile());
   await files.remove(root, [id]);
   // A file where the folder should be.
+  rmSync(path.dirname(folder), { recursive: true });
   writeFileSync(path.dirname(folder), '');
   await assert.rejects(files.undoRemove(root));
   assert.deepEqual(files.getLastRemoved(root), [id]);

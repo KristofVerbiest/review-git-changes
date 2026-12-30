@@ -207,8 +207,12 @@ export class ReviewCommentController implements vscode.Disposable {
     await copyRepositoryPath(reference.repositoryPath, getCommentPath(reference.id));
   }
 
-  /** Copies the path of the folder with all comments. The slash shows that it is a folder. */
+  /**
+   * Copies the path of the folder with all comments. The slash shows that it is a folder. It can be
+   * used to ask an agent for the first comments, so the folder is created when it is missing.
+   */
   async copyFolderPath(repositoryPath: string): Promise<void> {
+    await this.files.prepareFolder(repositoryPath);
     await copyRepositoryPath(repositoryPath, `${commentFolder}/`);
   }
 

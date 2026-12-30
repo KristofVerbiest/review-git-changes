@@ -628,10 +628,13 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
   }
 
   private describeComments(): ViewComments {
+    const threads = this.commentFiles.getThreads(this.rootPath);
+    const state = this.session?.state;
+    // Comments are also counted without a review, such as for a branch without a base.
+    const isCounted = threads.length > 0 || state?.review !== undefined || state?.loading === true;
     return {
       type: 'comments',
-      // Also without a review, such as for a branch without a base.
-      review: describeReviewComments(this.commentFiles.getThreads(this.rootPath)),
+      review: isCounted ? describeReviewComments(threads) : undefined,
       switched: this.session?.hasSwitchedWithComments ? describeSwitch() : undefined,
       unreadable: this.commentFiles.getUnreadable(this.rootPath).map((unreadablePath) => ({
         path: unreadablePath,

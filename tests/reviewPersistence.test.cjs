@@ -234,7 +234,7 @@ test('deletes all comments, also of files that are not in the review, and undoes
   commitAll('First');
   const view = await openView(t, root);
   const { type, ...nothing } = view.shown.comments;
-  assert.deepEqual(nothing, { review: undefined, switched: undefined, unreadable: [], deleted: undefined });
+  assert.deepEqual(nothing, { review: { text: '0 comments', details: 'Show in the Comments panel', isEmpty: true }, switched: undefined, unreadable: [], deleted: undefined });
 
   view.send({ type: 'mode', mode: 'branch' });
   await view.waitFor(() => view.files().length === 1, 'the branch is shown');
@@ -245,7 +245,7 @@ test('deletes all comments, also of files that are not in the review, and undoes
   assert.equal(view.shown.comments.review.text, '2 comments');
 
   view.send({ type: 'deleteAll' });
-  await view.waitFor(() => !view.shown.comments.review, 'the comments are deleted');
+  await view.waitFor(() => view.shown.comments.review.isEmpty, 'the comments are deleted');
   assert.deepEqual(view.commentFiles.getThreads(root), []);
   assert.deepEqual(view.shown.comments.deleted, { text: '2 comments deleted.', details: 'a.txt-2\na.txt-3' });
 
@@ -275,7 +275,7 @@ test('says that comments may be out of context after a switch, until that is dis
   git('switch', '-q', 'main');
   await refresh(view, () => view.shown.comments.switched, 'the switch back is noticed');
   view.send({ type: 'deleteAll' });
-  await view.waitFor(() => !view.shown.comments.review && !view.shown.comments.switched, 'nothing is left to say');
+  await view.waitFor(() => view.shown.comments.review.isEmpty && !view.shown.comments.switched, 'nothing is left to say');
   assert.deepEqual(view.errors, []);
 });
 
@@ -386,7 +386,8 @@ test('a comment is a file that Git does not see, until it is deleted', async (t)
   assert.equal(git('status', '--porcelain'), 'M a.txt');
 
   await view.comments.delete(thread);
-  assert.equal(existsSync(path.join(root, '.review-git-changes')), false);
+  assert.equal(existsSync(commentPath(root, 'a.txt-3.md')), false);
+  assert.equal(git('status', '--porcelain'), 'M a.txt');
   assert.equal(view.files()[0].commentCount, 0);
   assert.deepEqual(view.threads, []);
 });
@@ -425,6 +426,55 @@ test('copies a path that an agent can use in the folder that is open', async (t)
   view.openFolders(root, path.join(root, '..', 'other'));
   await view.comments.copyPath(thread);
   assert.equal(view.copied(), `\`${commentPath(root, 'a.txt-3.md')}\``);
+});
+
+test('an agent that only gets the path of the folder can write the first comment', async (t) => {
+  const { root } = createChangedRepository(t);
+  const view = await openView(t, root);
+  view.send({ type: 'copyCommentsPath' });
+  await view.waitFor(() => view.copied() === '`.review-git-changes/comments/`', 'the path is copied');
+  assert.match(readFileSync(commentPath(root, 'README.md'), 'utf8'), /Write a new comment/);
+
+  writeFileSync(commentPath(root, 'a.txt-2.md'), '# a.txt:2\n\n```\ngamma problem\n```\n\n## Agent\n\nIs this a *problem*?\n');
+  view.commentFileChanged();
+  await view.waitFor(() => view.threads.length === 1, 'the comment is shown');
+  const [thread] = view.threads;
+  assert.equal(thread.range.start.line, 2, 'the code counts more than the line number');
+  assert.equal(thread.label, undefined);
+  assert.equal(view.shown.comments.review.text, '1 comment');
+  assert.equal(view.files()[0].commentCount, 1);
+
+  await view.comments.addComment({ thread, text: 'No' });
+  assert.deepEqual(bodies(thread), ['Is this a *problem*?', 'No']);
+  writeReply(view, root, 'a.txt-2.md', 'Fine');
+  await view.waitFor(() => view.shown.comments.review.text === '1 comment, 1 answered', 'the reply is counted');
+  assert.deepEqual(view.errors, []);
+});
+
+test('a comment of an agent on a file without text does not get in the way of the others', async (t) => {
+  const { root, git, write } = createChangedRepository(t);
+  write('data.bin', Buffer.from([1, 0, 2]));
+  write('same.bin', Buffer.from([1, 0, 2]));
+  git('add', 'same.bin');
+  git('commit', '-qm', 'Add a file');
+  write('nested/file.txt', 'nested\n');
+  git('init', '-q', 'nested');
+  const view = await openView(t, root);
+  view.send({ type: 'copyCommentsPath' });
+  await view.waitFor(() => view.copied(), 'the folder exists');
+  for (const name of ['data.bin', 'same.bin', 'nested', 'src', 'missing.txt', 'a.txt']) {
+    writeFileSync(commentPath(root, `${name}-3.md`), `# ${name}:3\n\n\`\`\`\ngamma problem\n\`\`\`\n\n## Agent\n\nOn ${name}\n`);
+  }
+  view.commentFileChanged();
+  await view.waitFor(() => view.threads.length === 6, 'all comments are listed');
+  assert.equal(view.shown.comments.review.text, '6 comments');
+  const thread = view.threads.find(({ uri }) => uri.path.endsWith('a.txt'));
+  assert.equal(thread.label, undefined);
+  assert.equal(thread.range.start.line, 2);
+  view.repositoryChanged();
+  const again = await openView(t, root);
+  await again.waitFor(() => again.threads.length === 6, 'they are listed after a restart');
+  assert.deepEqual([...view.errors, ...again.errors], []);
 });
 
 test('a reply does not disturb the user who is editing a comment', async (t) => {

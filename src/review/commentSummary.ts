@@ -7,16 +7,23 @@ export interface CommentLine {
   readonly details?: string;
 }
 
-/** Counts the comments. Returns undefined when there are none. */
-export function describeReviewComments(threads: readonly CommentThread[]): CommentLine | undefined {
-  if (threads.length === 0) {
-    return undefined;
-  }
-  const answered = threads.filter(({ comments }) => comments.at(-1)?.author === 'Agent').length;
+export interface CommentCount extends CommentLine {
+  /** True when there are no comments, and so nothing to delete. */
+  readonly isEmpty: boolean;
+}
+
+/**
+ * Counts the comments. A comment is answered when an agent wrote last, but not when the agent
+ * started it and the user did not say anything yet.
+ */
+export function describeReviewComments(threads: readonly CommentThread[]): CommentCount {
+  const answered = threads.filter(({ comments }) =>
+    comments.at(-1)?.author === 'Agent' && comments.some(({ author }) => author === 'You')).length;
   const text = countComments(threads.length);
   return {
     text: answered > 0 ? `${text}, ${answered} answered` : text,
     details: 'Show in the Comments panel',
+    isEmpty: threads.length === 0,
   };
 }
 

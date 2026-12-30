@@ -64,6 +64,8 @@ select, #target-branch { box-sizing: border-box; min-width: 0; color: var(--vsco
 #comments:has(> :not([hidden])) { margin: 8px -1px 8px -4px; padding: 3px 4px 3px 8px; border: 1px solid var(--card-line); border-radius: 6px; background: color-mix(in srgb, var(--vscode-foreground) 3%, transparent); }
 /* The same icon as at the files. The lines below it start where its text does. */
 #review-comments > .codicon { flex: 0 0 auto; margin-right: 4px; font-size: 16px; color: var(--vscode-editorWarning-foreground, var(--vscode-editorInfo-foreground, var(--vscode-descriptionForeground))); }
+#review-comments.empty, #review-comments.empty > .codicon { color: var(--vscode-descriptionForeground); }
+#review-comments .icon-button[hidden] { display: none; }
 #review-comments:not([hidden]) ~ div { padding-left: 22px; }
 #comments > div { display: flex; align-items: center; gap: 2px; min-height: 22px; }
 #comments > [hidden] { display: none; }

@@ -12,7 +12,7 @@ It adds these features to VS Code:
 - **Track your progress:** tick off files and folders as you review them. When a file changes
   again, its tick disappears.
 - **Comment on lines:** leave comments in the diff, for yourself or for an AI agent.
-- **Work with any agent:** let it read your comments, fix the code and reply below them.
+- **Work with any agent:** let it answer your comments, or create comments itself.
 - **Group files your way:** put the most important changes first, and generated code last.
 - **See the size of a change:** the file tree shows the added and removed lines and the number
   of comments for each file.
@@ -76,6 +76,10 @@ change files there can answer it, in VS Code or in a terminal.
 The reply appears below your comment, and the view counts how many comments are answered.
 
 <img src="docs/images/agent-reply.png" alt="A comment in the diff, with the reply of an agent" width="514">
+
+An agent can also write comments itself. Copy the path with the same link icon above the changed files, also when
+there are no comments yet, and ask for example: *Review the changes in this branch, and write your comments in*
+`.review-git-changes/comments/`. A `README.md` in that folder tells the agent how.
 
 Delete a comment when you are done with it. You can undo that in the view, until you dismiss the message or close VS Code.
 

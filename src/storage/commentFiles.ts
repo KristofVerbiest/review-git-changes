@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   formatCommentFile,
@@ -6,6 +6,7 @@ import {
   type CommentFile,
   type CommentThread,
 } from '../core/commentFile';
+import { commentGuide } from '../core/commentGuide';
 import { extensionFolder, ignoreMissing } from './viewConfigFiles';
 
 /** The folder with a file for each comment thread. It is the only place where threads are stored. */
@@ -15,6 +16,8 @@ export const commentExtension = '.md';
 /** Makes Git ignore the folder that it is in, including itself. */
 const ignoreFile = '.gitignore';
 const ignoreText = '*\n';
+/** Tells an agent what to do in the folder. It is not a comment. */
+const guideFile = 'README.md';
 
 interface LoadedComments {
   readonly threads: readonly CommentThread[];
@@ -64,6 +67,11 @@ export class CommentFiles {
     });
   }
 
+  /** Creates the folder with its guide for agents, so that an agent can add the first comment. */
+  prepareFolder(repositoryPath: string): Promise<void> {
+    return this.enqueue(() => createFolder(repositoryPath));
+  }
+
   /** Creates the file of a new thread. */
   add(repositoryPath: string, file: CommentFile): Promise<CommentThread> {
     return this.enqueue(async () => {
@@ -98,8 +106,8 @@ export class CommentFiles {
   }
 
   /**
-   * Deletes the files of threads, and the folder when nothing is left in it. This can be undone with
-   * {@link undoRemove}.
+   * Deletes the files of threads. The folder stays, because agents may remember it. This can be
+   * undone with {@link undoRemove}.
    */
   remove(repositoryPath: string, ids: readonly string[]): Promise<void> {
     return this.enqueue(async () => {
@@ -121,7 +129,6 @@ export class CommentFiles {
           this.removals.set(repositoryPath, [...removals, removed]);
         }
       }
-      await removeEmptyFolder(repositoryPath);
     });
   }
 
@@ -191,7 +198,7 @@ async function readComments(repositoryPath: string): Promise<LoadedComments> {
   const threads: CommentThread[] = [];
   const unreadable: string[] = [];
   const ids = files
-    .filter((file) => file.endsWith(commentExtension))
+    .filter((file) => file.endsWith(commentExtension) && file !== guideFile)
     .map((file) => file.slice(0, -commentExtension.length))
     .sort(compareNames);
   for (const id of ids) {
@@ -228,32 +235,18 @@ async function createFile(
   }
 }
 
+/** Leaves files alone that are already there, because the user can have changed them. */
 async function createFolder(repositoryPath: string): Promise<void> {
   const folder = path.join(repositoryPath, commentFolder);
   await mkdir(folder, { recursive: true });
-  try {
-    await writeFile(path.join(folder, ignoreFile), ignoreText, { flag: 'wx' });
-  } catch (error) {
-    if (!hasCode(error, 'EEXIST')) {
-      throw error;
+  for (const [name, text] of [[ignoreFile, ignoreText], [guideFile, commentGuide]]) {
+    try {
+      await writeFile(path.join(folder, name), text, { flag: 'wx' });
+    } catch (error) {
+      if (!hasCode(error, 'EEXIST')) {
+        throw error;
+      }
     }
-  }
-}
-
-/** Failing to clean up is not a problem: Git ignores the folder. */
-async function removeEmptyFolder(repositoryPath: string): Promise<void> {
-  const folder = path.join(repositoryPath, commentFolder);
-  const ignorePath = path.join(folder, ignoreFile);
-  try {
-    const isEmpty = (await readdir(folder)).every((name) => name === ignoreFile);
-    if (isEmpty && await readFile(ignorePath, 'utf8') === ignoreText) {
-      await rm(ignorePath);
-      await rmdir(folder);
-      // This fails when there are view configs, which is what should happen.
-      await rmdir(path.dirname(folder));
-    }
-  } catch {
-    // Nothing to do.
   }
 }
 

@@ -51,12 +51,13 @@ const uncommitted = {
 /** Every line about comments, and only the ones that most people see. */
 const allComments = {
   type: 'comments',
-  review: { text: '12 comments, 10 answered' },
+  review: { text: '12 comments, 10 answered', isEmpty: false },
   switched: { text: 'May be about another branch.' },
   unreadable: ['cart.ts-17.md', 'calculateShippingCostsForInternationalOrders.ts-1234.md']
     .map((name) => ({ path: name, name, canOpen: true })),
   deleted: { text: '2 comments deleted.', details: 'cart.ts-1\ncart.ts-2' },
 };
-const someComments = { type: 'comments', review: { text: '3 comments, 1 answered' }, unreadable: [] };
+const someComments = { type: 'comments', review: { text: '3 comments, 1 answered', isEmpty: false }, unreadable: [] };
+const noComments = { type: 'comments', review: { text: '0 comments', isEmpty: true }, unreadable: [] };
 
-module.exports = { allComments, someComments, branches, controls, otherBranch, uncommitted };
+module.exports = { allComments, noComments, someComments, branches, controls, otherBranch, uncommitted };

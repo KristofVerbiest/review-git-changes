@@ -1022,6 +1022,8 @@ workspaceNotice.querySelector('button')?.addEventListener('click', () => {
 function showComments({ review, switched, unreadable, deleted }) {
   const focused = comments.contains(document.activeElement) ? document.activeElement : null;
   showCommentLine(reviewComments, review);
+  reviewComments.classList.toggle('empty', Boolean(review?.isEmpty));
+  /** @type {HTMLElement} */ (reviewComments.querySelector('[title="Delete All"]')).hidden = Boolean(review?.isEmpty);
   showCommentLine(switchedComments, switched, false);
   showCommentLine(deletedComments, deleted);
   unreadableComments.hidden = unreadable.length === 0;

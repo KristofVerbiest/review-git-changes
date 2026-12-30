@@ -115,8 +115,8 @@ Check these by hand after a change that affects them:
 - **Appearance:** colors, themes, layout and accessibility. jsdom does not lay out the page, so the position
   of the tooltip and what fits in a row are not tested. `npm run preview` shows the rows and themes, but
   someone has to look.
-- **Agents:** the tests write replies in comment files themselves. Whether an agent understands such a file and
-  answers in it is not tested.
+- **Agents:** the tests write replies and comments themselves. Whether an agent understands a file or the guide, and
+  follows it, is not tested.
 - **Restart:** restoring diffs is only tested with the stub.
 - **Fetching:** the stub fetches with Git. The built-in Git extension is only tested with a remote on
   disk, so signing in is not tested.

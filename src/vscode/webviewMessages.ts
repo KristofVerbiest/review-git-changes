@@ -1,7 +1,7 @@
 import type { BranchSummary } from '../git/branchBase';
 import type { ComparisonMode, FileChangeStatus, StagingState } from '../git/comparison';
 import type { getRenameAction, splitRename } from '../git/renames';
-import type { CommentLine } from '../review/commentSummary';
+import type { CommentCount, CommentLine } from '../review/commentSummary';
 import type { ReviewOptions, ReviewSessionState } from '../review/reviewSession';
 import type { WorkspaceNotice } from '../review/workspaceDifference';
 import type { ReviewTarget } from '../storage/reviewIdentity';
@@ -47,8 +47,11 @@ export interface ViewStatus {
 /** The lines about comments. Each one is only there when there is something to say. */
 export interface ViewComments {
   readonly type: 'comments';
-  /** The comments in the repository, which all belong to the review. */
-  readonly review?: CommentLine;
+  /**
+   * The comments in the repository, which all belong to the review. Also there when there are none,
+   * to ask an agent for the first ones.
+   */
+  readonly review?: CommentCount;
   /** Says that the review switched to another branch while there were comments. */
   readonly switched?: CommentLine;
   /** What could not be read, with paths in the repository. */

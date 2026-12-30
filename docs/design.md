@@ -128,9 +128,10 @@ What the two sides are in each mode:
 | Term | Meaning |
 | --- | --- |
 | Comment thread | A comment with its replies, on one side of a file. Called "thread" for short. It exists until the user deletes it |
-| Comment file | The Markdown file with a thread. It says where the comment is, and what the code was |
+| Comment file | The Markdown file with a thread. It says where the comment is, and what the code was. An agent can write one with only the commented lines, and the extension writes line numbers and the lines around them too |
+| Guide for agents | The `README.md` in the folder with comments. It says how to answer a comment and how to write a new one |
 | Thread anchor | The commented lines and a few lines around them. Stored with the thread, to show it at the right lines after the code changes |
-| Answered thread | A thread whose last comment is from an agent |
+| Answered thread | A thread with a comment of the user, whose last comment is from an agent. A thread that an agent started is therefore not answered |
 | Switch | The review goes to another branch, also because that is checked out. Going between local changes and a review of the same branch is not a switch |
 | Outdated thread | A thread whose commented code is gone. It is shown near the lines that were around it |
 
@@ -307,7 +308,7 @@ flowchart TD
   compared, such as one without a base, is one: the lines about comments are also there without a review. The message
   stays until the user dismisses it, or until there are no threads left.
 
-### An agent answers a comment
+### An agent answers or writes a comment
 
 ```mermaid
 sequenceDiagram
@@ -333,6 +334,10 @@ sequenceDiagram
   text.
 - The user copies the path of a comment file, or of the folder with all comments, and pastes it in the chat with an
   agent. The extension does not know whether an agent is working on it.
+- An agent can also add a file with a new comment, for example when the user asks it for a first review. The guide in
+  the folder says how. Copying the path of the folder creates it when it is missing, so the view also shows the number
+  of comments when there are none.
+- The extension does not rewrite the file of an agent when it reads it, but only when the user replies.
 
 ## State
 
@@ -352,7 +357,8 @@ sequenceDiagram
 - View configs are in `.review-git-changes/views/`. The extension creates one when the user asks for it, and never
   changes it afterwards.
 - The folder with comments has its own `.gitignore`, so Git ignores it and the user's own files do not change. It is
-  created with the first comment, and deleted with the last one.
+  created with the first comment, or when the user copies its path, and it stays with its guide for agents. A guide
+  that is already there is not changed.
 - Data in VS Code storage has a version. Data from a newer version is refused, not overwritten.
 
 ## Design decisions
@@ -410,7 +416,11 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
   is worth it because it only happens when the user comments, and Git does not see it. Inside `.git` it would be
   more hidden, but many agents cannot write there.
 - **Copy a path, not a prompt.** The user decides what the agent does, for example to answer without changing
-  code. How to answer is in the file.
+  code. How to answer is in the file, and how to write a comment is in the guide in the folder.
+- **Keep the folder and its guide after the last comment.** Agents may remember where the guide is. The cost is a small
+  folder that stays in the repository, which Git ignores.
+- **Let agents write a shorter format.** Line numbers and marks are easy to get wrong, and a file with a mistake is
+  refused.
 - **Copy the path as inline code.** It then stands out from the text around it in a chat. The cost is that the
   backticks have to be removed to use it in a shell or a file dialog.
 - **One file for each thread.** The user and an agent then rarely change the same file, and a mistake in one file
@@ -434,7 +444,9 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
 - **Find threads by their code, not their line number.** Line numbers are wrong after the
   first edit, for example by an agent that fixes the comment.
 - **Rather outdated than wrong.** Code that occurs more than once, or says little, only counts
-  as found when the lines around it match too.
+  as found when the lines around it match too. A comment of an agent has no lines around it. The match closest to its
+  line number then counts, so it can be shown at the wrong one of several equal lines. That is better than calling most
+  comments on short lines outdated.
 
 ### Loading and Git
 

@@ -691,7 +691,7 @@ test('says how the workspace differs, and offers the local changes when these ar
 const noComments = { type: 'comments', unreadable: [] };
 const allComments = {
   ...noComments,
-  review: { text: '3 comments, 1 answered' },
+  review: { text: '3 comments, 1 answered', isEmpty: false },
   switched: { text: 'May be about another branch.', details: 'You switched.' },
   deleted: { text: '1 comment deleted.', details: 'a.ts-1' },
 };
@@ -716,7 +716,7 @@ test('the lines about comments open the panel, copy, delete and undo, once for a
   page.receive(allComments);
   page.takeSent();
   page.click('#review-comments .comment-text');
-  page.click('#review-comments [title="Copy Path of These Comments"]');
+  page.click('#review-comments [title="Copy Path for Your Agent"]');
   page.click('#review-comments [title="Delete All"]');
   page.click('#review-comments [title="Delete All"]', 2);
   page.click('#switched-comments button');
@@ -733,9 +733,19 @@ test('the lines about comments open the panel, copy, delete and undo, once for a
   ]);
 });
 
+test('without comments, the path can be copied but there is nothing to delete', (t) => {
+  const page = openPage(t);
+  page.receive({ ...noComments, review: { text: '0 comments', isEmpty: true } });
+  assert.equal(page.find('#review-comments').hidden, false);
+  assert.equal(page.find('#review-comments [title="Delete All"]').hidden, true);
+  assert.equal(page.find('#review-comments [title="Copy Path for Your Agent"]').hidden, false);
+  page.receive(allComments);
+  assert.equal(page.find('#review-comments [title="Delete All"]').hidden, false);
+});
+
 test('the focus goes to Undo when its button disappears, but is not taken from elsewhere', (t) => {
   const page = openPage(t);
-  const { review, ...withoutReview } = allComments;
+  const withoutReview = { ...allComments, review: { text: '0 comments', isEmpty: true } };
   page.receive(allComments);
   page.find('#mode').focus();
   page.receive(withoutReview);

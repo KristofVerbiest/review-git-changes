@@ -386,7 +386,8 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
           document.uri,
           listed.get(document.uri.toString())
             ?? (placements.get(change) ?? []).filter(({ thread }) => thread.side === document.side),
-          splitLines(this.getText(document.uri)),
+          // Agents can also comment on a file that cannot be shown as text.
+          this.contents.has(document.uri.toString()) ? splitLines(this.getText(document.uri)) : [],
         );
       }
     }
@@ -404,8 +405,11 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     const openIds = new Set([...this.documents]
       .filter(([uriKey]) => !this.listed.has(uriKey))
       .map(([, document]) => getDocumentId(document)));
-    const all = [...placements].flatMap(([change, placed]) =>
-      placed.map((placement) => ({ change, placement, side: placement.thread.side })));
+    const all = [...placements]
+      // A file that just got its first comment is still being loaded, and is listed after that.
+      .filter(([change]) => review.contents.has(change) || change.problem !== undefined)
+      .flatMap(([change, placed]) =>
+        placed.map((placement) => ({ change, placement, side: placement.thread.side })));
     const shown = new Set(all
       .filter(({ change, side }) => openIds.has(getChangeId(review.key, change, side)))
       .map(({ placement }) => placement.thread.id));

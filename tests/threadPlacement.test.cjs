@@ -31,6 +31,14 @@ test('marks a changed line as not found, near the lines around it', () => {
   assert.deepEqual(locate(5, 5, changed), { startLine: 6, endLine: 6, found: false });
 });
 
+test('finds code without lines around it at the closest place', () => {
+  const find = (line, startLine, content = source) => locateAnchor({ lines: [line], before: [], after: [] }, content, startLine);
+  assert.deepEqual(find('  return null;', 4), { startLine: 5, endLine: 5, found: true });
+  assert.equal(find('}', 0).startLine, 2);
+  assert.equal(find('function second() {', 0).startLine, 4);
+  assert.deepEqual(find('gone', 3), { startLine: 3, endLine: 3, found: false });
+});
+
 test('handles empty content', () => {
   assert.deepEqual(locate(4, 6, ['']), { startLine: 0, endLine: 0, found: false });
 });

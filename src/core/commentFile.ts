@@ -49,22 +49,24 @@ export function formatCommentFile(file: CommentFile): string {
 }
 
 /**
- * Reads the text of a comment file, after people or agents may have changed it. Returns undefined
+ * Reads the text of a comment file, after people or agents may have changed it. An agent can also
+ * have written the whole file, with only the commented lines in the code block. Returns undefined
  * when something in it is not understood, so that it is never ignored or overwritten.
  */
 export function parseCommentFile(text: string): CommentFile | undefined {
   const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
-  const codeStart = lines.indexOf(codeFence);
-  const codeEnd = lines.indexOf(codeFence, codeStart + 1);
+  const codeStart = lines.findIndex((line) => getFenceAfter(line, undefined));
+  const fence = getFenceAfter(lines[codeStart] ?? '', undefined);
+  const codeEnd = lines.findIndex((line, index) => index > codeStart && !getFenceAfter(line, fence));
   if (codeStart < 0 || codeEnd < 0) {
     return undefined;
   }
   const [title, side, ...unknown] = lines.slice(0, codeStart).filter((line) => line.trim());
-  const path = title?.match(/^# (.+):\d+(?:-\d+)?$/)?.[1];
-  const code = parseCode(lines.slice(codeStart + 1, codeEnd));
+  const [, path, firstNumber] = title?.match(/^# (.+):(\d+)(?:-\d+)?\s*$/) ?? [];
+  const code = parseCode(lines.slice(codeStart + 1, codeEnd), Number(firstNumber));
   const comments = parseComments(lines.slice(codeEnd + 1));
   if (!path || !isInRepository(path) || !code || !comments || unknown.length > 0
-    || (side !== undefined && side !== beforeSide)) {
+    || (side !== undefined && side.trimEnd() !== beforeSide)) {
     return undefined;
   }
   return { path, side: side ? 'before' : 'after', ...code, comments };
@@ -98,11 +100,18 @@ function formatCode({ before, lines, after }: ThreadAnchor, startLine: number): 
   });
 }
 
+/** @param firstNumber The line number in the title. Only used for code without line numbers. */
 function parseCode(
   code: readonly string[],
+  firstNumber: number,
 ): Pick<CommentFile, 'startLine' | 'anchor'> | undefined {
   // The space after the bar can be gone, because some editors remove spaces at the end of a line.
   const parsed = code.map((line) => line.match(/^([> ]) +(\d+) \|(?: (.*))?$/s));
+  if (parsed.every((match) => !match)) {
+    return code.length > 0 && firstNumber > 0
+      ? { startLine: firstNumber - 1, anchor: { lines: code, before: [], after: [] } }
+      : undefined;
+  }
   const marks = parsed.map((match) => match?.[1] ?? '?').join('');
   const [, before, commented] = marks.match(/^( *)(>+) *$/) ?? [];
   if (!commented) {

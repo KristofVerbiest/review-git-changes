@@ -16,6 +16,10 @@ export class DiffContentStore {
     return previous !== undefined && !previous.equals(content);
   }
 
+  has(uri: string): boolean {
+    return this.contentByUri.has(uri);
+  }
+
   get(uri: string): Buffer {
     const content = this.contentByUri.get(uri);
     if (content === undefined) {

@@ -163,13 +163,15 @@ const tests = {
     const text = readFileSync(source, 'utf8');
     const folder = path.dirname(source);
     const shows = (count) => () => user('evaluateInView',
-      `view.querySelector('#review-comments:not([hidden]) .comment-text')?.textContent.startsWith('${count}') ?? ${!count}`);
-    writeFileSync(path.join(folder, 'gone.txt-1.md'), text.replace(/^# [^:]+/, '# src/gone.txt'));
-    await waitFor('the comment on a file that does not exist is counted', shows('2 comments'));
+      `view.querySelector('#review-comments .comment-text').textContent.startsWith('${count}')`);
+    writeFileSync(path.join(folder, 'a.txt-3.md'), '# src/a.txt:3\n\n```\nthree\n```\n\n## Agent\n\nWritten by an agent\n');
+    await waitFor('the comment of an agent is counted', shows('2 comments, 1 answered'));
+    await waitFor('the comment of an agent is in the panel', () => user('evaluateInWindow',
+      `[...document.querySelectorAll('.comments-panel .monaco-list-row')].some((row) => row.textContent.includes('Written by an agent') && row.textContent.includes('[Ln 3]'))`));
 
     // Deleting the folder is noticed too.
     rmSync(folder, { recursive: true });
-    await waitFor('no comments are counted', shows(''));
+    await waitFor('no comments are counted', shows('0 comments'));
     mkdirSync(folder, { recursive: true });
     writeFileSync(source, text);
     await waitFor('the first comment is counted again', shows('1 comment,'));
@@ -243,7 +245,7 @@ const tests = {
 /** Returns the path of the only comment, or undefined when there is none yet. */
 function findCommentFile() {
   const folder = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, '.review-git-changes', 'comments');
-  const name = existsSync(folder) && readdirSync(folder).find((file) => file.endsWith('.md'));
+  const name = existsSync(folder) && readdirSync(folder).find((file) => /-\d+\.md$/.test(file));
   return name ? path.join(folder, name) : undefined;
 }
 
