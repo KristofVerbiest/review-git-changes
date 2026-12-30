@@ -24,6 +24,10 @@ Versions with an odd second number, such as 0.5.2, are pre-releases.
 - The link icons copy a path as inline code, so that it stands out in a chat.
 - A comment file has the file and lines after `File:`, and no longer in its title.
 
+### Fixed
+
+- On Linux, answers of an agent sometimes did not appear until a refresh, when the folder with comments was new.
+
 ### Removed
 
 - Comments that you wrote with an earlier version are no longer shown. Their files stay in

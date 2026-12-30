@@ -366,6 +366,8 @@ sequenceDiagram
 - The folder with comments has its own `.gitignore`, so Git ignores it and the user's own files do not change. It is
   created with the first comment, or when the user copies its path, and it stays with its guide for agents. A guide
   that is already there is not changed.
+- When `.review-git-changes/` is new, the extension waits a moment before it creates a folder in it. On Linux, VS Code
+  otherwise sometimes does not notice that folder, and then never reports what agents write in it.
 - Data in VS Code storage has a version. Data from a newer version is refused, not overwritten.
 
 ## Design decisions

@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   formatCommentFile,
@@ -7,7 +7,7 @@ import {
   type CommentThread,
 } from '../core/commentFile';
 import { commentGuide } from '../core/commentGuide';
-import { extensionFolder, ignoreMissing } from './viewConfigFiles';
+import { createExtensionFolder, extensionFolder, ignoreMissing } from './viewConfigFiles';
 
 /** The folder with a file for each comment thread. It is the only place where threads are stored. */
 export const commentFolder = `${extensionFolder}/comments`;
@@ -238,7 +238,7 @@ async function createFile(
 /** Leaves files alone that are already there, because the user can have changed them. */
 async function createFolder(repositoryPath: string): Promise<void> {
   const folder = path.join(repositoryPath, commentFolder);
-  await mkdir(folder, { recursive: true });
+  await createExtensionFolder(repositoryPath, commentFolder);
   for (const [name, text] of [[ignoreFile, ignoreText], [guideFile, commentGuide]]) {
     try {
       await writeFile(path.join(folder, name), text, { flag: 'wx' });

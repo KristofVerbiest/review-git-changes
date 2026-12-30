@@ -1,11 +1,14 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 /** The folder in the root of a repository with all files of this extension. */
 export const extensionFolder = '.review-git-changes';
 /** The folder with view configs. */
 export const viewConfigFolder = `${extensionFolder}/views`;
 export const viewConfigExtension = '.jsonc';
+/** Long enough for VS Code to start watching a new folder. */
+const watchDelayMilliseconds = 200;
 
 /** Returns the names of the view configs in a repository. */
 export async function listViewConfigs(repositoryPath: string): Promise<string[]> {
@@ -27,8 +30,20 @@ export async function createViewConfig(
   name: string,
   text: string,
 ): Promise<void> {
-  await mkdir(path.join(repositoryPath, viewConfigFolder), { recursive: true });
+  await createExtensionFolder(repositoryPath, viewConfigFolder);
   await writeFile(getViewConfigPath(repositoryPath, name), text, { flag: 'wx' });
+}
+
+/**
+ * Creates a folder in {@link extensionFolder}. On Linux, VS Code can miss a folder that is created together
+ * with the one that it is in, and then never reports the files in it. So wait in between.
+ */
+export async function createExtensionFolder(repositoryPath: string, folder: string): Promise<void> {
+  const created = await mkdir(path.join(repositoryPath, extensionFolder), { recursive: true });
+  if (created) {
+    await delay(watchDelayMilliseconds);
+  }
+  await mkdir(path.join(repositoryPath, folder), { recursive: true });
 }
 
 export function getViewConfigPath(repositoryPath: string, name: string): string {
