@@ -14,8 +14,8 @@ It adds these features to VS Code:
 - **Comment on lines:** leave comments in the diff, for yourself or for an AI agent.
 - **Work with any agent:** let it answer your comments, or create comments itself.
 - **Group files your way:** put the most important changes first, and generated code last.
-- **See the size of a change:** the file tree shows the added and removed lines and the number
-  of comments for each file.
+- **See everything in one list:** the file tree shows the added and removed lines of each file, and
+  the comments on it.
 
 It works on the Git repository on your computer: no account or pull request is needed.
 
@@ -73,7 +73,7 @@ change files there can answer it, in VS Code or in a terminal.
 2. Paste it in the chat with your agent, and say what to do. For example:
    *Respond to these comments, and fix the issues:* `.review-git-changes/comments/`
 
-The reply appears below your comment, and the view counts how many comments are answered.
+The reply appears below your comment, and the comment gets another icon in the view.
 
 <img src="docs/images/agent-reply.png" alt="A comment in the diff, with the reply of an agent" width="514">
 
@@ -81,7 +81,14 @@ An agent can also write comments itself. Copy the path with the same link icon a
 there are no comments yet, and ask for example: *Review the changes in this branch, and write your comments in*
 `.review-git-changes/comments/`. A `README.md` in that folder tells the agent how.
 
-Delete a comment when you are done with it. You can undo that in the view, until you dismiss the message or close VS Code.
+## Go through the comments
+
+The view lists each comment below its file. Click one to open it in the diff, or use the arrows above the
+changed files to go to the next or previous one.
+
+Click the check mark of a comment to resolve it when you are done with it. The arrows and your agent then skip it. Only
+you decide that: a reply of an agent does not resolve a comment. You can also delete a comment, and undo that in the view
+until you dismiss the message or close VS Code.
 
 ## Good to know
 
@@ -92,7 +99,8 @@ Delete a comment when you are done with it. You can undo that in the view, until
 - Staged and unstaged files are shown in one tree, not in separate lists as in VS Code, so you
   see all your local changes at once. A file with both kinds of changes is listed twice, marked
   **staged** and **unstaged**.
-- Click the number of comments above the files to see them all in the **Comments** panel of VS Code.
+- Comments on files that are not changed are listed below the changed files.
+- VS Code does not show comments on removed lines in an inline diff, only when both sides are next to each other.
 - Comments are reminders for the review that you are doing, and do not belong to a branch. When you switch to
   another review, they stay, and the view says that they may be about another branch.
 - Comments are stored in `.review-git-changes/comments/` in your repository. They are not posted to

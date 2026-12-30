@@ -2,18 +2,14 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { describeDeleted, describeReviewComments } = require('../out/review/commentSummary.js');
 
-const thread = (id, ...authors) =>
-  ({ id, comments: ['You', ...authors].map((author) => ({ author, body: 'Text' })) });
+const open = { id: 'a', comments: [{ author: 'You', body: 'Text' }, { author: 'Agent', body: 'Done' }] };
+const resolved = { ...open, resolved: true };
 
-test('a comment is answered when the last message is from the agent', () => {
-  assert.deepEqual([describeReviewComments([]).text, describeReviewComments([]).isEmpty], ['0 comments', true]);
-  assert.equal(describeReviewComments([thread('a')]).text, '1 comment');
-  assert.equal(
-    describeReviewComments([thread('a', 'Agent'), thread('b', 'Agent', 'You'), thread('c')]).text,
-    '3 comments, 1 answered',
-  );
-  const started = { ...thread('d'), comments: [{ author: 'Agent', body: 'Text' }] };
-  assert.equal(describeReviewComments([started]).text, '1 comment', 'an agent started it');
+test('counts the comments, and those that the user resolved', () => {
+  assert.deepEqual(describeReviewComments([]), { text: '0 comments', isEmpty: true, hasUnresolved: false });
+  assert.deepEqual(describeReviewComments([open]), { text: '1 comment', isEmpty: false, hasUnresolved: true });
+  assert.equal(describeReviewComments([open, resolved, open]).text, '3 comments, 1 resolved');
+  assert.equal(describeReviewComments([resolved]).hasUnresolved, false);
 });
 
 test('says which comments were deleted last', () => {

@@ -2,6 +2,7 @@
  * @import { RenamedPath } from '../src/git/renames'
  * @import { RemoteStatus } from '../src/git/branchBase'
  * @import { CommentLine } from '../src/review/commentSummary'
+ * @import { ThreadRow } from '../src/review/threadList'
  * @import { ComparisonMode, FileChangeStatus, StagingState } from '../src/git/comparison'
  * @import {
  *   BranchList, BranchPurpose, SerializedTreeNode, ViewComments, ViewConfigList, ViewControls,
@@ -131,15 +132,28 @@ function hideTooltip() {
 /**
  * Redraws the tree without losing the keyboard focus.
  * @param {readonly SerializedTreeNode[]} nodes
+ * @param {readonly ThreadRow[]} otherThreads
  */
-function showNodes(nodes) {
+function showNodes(nodes, otherThreads) {
   const active = /** @type {HTMLElement | null} */ (document.activeElement);
   const focused = active && tree.contains(active) ? active : undefined;
   const checkId = focused?.dataset.checkId;
-  const treeKey = findClosest(focused, '[data-tree-key]')?.dataset.treeKey;
+  const action = focused?.dataset.action;
+  let treeKey = findClosest(focused, '[data-tree-key]')?.dataset.treeKey;
+  const previousKeys = getTreeRows().map((row) => row.dataset.treeKey);
   hideTooltip();
   tree.replaceChildren();
   renderNodes(nodes, tree);
+  if (otherThreads.length > 0) tree.append(createOtherThreads(otherThreads));
+  // From a deleted comment, go on from the row above it.
+  const keys = new Set(getTreeRows().map((row) => row.dataset.treeKey));
+  /** @type {(key: string | undefined) => string | undefined} */
+  const findRemaining = (key) => key === undefined || keys.has(key) || !key.startsWith(threadKeyPrefix)
+    ? key
+    : previousKeys.slice(0, Math.max(0, previousKeys.indexOf(key))).reverse().find((previous) => keys.has(previous)) ?? key;
+  const remainingKey = findRemaining(selectedKey);
+  if (remainingKey !== selectedKey) selectRow(getTreeRows().find((row) => row.dataset.treeKey === remainingKey));
+  treeKey = findRemaining(treeKey);
   if (!focused) return;
   /** @type {(selector: string, name: string, value: string | undefined) => HTMLElement | undefined} */
   const find = (selector, name, value) =>
@@ -148,8 +162,15 @@ function showNodes(nodes) {
   const target = checkId !== undefined
     ? find('[data-check-id]', 'checkId', checkId)
     : find('[data-tree-key]', 'treeKey', treeKey);
-  const button = /** @type {HTMLElement | null | undefined} */ (target?.querySelector('.file'));
+  const button = /** @type {HTMLElement | null | undefined} */ (
+    (action && target?.querySelector('[data-action="' + action + '"]')) || target?.querySelector('.file, .thread')
+  );
   (button ?? target)?.focus({ preventScroll: true });
+}
+
+/** Returns the rows that can be selected, from top to bottom. Also those in closed folders. */
+function getTreeRows() {
+  return [.../** @type {NodeListOf<HTMLElement>} */ (tree.querySelectorAll('[data-tree-key]'))];
 }
 
 /** @param {HTMLElement} [row] The row to select, or nothing to only clear the selection. */
@@ -303,7 +324,6 @@ function renderNodes(nodes, parent, depth = 0) {
         removed.setAttribute('aria-label', node.removedLines + ' lines removed');
         counts.append(removed);
       }
-      appendCommentCount(detail, node.commentCount);
       detail.append(createOptional(counts), ...statuses);
       row.append(button);
       if (node.canOpenFile) {
@@ -318,6 +338,7 @@ function renderNodes(nodes, parent, depth = 0) {
       }
       row.append(detail);
       item.append(row);
+      if (node.threads.length > 0) item.append(createThreadRows(node.threads, depth + 1, false));
     }
     list.append(item);
   }
@@ -378,23 +399,121 @@ function createStatusBadge(status, description, stagingState) {
   return badge;
 }
 
+/** Keeps the keys of comments apart from those of files and folders. */
+const threadKeyPrefix = 'thread:';
+
 /**
- * @param {HTMLElement} container
- * @param {number} count
+ * @param {readonly ThreadRow[]} threads
+ * @param {number} depth
+ * @param {boolean} showFile Whether to name the file, because the rows are not below it.
  */
-function appendCommentCount(container, count) {
-  if (count === 0) return;
-  const badge = document.createElement('span');
-  badge.className = 'comment-count';
-  badge.title = count + ' comment' + (count === 1 ? '' : 's');
-  badge.setAttribute('aria-label', badge.title);
+function createThreadRows(threads, depth, showFile) {
+  const list = document.createElement('ul');
+  for (const thread of threads) {
+    const item = document.createElement('li');
+    item.append(createThreadRow(thread, depth, showFile));
+    list.append(item);
+  }
+  return list;
+}
+
+/**
+ * @param {ThreadRow} thread
+ * @param {number} depth
+ * @param {boolean} showFile
+ */
+function createThreadRow({ id, title, path, line, resolved, outdated, hasReply }, depth, showFile) {
+  const row = document.createElement('div');
+  row.className = 'thread-row';
+  row.dataset.threadId = id;
+  row.dataset.treeKey = threadKeyPrefix + id;
+  row.dataset.resolved = String(resolved);
+  setRowIndent(row, depth);
+  const isSelected = row.dataset.treeKey === selectedKey;
+  row.setAttribute('aria-selected', String(isSelected));
+  row.classList.toggle('selected', isSelected);
+
+  const button = document.createElement('button');
+  button.className = 'thread';
+  button.type = 'button';
+  const states = [resolved && 'Resolved', hasReply && 'Agent replied', outdated && 'Outdated'].filter(Boolean);
+  button.title = [title, path + ':' + line, states.join(', ')].filter(Boolean).join('\n');
+  button.setAttribute('aria-label', ['Comment: ' + title, showFile && path, 'line ' + line, ...states].filter(Boolean).join(', '));
   const icon = document.createElement('span');
-  icon.className = 'codicon codicon-comment-discussion';
+  icon.className = 'codicon codicon-' + (resolved ? 'check' : hasReply ? 'comment-discussion' : 'comment');
   icon.setAttribute('aria-hidden', 'true');
-  const value = document.createElement('span');
-  value.textContent = String(count);
-  badge.append(icon, value);
-  container.append(createOptional(badge));
+  const label = document.createElement('span');
+  label.className = 'thread-title';
+  label.textContent = title;
+  const place = document.createElement('span');
+  place.className = 'thread-place';
+  if (showFile) {
+    const fileName = document.createElement('span');
+    fileName.className = 'thread-file';
+    fileName.textContent = path.slice(path.lastIndexOf('/') + 1);
+    place.append(fileName);
+  }
+  place.append(':' + line);
+  button.append(icon, label, place);
+
+  const actions = document.createElement('span');
+  actions.className = 'thread-actions';
+  actions.append(
+    createThreadAction('copy', 'Copy Path for Your Agent', 'link'),
+    createThreadAction('resolve', resolved ? 'Reopen' : 'Resolve', resolved ? 'issue-reopened' : 'check'),
+    createThreadAction('delete', 'Delete', 'trash'),
+  );
+  row.append(button, actions);
+  return row;
+}
+
+/**
+ * @param {string} action
+ * @param {string} title
+ * @param {string} iconName
+ */
+function createThreadAction(action, title, iconName) {
+  const button = document.createElement('button');
+  button.className = 'icon-button';
+  button.type = 'button';
+  button.dataset.action = action;
+  button.title = title;
+  button.setAttribute('aria-label', title);
+  const icon = document.createElement('span');
+  icon.className = 'codicon codicon-' + iconName;
+  icon.setAttribute('aria-hidden', 'true');
+  button.append(icon);
+  return button;
+}
+
+/** @param {readonly ThreadRow[]} threads */
+function createOtherThreads(threads) {
+  const section = document.createElement('section');
+  section.id = 'other-threads';
+  const heading = document.createElement('div');
+  heading.className = 'other-threads-heading';
+  heading.textContent = 'Comments on other files';
+  section.append(heading, createThreadRows(threads, 0, true));
+  return section;
+}
+
+/**
+ * Opens the next comment that is not resolved, in the order of the tree. After the last one comes the first.
+ * @param {1 | -1} step
+ */
+function goToThread(step) {
+  const rows = getTreeRows();
+  if (step < 0) rows.reverse();
+  const position = rows.findIndex((row) => row.dataset.treeKey === selectedKey);
+  const next = [...rows.slice(position + 1), ...rows.slice(0, position + 1)]
+    .find((row) => row.dataset.resolved === 'false');
+  if (!next) return;
+  for (let folder = next.closest('details'); folder; folder = folder.parentElement?.closest('details') ?? null) {
+    folder.open = true;
+  }
+  selectRow(next);
+  next.scrollIntoView({ block: 'nearest' });
+  vscode.postMessage({ type: 'openThread', id: next.dataset.threadId ?? '', pinned: false });
 }
 
 /**
@@ -446,6 +565,25 @@ tree.addEventListener('click', (event) => {
       id: checkbox.dataset.checkId ?? '',
       checked: checkbox.checked
     });
+    return;
+  }
+
+  const threadRow = findClosest(event.target, '.thread-row');
+  if (threadRow) {
+    selectRow(threadRow);
+    const id = threadRow.dataset.threadId ?? '';
+    const action = findClosest(event.target, '[data-action]')?.dataset.action;
+    if (action === undefined) {
+      vscode.postMessage({ type: 'openThread', id, pinned: event.detail > 1 });
+    } else if (event.detail > 1) {
+      // The second click of a double click can be on another comment, or on the opposite button.
+    } else if (action === 'copy') {
+      vscode.postMessage({ type: 'copyThreadPath', id });
+    } else if (action === 'resolve') {
+      vscode.postMessage({ type: 'resolveThread', id, resolved: threadRow.dataset.resolved !== 'true' });
+    } else {
+      vscode.postMessage({ type: 'deleteThread', id });
+    }
     return;
   }
 
@@ -1023,7 +1161,13 @@ function showComments({ review, switched, unreadable, deleted }) {
   const focused = comments.contains(document.activeElement) ? document.activeElement : null;
   showCommentLine(reviewComments, review);
   reviewComments.classList.toggle('empty', Boolean(review?.isEmpty));
-  /** @type {HTMLElement} */ (reviewComments.querySelector('[title="Delete All"]')).hidden = Boolean(review?.isEmpty);
+  for (const [title, isHidden] of /** @type {const} */ ([
+    ['Previous Comment', !review?.hasUnresolved],
+    ['Next Comment', !review?.hasUnresolved],
+    ['Delete All', Boolean(review?.isEmpty)],
+  ])) {
+    /** @type {HTMLElement} */ (reviewComments.querySelector('[title="' + title + '"]')).hidden = isHidden;
+  }
   showCommentLine(switchedComments, switched, false);
   showCommentLine(deletedComments, deleted);
   unreadableComments.hidden = unreadable.length === 0;
@@ -1063,15 +1207,18 @@ function showCommentLine(element, line, canBeCutOff = true) {
  * A second click of a double click does nothing. It could undo more than the user wants, or be on
  * another line that moved to the same place.
  * @param {HTMLElement} line
- * @param {readonly WebviewMessage[]} messages The message of each button in the line.
+ * @param {readonly WebviewMessage[]} messages The message of each of the last buttons in the line.
  */
 function handleCommentButtons(line, messages) {
-  line.querySelectorAll('button').forEach((button, index) => button.addEventListener('click', (event) => {
+  [...line.querySelectorAll('button')].slice(-messages.length).forEach((button, index) => button.addEventListener('click', (event) => {
     if (event.detail < 2) vscode.postMessage(messages[index]);
   }));
 }
 
-handleCommentButtons(reviewComments, [{ type: 'showCommentsPanel' }, { type: 'copyCommentsPath' }, { type: 'deleteAll' }]);
+// Clicking these quickly goes on to the next one each time.
+reviewComments.querySelector('[title="Previous Comment"]')?.addEventListener('click', () => goToThread(-1));
+reviewComments.querySelector('[title="Next Comment"]')?.addEventListener('click', () => goToThread(1));
+handleCommentButtons(reviewComments, [{ type: 'copyCommentsPath' }, { type: 'deleteAll' }]);
 handleCommentButtons(switchedComments, [{ type: 'dismissSwitch' }]);
 handleCommentButtons(deletedComments, [{ type: 'undoDelete' }, { type: 'dismissDeleted' }]);
 
@@ -1097,7 +1244,7 @@ window.addEventListener('message', (event) => {
   } else if (message.type === 'comments') {
     showComments(message);
   } else if (message.type === 'nodes') {
-    showNodes(message.nodes);
+    showNodes(message.nodes, message.otherThreads);
   } else if (message.type === 'status') {
     status.textContent = message.message;
     warning.hidden = !message.warning;

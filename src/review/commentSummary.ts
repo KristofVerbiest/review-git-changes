@@ -10,20 +10,18 @@ export interface CommentLine {
 export interface CommentCount extends CommentLine {
   /** True when there are no comments, and so nothing to delete. */
   readonly isEmpty: boolean;
+  /** True when there are comments to go through, which are the ones that are not resolved. */
+  readonly hasUnresolved: boolean;
 }
 
-/**
- * Counts the comments. A comment is answered when an agent wrote last, but not when the agent
- * started it and the user did not say anything yet.
- */
+/** Counts the comments, and those that the user marked as resolved. */
 export function describeReviewComments(threads: readonly CommentThread[]): CommentCount {
-  const answered = threads.filter(({ comments }) =>
-    comments.at(-1)?.author === 'Agent' && comments.some(({ author }) => author === 'You')).length;
+  const resolved = threads.filter((thread) => thread.resolved).length;
   const text = countComments(threads.length);
   return {
-    text: answered > 0 ? `${text}, ${answered} answered` : text,
-    details: 'Show in the Comments panel',
+    text: resolved > 0 ? `${text}, ${resolved} resolved` : text,
     isEmpty: threads.length === 0,
+    hasUnresolved: resolved < threads.length,
   };
 }
 

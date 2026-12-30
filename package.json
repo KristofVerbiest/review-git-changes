@@ -60,6 +60,16 @@
         "icon": "$(link)"
       },
       {
+        "command": "reviewGitChanges.resolveComment",
+        "title": "Resolve",
+        "icon": "$(check)"
+      },
+      {
+        "command": "reviewGitChanges.reopenComment",
+        "title": "Reopen",
+        "icon": "$(issue-reopened)"
+      },
+      {
         "command": "reviewGitChanges.deleteComment",
         "title": "Delete",
         "icon": "$(trash)"
@@ -94,6 +104,14 @@
         },
         {
           "command": "reviewGitChanges.copyCommentPath",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.resolveComment",
+          "when": "false"
+        },
+        {
+          "command": "reviewGitChanges.reopenComment",
           "when": "false"
         },
         {
@@ -163,8 +181,18 @@
           "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
         },
         {
-          "command": "reviewGitChanges.deleteComment",
+          "command": "reviewGitChanges.resolveComment",
           "group": "navigation@2",
+          "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty && commentThread == unresolved"
+        },
+        {
+          "command": "reviewGitChanges.reopenComment",
+          "group": "navigation@2",
+          "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty && commentThread == resolved"
+        },
+        {
+          "command": "reviewGitChanges.deleteComment",
+          "group": "navigation@3",
           "when": "commentController == review-git-changes.comments && !commentThreadIsEmpty"
         }
       ]

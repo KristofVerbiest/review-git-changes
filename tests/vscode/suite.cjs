@@ -9,6 +9,8 @@ const { choose, openCommentBox, runSteps, user, waitFor, waitForComment } = requ
 const extensionId = 'kristofverbiest.review-git-changes';
 const row = `view.querySelector('.file-row[data-tree-key$="src/a.txt"]')`;
 
+const threadRow = `view.querySelector('.thread-row')`;
+
 const tests = {
   async 'the extension starts'() {
     const extension = vscode.extensions.getExtension(extensionId);
@@ -60,9 +62,9 @@ const tests = {
     await waitForComment('First\nSecond');
     await user('pressCtrlEnter');
     const file = await waitFor('the comment is stored', findCommentFile);
-    assert.match(readFileSync(file, 'utf8'), /^# src\/a\.txt:2\n[^]*\n## You\n\nFirst\nSecond\n\n## Agent\n/);
-    await waitFor('the comment is counted in the view', () =>
-      user('evaluateInView', `Boolean(${row}.querySelector('.comment-count'))`));
+    assert.match(readFileSync(file, 'utf8'), /^File: src\/a\.txt:2\n[^]*\n## You\n\nFirst\nSecond\n\n## Agent\n/);
+    await waitFor('the comment is below its file', () =>
+      user('evaluateInView', `${threadRow}?.querySelector('.thread-title').textContent === 'First'`));
   },
 
   async 'a reply that is written in the file of a comment appears in the diff'() {
@@ -94,7 +96,7 @@ const tests = {
     const text = readFileSync(file, 'utf8');
     const line = (id) => `view.querySelector('#${id}:not([hidden])')`;
     await waitFor('the comment is counted', () => user('evaluateInView',
-      `${line('review-comments')}?.querySelector('.comment-text').textContent === '1 comment, 1 answered'`));
+      `${line('review-comments')}?.querySelector('.comment-text').textContent === '1 comment'`));
     await user('evaluateInView', `${line('review-comments')}.querySelector('[title="Delete All"]').click() ?? true`);
     await waitFor('the comment is gone from the diff', async () => !findCommentFile()
       && await user('evaluateInWindow', `!document.querySelector('.review-widget .review-comment')`));
@@ -107,10 +109,51 @@ const tests = {
     assert.equal(readFileSync(file, 'utf8'), text);
   },
 
-  async 'the line about comments opens the panel, which lists comments of files that are not open'() {
+  async 'a comment is resolved in the view and reopened in the diff'() {
+    const click = (icon) => user('evaluateInWindow', `document.querySelector('.review-widget .head .codicon-${icon}').click() ?? true`);
+    const isShown = `(document.querySelector('.review-widget .review-comment')?.getBoundingClientRect().height > 0)`;
+    await user('evaluateInView', `${threadRow}.querySelector('[data-action="resolve"]').click() ?? true`);
+    await waitFor('the view says that it is resolved', () => user('evaluateInView',
+      `${threadRow}.dataset.resolved === 'true' && view.querySelector('#review-comments .comment-text').textContent === '1 comment, 1 resolved'`));
+    assert.match(readFileSync(findCommentFile(), 'utf8'), /^Status: resolved$/m);
+    await waitFor('it is closed in the diff', async () => !await user('evaluateInWindow', isShown));
+
+    await user('evaluateInView', `${threadRow}.querySelector('.thread').click() ?? true`);
+    await waitFor('it is open again', () => user('evaluateInWindow', isShown));
+    await waitFor('it can be reopened', () => user('evaluateInWindow', `Boolean(document.querySelector('.review-widget .head .codicon-issue-reopened'))`));
+    await click('issue-reopened');
+    await waitFor('it is not resolved', () => user('evaluateInView', `${threadRow}.dataset.resolved === 'false'`));
+    assert.doesNotMatch(readFileSync(findCommentFile(), 'utf8'), /^Status/m);
+  },
+
+  async 'next and previous open the comments, on both sides of the diff'() {
+    const folder = path.dirname(findCommentFile());
+    const added = path.join(folder, 'before.md');
+    writeFileSync(added, '# Old text\n\nFile: src/a.txt:3\nSide: before the change\n\n```\nthree\n```\n\n## Agent\n\nOn the old side\n');
+    await waitFor('both comments are listed', () => user('evaluateInView', `view.querySelectorAll('.thread-row').length === 2`));
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    const go = (title) => user('evaluateInView', `view.querySelector('#review-comments [title="${title} Comment"]').click() ?? true`);
+    const getEditors = () => {
+      const { input } = vscode.window.tabGroups.activeTabGroup.activeTab ?? {};
+      return input instanceof vscode.TabInputTextDiff && [input.original, input.modified].map((uri) =>
+        vscode.window.visibleTextEditors.find(({ document }) => document.uri.toString() === uri.toString()));
+    };
+    await user('evaluateInView', `${threadRow}.querySelector('.thread').click() ?? true`);
+    await waitFor('the first comment is open', () => getEditors()?.[1]?.selection.active.line === 1);
+    await go('Next');
+    await waitFor('the comment on the old side is open', () => getEditors()?.[0]?.selection.active.line === 2);
+    await waitFor('its title is shown', () => user('evaluateInWindow',
+      `[...document.querySelectorAll('.review-widget .head')].some((head) => head.textContent.includes('Old text'))`));
+    await go('Previous');
+    await waitFor('the first comment is open again', () => getEditors()?.[1]?.selection.active.line === 1);
+    rmSync(added);
+    await waitFor('one comment is left', () => user('evaluateInView', `view.querySelectorAll('.thread-row').length === 1`));
+  },
+
+  async 'the Comments panel lists comments of files that are not open'() {
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     await vscode.commands.executeCommand('workbench.action.closePanel');
-    await user('evaluateInView', `view.querySelector('#review-comments button.comment-text').click() ?? true`);
+    await vscode.commands.executeCommand('workbench.action.focusCommentsPanel');
     await waitFor('the panel has the focus', () => user('evaluateInWindow', `Boolean(document.activeElement.closest('.comments-panel'))`));
     const comment = `[...document.querySelectorAll('.comments-panel .monaco-list-row')].find((row) => row.textContent.includes('First'))`;
     await waitFor('the comment is listed', () => user('evaluateInWindow', `Boolean(${comment})`));
@@ -164,8 +207,8 @@ const tests = {
     const folder = path.dirname(source);
     const shows = (count) => () => user('evaluateInView',
       `view.querySelector('#review-comments .comment-text').textContent.startsWith('${count}')`);
-    writeFileSync(path.join(folder, 'a.txt-3.md'), '# src/a.txt:3\n\n```\nthree\n```\n\n## Agent\n\nWritten by an agent\n');
-    await waitFor('the comment of an agent is counted', shows('2 comments, 1 answered'));
+    writeFileSync(path.join(folder, 'a.txt-3.md'), '# Third line\n\nFile: src/a.txt:3\n\n```\nthree\n```\n\n## Agent\n\nWritten by an agent\n');
+    await waitFor('the comment of an agent is counted', shows('2 comments'));
     await waitFor('the comment of an agent is in the panel', () => user('evaluateInWindow',
       `[...document.querySelectorAll('.comments-panel .monaco-list-row')].some((row) => row.textContent.includes('Written by an agent') && row.textContent.includes('[Ln 3]'))`));
 
@@ -174,7 +217,7 @@ const tests = {
     await waitFor('no comments are counted', shows('0 comments'));
     mkdirSync(folder, { recursive: true });
     writeFileSync(source, text);
-    await waitFor('the first comment is counted again', shows('1 comment,'));
+    await waitFor('the first comment is counted again', shows('1 comment'));
   },
 
   async 'the review follows a checkout'() {

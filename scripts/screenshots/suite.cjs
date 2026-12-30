@@ -49,7 +49,7 @@ const pictures = {
   async 'agent-reply.png'(file) {
     await user('pressCtrlEnter');
     await waitFor('the comment is counted', () =>
-      user('evaluateInView', `Boolean(${row('cart.ts')}.querySelector('.comment-count'))`));
+      user('evaluateInView', `Boolean(view.querySelector('.thread-row'))`));
     const folder = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, '.review-git-changes', 'comments');
     const commentFile = path.join(folder, readdirSync(folder).find((name) => /-\d+\.md$/.test(name)));
     writeFileSync(commentFile, readFileSync(commentFile, 'utf8').replace(/<!--.*-->/, reply));

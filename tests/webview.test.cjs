@@ -20,7 +20,7 @@ function file(path, properties = {}) {
     status: 'modified',
     showStagingState: false,
     canOpenFile: true,
-    commentCount: 0,
+    threads: [],
     ...properties,
   };
 }
@@ -44,7 +44,7 @@ function summary(path) {
 /** Opens a page that shows these nodes, and forgets the first message. */
 function openTree(t, nodes, savedState) {
   const page = openPage(t, savedState);
-  page.receive({ type: 'nodes', nodes });
+  page.receive({ type: 'nodes', nodes, otherThreads: [] });
   page.takeSent();
   return page;
 }
@@ -450,27 +450,26 @@ test('keeps the focus when the tree is drawn again', (t) => {
   for (const selector of [`${row('b.txt')} .file`, '[data-check-id="file:b.txt"]', summary('')]) {
     const before = page.find(selector);
     before.focus();
-    page.receive({ type: 'nodes', nodes });
+    page.receive({ type: 'nodes', nodes, otherThreads: [] });
     assert.notEqual(page.find(selector), before);
     assert.equal(page.document.activeElement, page.find(selector), selector);
   }
 });
 
-test('shows the status, staging state, lines and comments of a file', (t) => {
+test('shows the status, staging state and lines of a file', (t) => {
   const page = openTree(t, [directory(
     '',
     file('a.txt', { status: 'added', stagingState: 'untracked', addedLines: 3, removedLines: 0 }),
-    file('b.txt', { stagingState: 'staged', showStagingState: true, removedLines: 2, commentCount: 1 }),
+    file('b.txt', { stagingState: 'staged', showStagingState: true, removedLines: 2 }),
   )]);
   const text = (selector) => [...page.document.querySelectorAll(selector)].map((element) => element.textContent);
 
   assert.deepEqual(text(`${row('a.txt')} .status`), ['U']);
   assert.deepEqual(text(`${row('a.txt')} .line-count`), ['↑ 3']);
-  assert.deepEqual(text(`${row('a.txt')} .staging-badge, ${row('a.txt')} .comment-count`), []);
+  assert.deepEqual(text(`${row('a.txt')} .staging-badge`), []);
   assert.deepEqual(text(`${row('b.txt')} .status`), ['M']);
   assert.deepEqual(text(`${row('b.txt')} .line-count`), ['↓ 2']);
   assert.deepEqual(text(`${row('b.txt')} .staging-badge`), ['staged']);
-  assert.deepEqual(text(`${row('b.txt')} .comment-count`), ['1']);
 });
 
 test('shows names as text, not as HTML', (t) => {
@@ -691,7 +690,7 @@ test('says how the workspace differs, and offers the local changes when these ar
 const noComments = { type: 'comments', unreadable: [] };
 const allComments = {
   ...noComments,
-  review: { text: '3 comments, 1 answered', isEmpty: false },
+  review: { text: '3 comments, 1 resolved', isEmpty: false, hasUnresolved: true },
   switched: { text: 'May be about another branch.', details: 'You switched.' },
   deleted: { text: '1 comment deleted.', details: 'a.ts-1' },
 };
@@ -705,17 +704,16 @@ test('only shows the lines about comments that have something to say', (t) => {
 
   page.receive(allComments);
   assert.deepEqual(shown(), ['review-comments', 'switched-comments', 'deleted-comments']);
-  assert.equal(page.find('#review-comments .comment-text').textContent, '3 comments, 1 answered');
+  assert.equal(page.find('#review-comments .comment-text').textContent, '3 comments, 1 resolved');
   assert.equal(page.find('#switched-comments .comment-text').textContent, 'May be about another branch.');
   assert.equal(page.find('#switched-comments .comment-text').title, 'You switched.');
   assert.equal(page.find('#deleted-comments .comment-text').title, '1 comment deleted.\na.ts-1');
 });
 
-test('the lines about comments open the panel, copy, delete and undo, once for a double click', (t) => {
+test('the lines about comments copy, delete and undo, once for a double click', (t) => {
   const page = openPage(t);
   page.receive(allComments);
   page.takeSent();
-  page.click('#review-comments .comment-text');
   page.click('#review-comments [title="Copy Path for Your Agent"]');
   page.click('#review-comments [title="Delete All"]');
   page.click('#review-comments [title="Delete All"]', 2);
@@ -724,7 +722,6 @@ test('the lines about comments open the panel, copy, delete and undo, once for a
   page.click('#deleted-comments button', 2);
   page.click('#deleted-comments button:last-child');
   assert.deepEqual(page.takeSent(), [
-    { type: 'showCommentsPanel' },
     { type: 'copyCommentsPath' },
     { type: 'deleteAll' },
     { type: 'dismissSwitch' },
@@ -735,7 +732,7 @@ test('the lines about comments open the panel, copy, delete and undo, once for a
 
 test('without comments, the path can be copied but there is nothing to delete', (t) => {
   const page = openPage(t);
-  page.receive({ ...noComments, review: { text: '0 comments', isEmpty: true } });
+  page.receive({ ...noComments, review: { text: '0 comments', isEmpty: true, hasUnresolved: false } });
   assert.equal(page.find('#review-comments').hidden, false);
   assert.equal(page.find('#review-comments [title="Delete All"]').hidden, true);
   assert.equal(page.find('#review-comments [title="Copy Path for Your Agent"]').hidden, false);
@@ -745,7 +742,7 @@ test('without comments, the path can be copied but there is nothing to delete', 
 
 test('the focus goes to Undo when its button disappears, but is not taken from elsewhere', (t) => {
   const page = openPage(t);
-  const withoutReview = { ...allComments, review: { text: '0 comments', isEmpty: true } };
+  const withoutReview = { ...allComments, review: { text: '0 comments', isEmpty: true, hasUnresolved: false } };
   page.receive(allComments);
   page.find('#mode').focus();
   page.receive(withoutReview);
@@ -768,4 +765,97 @@ test('names the comment files that cannot be read, and opens them', (t) => {
 
   page.receive({ ...noComments, unreadable: [{ path: 'comments', name: 'comments', canOpen: false }] });
   assert.equal(page.document.querySelector('#unreadable-comments button'), null);
+});
+
+const thread = (id, properties) =>
+  ({ id, title: `About ${id}`, path: 'a.txt', line: 3, resolved: false, outdated: false, hasReply: false, ...properties });
+const threadRow = (id) => `.thread-row[data-thread-id="${id}"]`;
+
+/** Shows two files with comments, one in a closed folder, and a comment on another file. */
+function openThreads(t, threads = [thread('one', { hasReply: true }), thread('done', { resolved: true })]) {
+  const page = openPage(t, { collapsedKeys: ['directory:src'] });
+  const show = (first) => page.receive({
+    type: 'nodes',
+    nodes: [directory('', file('a.txt', { threads: first }), directory('src', file('src/b.txt', { threads: [thread('two')] })))],
+    otherThreads: [thread('three', { path: 'lib/c.txt', outdated: true })],
+  });
+  show(threads);
+  page.receive(allComments);
+  page.takeSent();
+  return { page, show, selected: () => page.document.querySelector('.selected')?.dataset.treeKey };
+}
+
+test('shows each comment below its file, and those on other files at the end', (t) => {
+  const { page } = openThreads(t);
+  const rows = [...page.document.querySelectorAll('.file-row, .thread-row')]
+    .map((element) => element.querySelector('.file-name, .thread-title').textContent);
+  assert.deepEqual(rows, ['a.txt', 'About one', 'About done', 'b.txt', 'About two', 'About three']);
+  assert.equal(page.find(`${threadRow('one')} .thread-place`).textContent, ':3');
+  assert.equal(page.find(`#other-threads ${threadRow('three')} .thread-place`).textContent, 'c.txt:3');
+  assert.equal(page.find(`${threadRow('three')} .thread`).title, 'About three\nlib/c.txt:3\nOutdated');
+  assert.equal(page.find(`${threadRow('one')} .thread`).title, 'About one\na.txt:3\nAgent replied');
+  assert.ok(page.find(`${threadRow('done')} .thread .codicon-check`));
+});
+
+test('a comment opens with a click, and has buttons to copy, resolve and delete', (t) => {
+  const { page, selected } = openThreads(t);
+  page.click(`${threadRow('one')} .thread`);
+  assert.equal(selected(), 'thread:one');
+  page.click(`${threadRow('one')} .thread`, 2);
+  for (const action of ['copy', 'resolve', 'delete']) {
+    page.click(`${threadRow('one')} [data-action="${action}"]`);
+    page.click(`${threadRow('one')} [data-action="${action}"]`, 2);
+  }
+  assert.equal(page.find(`${threadRow('done')} [data-action="resolve"]`).title, 'Reopen');
+  page.click(`${threadRow('done')} [data-action="resolve"]`);
+  assert.deepEqual(page.takeSent(), [
+    { type: 'openThread', id: 'one', pinned: false },
+    { type: 'openThread', id: 'one', pinned: true },
+    { type: 'copyThreadPath', id: 'one' },
+    { type: 'resolveThread', id: 'one', resolved: true },
+    { type: 'deleteThread', id: 'one' },
+    { type: 'resolveThread', id: 'done', resolved: false },
+  ]);
+});
+
+test('next and previous go through the comments that are not resolved, also in closed folders', (t) => {
+  const { page } = openThreads(t);
+  const go = (title) => {
+    page.click(`#review-comments [title="${title} Comment"]`);
+    return page.takeSent().map(({ type, id }) => `${type} ${id}`).join();
+  };
+  const folder = page.find(summary('src')).parentElement;
+  assert.equal(folder.open, false);
+  assert.equal(go('Next'), 'openThread one');
+  assert.equal(go('Next'), 'openThread two');
+  assert.equal(folder.open, true);
+  assert.equal(go('Next'), 'openThread three');
+  assert.equal(go('Next'), 'openThread one', 'starts again after the last one');
+  assert.equal(go('Previous'), 'openThread three');
+  assert.equal(go('Previous'), 'openThread two');
+
+  // Starts at the row that is selected, whatever it is.
+  page.click(`${row('src/b.txt')} .file`);
+  page.takeSent();
+  assert.equal(go('Previous'), 'openThread one');
+
+  page.receive({ ...allComments, review: { text: '1 comment, 1 resolved', isEmpty: false, hasUnresolved: false } });
+  assert.equal(page.find('#review-comments [title="Next Comment"]').hidden, true);
+});
+
+test('after deleting or resolving a comment, the keyboard and the next comment go on from there', (t) => {
+  const first = [thread('one'), thread('one-b'), thread('one-c')];
+  const { page, show, selected } = openThreads(t, first);
+  page.click(`${threadRow('one-b')} [data-action="resolve"]`);
+  page.find(`${threadRow('one-b')} [data-action="resolve"]`).focus();
+  show([first[0], { ...first[1], resolved: true }, first[2]]);
+  assert.equal(page.document.activeElement.title, 'Reopen');
+
+  page.find(`${threadRow('one-b')} [data-action="delete"]`).focus();
+  show([first[0], first[2]]);
+  assert.equal(selected(), 'thread:one');
+  assert.equal(page.document.activeElement.closest('.thread-row').dataset.threadId, 'one');
+  page.takeSent();
+  page.click('#review-comments [title="Next Comment"]');
+  assert.equal(page.takeSent()[0].id, 'one-c');
 });

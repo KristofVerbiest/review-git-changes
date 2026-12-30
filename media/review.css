@@ -62,7 +62,7 @@ select, #target-branch { box-sizing: border-box; min-width: 0; color: var(--vsco
 #workspace-notice div { min-width: 0; overflow-wrap: anywhere; }
 /* A card like those of the groups, so that it stands apart from what is reviewed and from the files. */
 #comments:has(> :not([hidden])) { margin: 8px -1px 8px -4px; padding: 3px 4px 3px 8px; border: 1px solid var(--card-line); border-radius: 6px; background: color-mix(in srgb, var(--vscode-foreground) 3%, transparent); }
-/* The same icon as at the files. The lines below it start where its text does. */
+/* The same color as the comments below the files. The lines below it start where its text does. */
 #review-comments > .codicon { flex: 0 0 auto; margin-right: 4px; font-size: 16px; color: var(--vscode-editorWarning-foreground, var(--vscode-editorInfo-foreground, var(--vscode-descriptionForeground))); }
 #review-comments.empty, #review-comments.empty > .codicon { color: var(--vscode-descriptionForeground); }
 #review-comments .icon-button[hidden] { display: none; }
@@ -71,9 +71,6 @@ select, #target-branch { box-sizing: border-box; min-width: 0; color: var(--vsco
 #comments > [hidden] { display: none; }
 .comment-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #review-comments .comment-text { flex: 1; }
-button.comment-text { height: 22px; padding: 0; text-align: left; color: inherit; background: transparent; border: 0; font: inherit; cursor: pointer; }
-button.comment-text:hover { text-decoration: underline; }
-button.comment-text:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 #switched-comments, #deleted-comments { color: var(--vscode-descriptionForeground); }
 #comments > #deleted-comments, #comments > #switched-comments { gap: 6px; }
 /* A sentence that has to be read completely, so it can need several lines. */
@@ -100,14 +97,14 @@ ul { box-sizing: border-box; width: 100%; list-style: none; margin: 0; padding-l
 li, details { box-sizing: border-box; width: 100%; }
 details > summary { box-sizing: border-box; display: flex; align-items: center; width: 100%; height: 22px; list-style: none; }
 details > summary::-webkit-details-marker { display: none; }
-details > summary, .file-row { position: relative; z-index: 0; cursor: pointer; }
+details > summary, .file-row, .thread-row { position: relative; z-index: 0; cursor: pointer; }
 /* Extends each row to the left edge, so that the whole line can be clicked and hovered. */
-details > summary::after, .file-row::after { content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: calc(-1 * var(--row-overhang, 8px) - var(--row-indent)); }
-details > summary:hover::after, .file-row:hover::after { background: var(--vscode-list-hoverBackground); }
-details > summary.selected, .file-row.selected { color: var(--vscode-foreground); }
-details > summary:focus-visible, .file:focus-visible { outline: none; }
-details > summary.selected::after, .file-row.selected::after { background: var(--vscode-list-inactiveSelectionBackground, var(--vscode-list-hoverBackground)); box-shadow: inset 0 0 0 1px var(--vscode-contrastActiveBorder, transparent); }
-details > summary:focus-visible::after, .file-row:has(> .file:focus-visible)::after { box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); }
+details > summary::after, .file-row::after, .thread-row::after { content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: calc(-1 * var(--row-overhang, 8px) - var(--row-indent)); }
+details > summary:hover::after, .file-row:hover::after, .thread-row:hover::after { background: var(--vscode-list-hoverBackground); }
+details > summary.selected, .file-row.selected, .thread-row.selected { color: var(--vscode-foreground); }
+details > summary:focus-visible, .file:focus-visible, .thread:focus-visible { outline: none; }
+details > summary.selected::after, .file-row.selected::after, .thread-row.selected::after { background: var(--vscode-list-inactiveSelectionBackground, var(--vscode-list-hoverBackground)); box-shadow: inset 0 0 0 1px var(--vscode-contrastActiveBorder, transparent); }
+details > summary:focus-visible::after, .file-row:has(> .file:focus-visible)::after, .thread-row:has(> .thread:focus-visible)::after { box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); }
 .chevron { display: flex; flex: 0 0 22px; align-items: center; align-self: stretch; }
 .chevron .codicon { font-size: 16px; color: var(--vscode-icon-foreground, var(--vscode-foreground)); transform: rotate(-90deg); }
 details[open] > summary > .chevron .codicon { transform: none; }
@@ -162,7 +159,7 @@ details:not([open]) > summary.group::after { border-radius: 5px; }
 .optional { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-content: flex-start; align-items: center; min-width: 0; height: 22px; overflow: hidden; }
 .optional::before { content: ""; width: 0; height: 22px; }
 .optional > * { flex: 0 0 auto; }
-/* What shrinks most disappears first: line counts, the staging state, comments. */
+/* What shrinks most disappears first: line counts, then the staging state. */
 .optional:has(> .line-counts) { flex-shrink: 1000000000; }
 .optional:has(> .staging-badge) { flex-shrink: 1000; }
 .staging-badge { margin-right: 8px; padding: 0 5px; color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); border-radius: 8px; font-size: 0.85em; }
@@ -175,7 +172,25 @@ details:not([open]) > summary.group::after { border-radius: 5px; }
 .status[data-status="renamed"] { color: var(--vscode-gitDecoration-renamedResourceForeground, var(--vscode-foreground)); }
 .line-counts { display: flex; gap: 6px; margin-right: 8px; font-size: 0.9em; }
 .line-count { white-space: nowrap; }
-.comment-count { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; font-size: 0.9em; }
-.comment-count { color: var(--vscode-editorWarning-foreground, var(--vscode-editorInfo-foreground, var(--vscode-descriptionForeground))); }
+/* A comment below its file. Its icon starts where the name of the file does. */
+.thread-row { box-sizing: border-box; display: flex; align-items: center; width: 100%; height: 22px; }
+.thread { box-sizing: border-box; display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; height: 100%; padding: 0 12px 0 14px; text-align: left; color: inherit; background: transparent; border: 0; font: inherit; cursor: pointer; }
+.thread .codicon { flex: 0 0 auto; font-size: 14px; color: var(--vscode-editorWarning-foreground, var(--vscode-editorInfo-foreground, var(--vscode-descriptionForeground))); }
+.thread-title { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The line number is always shown. A long file name is cut off, because the title has more to say. */
+.thread-place { display: flex; flex: 0 0 auto; max-width: 50%; white-space: nowrap; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+.thread-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.thread-row[data-resolved="true"] :is(.thread-title, .codicon-check) { color: var(--vscode-descriptionForeground); }
+.thread-row[data-resolved="true"] .thread { opacity: 0.8; }
+/* Takes no space from the title until the row is used. The buttons can still get the keyboard focus. */
+.thread-actions { display: flex; flex: 0 0 auto; width: 0; overflow: hidden; }
+.thread-row:is(:hover, .selected, :focus-within) > .thread-actions { width: auto; padding-right: 8px; }
+.thread-row:is(:hover, .selected, :focus-within) > .thread { padding-right: 4px; }
+/* The buttons are more important when there is little space. The tooltip still has the line. */
+@media (max-width: 250px) { .thread-row:is(:hover, .selected, :focus-within) .thread-place { display: none; } }
+#other-threads { margin-top: 10px; }
+.other-threads-heading { padding: 2px 8px 2px 24px; color: var(--vscode-descriptionForeground); }
+#other-threads > ul { padding-left: 24px; }
+#other-threads .thread { padding-left: 0; }
 .line-count.added { color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-foreground)); }
 .line-count.removed { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-foreground)); }

@@ -129,9 +129,11 @@ What the two sides are in each mode:
 | --- | --- |
 | Comment thread | A comment with its replies, on one side of a file. Called "thread" for short. It exists until the user deletes it |
 | Comment file | The Markdown file with a thread. It says where the comment is, and what the code was. An agent can write one with only the commented lines, and the extension writes line numbers and the lines around them too |
+| Title | What a thread is called in the view. Any text that an agent wrote above it, or else the start of the first comment |
 | Guide for agents | The `README.md` in the folder with comments. It says how to answer a comment and how to write a new one |
 | Thread anchor | The commented lines and a few lines around them. Stored with the thread, to show it at the right lines after the code changes |
-| Answered thread | A thread with a comment of the user, whose last comment is from an agent. A thread that an agent started is therefore not answered |
+| Resolved thread | A thread that the user marked as done. Only the user does that, and nothing else changes it, such as a new reply |
+| Thread with a reply | A thread with a comment of the user, whose last comment is from an agent. It gets another icon, but this says nothing about whether it is done |
 | Switch | The review goes to another branch, also because that is checked out. Going between local changes and a review of the same branch is not a switch |
 | Outdated thread | A thread whose commented code is gone. It is shown near the lines that were around it |
 
@@ -199,6 +201,7 @@ The modules that carry the design. The others support them, and are named after 
 - **`commentFile`** (`core/`): the format of a comment file. Refuses a file that it does not understand completely.
 - **`threadAnchor`** (`core/`): finds commented lines again, and moves lines along with edits.
 - **`threadPlacement`** (`review/`): decides in which files of a review a thread is shown, and where.
+- **`threadList`** (`review/`): decides at which file each thread is listed in the view, so that each one is there once.
 - **`commentSummary`** (`review/`): decides what to say to the user about the threads, such as how many there are.
 - **`workspaceDifference`** (`review/`): decides how the workspace differs from the review, and how to say that
   to the user.
@@ -286,7 +289,7 @@ flowchart TD
   add[User adds a comment] --> save[Save the thread in a file, with its anchor]
   save --> change[The file changes, or the review is refreshed]
   change --> listed{Is the file still<br/>in the comparison?}
-  listed -->|no| extra[Only list it in the Comments panel]
+  listed -->|no| extra[List it below the other files]
   listed -->|yes| found{Is the commented<br/>code found?}
   extra --> found
   found -->|yes| move[Show the thread at its new lines]
@@ -301,8 +304,10 @@ flowchart TD
   the commented code.
 - VS Code gets all threads of the review in the view, also those in files that are not open, so that its Comments
   panel lists them. A thread in an unopened file is only listed once.
-- All threads in the repository belong to the review that is shown, and the view counts them all. A thread on a file
-  that the reviewed branch does not have is outdated, and is only in the Comments panel.
+- All threads in the repository belong to the review that is shown, and the view counts and lists them all. Those on
+  files that are not in the comparison are listed at the end.
+- A thread opens in the diff of its file, or in the file itself when that is not changed. When it cannot be shown there,
+  such as when the file does not exist, its comment file opens as text.
 - After a switch while there are threads, the view says that these may be about another branch. The session notices this by
   comparing the branch with the last known one, so a rebase in between is not a switch. A branch that cannot be
   compared, such as one without a base, is one: the lines about comments are also there without a review. The message
@@ -337,7 +342,8 @@ sequenceDiagram
 - An agent can also add a file with a new comment, for example when the user asks it for a first review. The guide in
   the folder says how. Copying the path of the folder creates it when it is missing, so the view also shows the number
   of comments when there are none.
-- The extension does not rewrite the file of an agent when it reads it, but only when the user replies.
+- The extension does not rewrite the file of an agent when it reads it, but only when the user replies or resolves it.
+- The file of a resolved thread says so, so that an agent that reads the whole folder can skip it.
 
 ## State
 
@@ -426,11 +432,13 @@ In the same blocks as the [concepts](#concepts), and two for the view and for lo
 - **One file for each thread.** The user and an agent then rarely change the same file, and a mistake in one file
   does not affect the others.
 - **One folder for all threads.** Its path is always the same, and gives an agent all comments, also those added later.
-- **Delete a thread instead of resolving it.** A resolved comment would be expected to stay somewhere. Comments are
-  reminders for a review that takes minutes. Git has the change itself.
-- **VS Code's Comments panel is the list of comments.** It can already filter and go to a comment. The cost is that
-  VS Code decides what a click opens: the diff when it is the active editor, and otherwise the file itself with the
-  comment in it.
+- **Only the user resolves a thread.** An agent that wrote last can also have asked a question, so that says nothing about
+  whether the comment is done. A new reply does not reopen a thread either: its state is what the user last chose.
+- **Resolve and delete are both there.** Resolving keeps what was said, and deleting cleans up.
+- **List the comments below their files.** The user then sees in one place what changed and what was said about it, and a
+  click always opens the diff. VS Code's Comments panel still has all comments, because it lists what is in the diffs, but
+  the view does not refer to it. The cost is a longer tree when there are many comments.
+- **Any title is fine.** Agents like to write their own, so where the comment is has a line of its own.
 - **Undo instead of asking for confirmation.** Deleting is done often, so a question each time gets in the way. Undo
   puts back the file exactly as it was, for the last time that the user deleted something, and then for the time
   before. Dismissing the message forgets all of these, because it would otherwise come back for the time before.

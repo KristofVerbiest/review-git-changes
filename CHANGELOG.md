@@ -8,6 +8,11 @@ Versions with an odd second number, such as 0.5.2, are pre-releases.
 
 - An AI agent can write new comments, and not only answer yours. Copy the path of the comments with the link icon,
   also when there are no comments yet, and ask your agent for a review. A `README.md` in the folder tells it how.
+- Each comment is listed below its file in the view. Click it to open it in the diff, or use its buttons to copy its path,
+  resolve it or delete it. Comments on files that are not changed are listed at the end.
+- Mark a comment as resolved, in the view or in the diff. Its file says so too, so that an agent can skip it.
+- Go to the next or previous comment that is not resolved, with the arrows above the changed files.
+- A comment of an agent can have any title, which is shown in the view.
 
 ### Changed
 
@@ -15,12 +20,15 @@ Versions with an odd second number, such as 0.5.2, are pre-releases.
   review while there are comments, the view says that they may be about another branch.
 - All comments are stored directly in `.review-git-changes/comments/`, without a folder for each branch.
 - The link icons copy a path as inline code, so that it stands out in a chat.
+- A comment file has the file and lines after `File:`, and no longer in its title.
 
 ### Removed
 
 - Comments that you wrote with an earlier version are no longer shown. Their files stay in
   `.review-git-changes/comments/`.
 - The count of comments on other branches.
+- The count of answered comments. A comment with a reply of an agent has another icon instead.
+- The link from the number of comments to the **Comments** panel.
 
 ## 0.5.6 (pre-release) - 2026-12-28
 
