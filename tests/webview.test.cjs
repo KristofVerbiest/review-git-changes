@@ -692,7 +692,7 @@ const noComments = { type: 'comments', unreadable: [] };
 const allComments = {
   ...noComments,
   review: { text: '3 comments, 1 answered' },
-  others: { text: '2 comments on other branches', details: 'old: 2' },
+  switched: { text: 'You switched to another review.' },
   deleted: { text: '1 comment deleted.', details: 'a.ts-1' },
 };
 
@@ -704,9 +704,10 @@ test('only shows the lines about comments that have something to say', (t) => {
   assert.deepEqual(shown(), []);
 
   page.receive(allComments);
-  assert.deepEqual(shown(), ['review-comments', 'other-comments', 'deleted-comments']);
+  assert.deepEqual(shown(), ['review-comments', 'switched-comments', 'deleted-comments']);
   assert.equal(page.find('#review-comments .comment-text').textContent, '3 comments, 1 answered');
-  assert.equal(page.find('#other-comments .comment-text').title, '2 comments on other branches\nold: 2');
+  assert.equal(page.find('#switched-comments .comment-text').textContent, 'You switched to another review.');
+  assert.equal(page.find('#deleted-comments .comment-text').title, '1 comment deleted.\na.ts-1');
 });
 
 test('the lines about comments open the panel, copy, delete and undo, once for a double click', (t) => {
@@ -716,18 +717,16 @@ test('the lines about comments open the panel, copy, delete and undo, once for a
   page.click('#review-comments .comment-text');
   page.click('#review-comments [title="Copy Path of These Comments"]');
   page.click('#review-comments [title="Delete All"]');
-  page.click('#other-comments .comment-text');
-  page.click('#other-comments [title="Delete All"]');
-  page.click('#other-comments [title="Delete All"]', 2);
+  page.click('#review-comments [title="Delete All"]', 2);
+  page.click('#switched-comments [title="Dismiss"]');
   page.click('#deleted-comments button', 0);
   page.click('#deleted-comments button', 2);
   page.click('#deleted-comments [title="Dismiss"]');
   assert.deepEqual(page.takeSent(), [
     { type: 'showCommentsPanel' },
     { type: 'copyCommentsPath' },
-    { type: 'deleteAll', scope: 'review' },
-    { type: 'showOtherComments' },
-    { type: 'deleteAll', scope: 'others' },
+    { type: 'deleteAll' },
+    { type: 'dismissSwitch' },
     { type: 'undoDelete' },
     { type: 'dismissDeleted' },
   ]);

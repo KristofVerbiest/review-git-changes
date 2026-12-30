@@ -1,20 +1,13 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { getBranchName } from '../git/branchBase';
-import {
-  describeOtherComments,
-  describeDeleted,
-  describeReviewComments,
-  divideThreads,
-  type CommentScope,
-} from '../review/commentSummary';
+import { describeDeleted, describeReviewComments, describeSwitch } from '../review/commentSummary';
 import type { ThreadPlacement } from '../review/threadPlacement';
 import { GitComparisonEngine, type FileChange } from '../git/comparison';
 import { areContentsSupported, areImages } from '../core/diffContent';
 import { getOldName, getRenameAction, hasEdits, splitRename } from '../git/renames';
 import { ReviewCommentController } from './reviewComments';
 import type { LoadedReview, ReviewDocuments } from './reviewDocuments';
-import type { CommentThread } from '../core/commentFile';
 import { commentFolder, type CommentFiles } from '../storage/commentFiles';
 import type { ReviewTarget } from '../storage/reviewIdentity';
 import type { ReviewStorage } from '../storage/reviewStorage';
@@ -182,14 +175,17 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
       case 'showCommentsPanel':
         await vscode.commands.executeCommand('workbench.action.focusCommentsPanel');
         return;
-      case 'showOtherComments':
-        await this.comments.showFiles(this.rootPath, this.getThreads(session, 'others'));
-        return;
       case 'copyCommentsPath':
-        await this.comments.copyPaths(this.rootPath, this.getThreads(session, 'review'));
+        await this.comments.copyFolderPath(this.rootPath);
         return;
       case 'deleteAll':
-        await this.deleteAll(session, message.scope);
+        await this.comments.remove(
+          this.rootPath,
+          this.commentFiles.getThreads(this.rootPath).map(({ id }) => id),
+        );
+        return;
+      case 'dismissSwitch':
+        session.dismissSwitch();
         return;
       case 'undoDelete':
         await this.comments.undoRemove(this.rootPath);
@@ -631,40 +627,12 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     void this.session?.commentsChanged();
   }
 
-  /** Deletes the comments that a line in the view is about. */
-  private async deleteAll(session: ReviewSession, scope: CommentScope): Promise<void> {
-    const threads = this.getThreads(session, scope);
-    await this.comments.remove(this.rootPath, threads.map(({ id }) => id));
-  }
-
-  /** Returns the threads that a line in the view is about. */
-  private getThreads(session: ReviewSession, scope: CommentScope): readonly CommentThread[] {
-    const { review } = session.state;
-    if (!review) {
-      throw new Error('Review is still loading');
-    }
-    return this.divideThreads(review, this.documents.placeThreads(review))[scope];
-  }
-
-  private divideThreads(
-    review: Review,
-    placements: ReadonlyMap<FileChange, readonly ThreadPlacement[]>,
-  ): Record<CommentScope, readonly CommentThread[]> {
-    const shown = new Set([...placements.values()].flat().map(({ thread }) => thread.id));
-    const threads = this.commentFiles.getThreads(review.repositoryPath);
-    return divideThreads(threads, review.commentBranches, shown);
-  }
-
-  private describeComments(
-    review: Review | undefined,
-    placements: ReadonlyMap<FileChange, readonly ThreadPlacement[]> = new Map(),
-  ): ViewComments {
-    // Without a review, it is not known which comments belong to it.
-    const threads = review && this.divideThreads(review, placements);
+  private describeComments(): ViewComments {
     return {
       type: 'comments',
-      review: threads && describeReviewComments(threads.review),
-      others: threads && describeOtherComments(threads.others),
+      // Also without a review, such as for a branch without a base.
+      review: describeReviewComments(this.commentFiles.getThreads(this.rootPath)),
+      switched: this.session?.hasSwitchedWithComments ? describeSwitch() : undefined,
       unreadable: this.commentFiles.getUnreadable(this.rootPath).map((unreadablePath) => ({
         path: unreadablePath,
         name: path.posix.basename(unreadablePath),
@@ -700,7 +668,7 @@ export class ChangeReviewViewProvider implements vscode.WebviewViewProvider, vsc
     }
     const review = state?.review;
     const placements = review && this.documents.placeThreads(review);
-    this.post(this.describeComments(review, placements));
+    this.post(this.describeComments());
     this.post({
       type: 'nodes',
       nodes: review && placements ? this.serializeReview(review, placements) : [],

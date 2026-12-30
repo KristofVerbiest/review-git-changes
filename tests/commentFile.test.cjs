@@ -16,7 +16,6 @@ const you = (body) => ({ author: 'You', body });
 const agent = (body) => ({ author: 'Agent', body });
 const createFile = (changes = {}) => ({
   path: 'src/cart/cart.ts',
-  branch: 'feature/discounts',
   side: 'after',
   startLine: 2,
   anchor: createAnchor(code, 2, 2),
@@ -29,8 +28,6 @@ const roundTrip = (file) => parseCommentFile(formatCommentFile(file));
 
 test('writes a file that explains itself to an agent', () => {
   assert.equal(formatCommentFile(createFile()), `# src/cart/cart.ts:3
-
-Review: branch feature/discounts
 
 \`\`\`
   1 | export class Cart {
@@ -57,7 +54,6 @@ test('reads back what it wrote', () => {
     {},
     { comments: [you('Why?'), agent('Because.\n\nReally.'), you('Fine')] },
     { side: 'before' },
-    { branch: 'refs/remotes/origin/feature/discounts' },
     { path: 'docs/a file: 12.md' },
     { startLine: 97, anchor: createAnchor(manyLines, 97, 99) },
     { startLine: 0, anchor: createAnchor(code, 0, 5) },
@@ -66,21 +62,16 @@ test('reads back what it wrote', () => {
   ]) {
     assert.deepEqual(roundTrip(createFile(changes)), createFile(changes));
   }
-  const { branch, ...withoutBranch } = createFile();
-  assert.deepEqual(roundTrip(withoutBranch), withoutBranch);
 });
 
 test('says what a person or an agent needs to know about the code', () => {
   const text = formatCommentFile(createFile({
     side: 'before',
-    branch: 'refs/remotes/origin/feature',
     startLine: 1,
     anchor: createAnchor(code, 1, 2),
   }));
   assert.match(text, /^# src\/cart\/cart\.ts:2-3$/m);
-  assert.match(text, /^Review: remote branch origin\/feature$/m);
-  assert.match(text, /^Side: before the change$/m);
-  assert.match(formatCommentFile({ ...createFile(), branch: undefined }), /^Review: local changes$/m);
+  assert.match(text, /\n\nSide: before the change\n\n```\n/);
 });
 
 test('reads a reply, wherever the agent writes it', () => {
@@ -135,9 +126,8 @@ test('refuses a file that it does not understand completely', () => {
     text.replace('# src/cart/cart.ts:3', '# Comment'),
     ...['../cart.ts', '/cart.ts', 'src/../../cart.ts', 'C:/cart.ts', '..\\cart.ts']
       .map((outside) => text.replace('src/cart/cart.ts', () => outside)),
-    text.replace('Review: branch feature/discounts', ''),
-    text.replace('Review: branch feature/discounts', '$&\nStatus: fixed'),
-    text.replace('Review: branch feature/discounts', '$&\nSide: before the change\nStatus: fixed'),
+    text.replace('cart.ts:3', '$&\n\nReview: branch main'),
+    text.replace('cart.ts:3', '$&\n\nSide: before the change\nStatus: fixed'),
     text.replaceAll('```', ''),
     text.replace('> 3 |', '  3 |'),
     text.replace('  2 |   total', 'total'),

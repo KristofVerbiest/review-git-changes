@@ -67,9 +67,10 @@ export function getWebviewHtml(
       <button class="icon-button" type="button" title="Copy Path of These Comments" aria-label="Copy Path of These Comments"><span class="codicon codicon-link" aria-hidden="true"></span></button>
       <button class="icon-button" type="button" title="Delete All" aria-label="Delete All"><span class="codicon codicon-trash" aria-hidden="true"></span></button>
     </div>
-    <div id="other-comments" hidden>
-      <button class="comment-text" type="button"></button>
-      <button class="icon-button" type="button" title="Delete All" aria-label="Delete all on other branches"><span class="codicon codicon-trash" aria-hidden="true"></span></button>
+    <div id="switched-comments" hidden>
+      <span class="codicon codicon-info" aria-hidden="true"></span>
+      <span class="comment-text"></span>
+      <button class="icon-button" type="button" title="Dismiss" aria-label="Dismiss the message about another review"><span class="codicon codicon-check" aria-hidden="true"></span></button>
     </div>
     <div id="unreadable-comments" hidden></div>
     <div id="deleted-comments" hidden>

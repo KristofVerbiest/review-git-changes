@@ -172,8 +172,6 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
       const change = changes.get(getDocumentId(document));
       if (change) {
         this.updateContent(document, review.contents.get(change));
-        // Another branch can be checked out since the document was opened.
-        this.allowComments(document, review);
       }
     }
     this.showComments(review.key);
@@ -211,7 +209,6 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     const placements = placeThreads(
       this.commentFiles.getThreads(review.repositoryPath),
       current,
-      review.commentBranches,
     );
     return new Map(changes.flatMap((change, index) => {
       const threads = placements.get(current[index]);
@@ -347,18 +344,13 @@ export class ReviewDocuments implements vscode.FileSystemProvider, vscode.Dispos
     this.documents.set(uri.toString(), document);
     this.listed.delete(uri.toString());
     this.updateContent(document, review.contents.get(change));
-    this.allowComments(document, review);
-    return uri;
-  }
-
-  private allowComments({ uri, path: filePath, side }: ReviewDocument, review: Review): void {
     this.comments.attach(uri, {
       repositoryPath: review.repositoryPath,
-      branch: review.branch,
-      path: filePath,
+      path: change.path,
       side,
       getText: () => this.getText(uri),
     });
+    return uri;
   }
 
   private updateContent(document: ReviewDocument, contents: FileContents | undefined): void {

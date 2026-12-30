@@ -65,12 +65,16 @@ select, #target-branch { box-sizing: border-box; min-width: 0; color: var(--vsco
 #comments > div { display: flex; align-items: center; gap: 2px; min-height: 22px; }
 #comments > [hidden] { display: none; }
 .comment-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#review-comments .comment-text, #other-comments .comment-text { flex: 1; }
+#review-comments .comment-text, #switched-comments .comment-text { flex: 1; }
 button.comment-text { height: 22px; padding: 0; text-align: left; color: inherit; background: transparent; border: 0; font: inherit; cursor: pointer; }
 button.comment-text:hover { text-decoration: underline; }
 button.comment-text:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-#other-comments, #deleted-comments { color: var(--vscode-descriptionForeground); }
-#comments > #deleted-comments { gap: 6px; }
+#switched-comments, #deleted-comments { color: var(--vscode-descriptionForeground); }
+#comments > #deleted-comments, #comments > #switched-comments { gap: 6px; }
+/* A sentence that has to be read completely, so it can need several lines. */
+#comments > #switched-comments { align-items: flex-start; line-height: 22px; }
+#switched-comments .comment-text { white-space: normal; overflow-wrap: anywhere; }
+#switched-comments > .codicon { flex: 0 0 auto; font-size: 16px; line-height: 22px; }
 #deleted-comments .icon-button { margin-left: auto; }
 /* Names every file, so it can need several lines. */
 #comments > #unreadable-comments:not([hidden]) { display: block; line-height: 22px; overflow-wrap: anywhere; color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }

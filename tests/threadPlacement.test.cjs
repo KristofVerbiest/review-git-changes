@@ -41,22 +41,20 @@ function file(stagingState, text, overrides = {}) {
 
 function thread(overrides = {}) {
   return {
-    id: '1', path: 'a.txt', branch: 'main', side: 'after', startLine: 0,
+    id: '1', path: 'a.txt', side: 'after', startLine: 0,
     anchor: createAnchor(['commented line'], 0, 0), comments: [], ...overrides,
   };
 }
 
-const place = (threads, files) => placeThreads(threads, files, new Set(['main']));
-
 test('places a thread in the staged and unstaged files that have the code', () => {
   const staged = file('staged', 'commented line');
   const unstaged = file('unstaged', 'first\r\ncommented line');
-  const placements = place([thread()], [staged, unstaged]);
+  const placements = placeThreads([thread()], [staged, unstaged]);
   assert.equal(placements.get(staged)[0].startLine, 0);
   assert.equal(placements.get(unstaged)[0].startLine, 1);
 
   const removed = file('unstaged', 'something else');
-  const next = place([thread()], [staged, removed]);
+  const next = placeThreads([thread()], [staged, removed]);
   assert.equal(next.get(staged)[0].outdated, false);
   assert.equal(next.has(removed), false);
 });
@@ -64,7 +62,7 @@ test('places a thread in the staged and unstaged files that have the code', () =
 test('shows an outdated thread once, in the newest version', () => {
   const staged = file('staged', 'one');
   const unstaged = file('unstaged', 'two');
-  const placements = place([thread()], [staged, unstaged]);
+  const placements = placeThreads([thread()], [staged, unstaged]);
   assert.equal(placements.has(staged), false);
   assert.equal(placements.get(unstaged)[0].outdated, true);
 });
@@ -73,13 +71,13 @@ test('follows a renamed file, but not a copied one', () => {
   const change = { path: 'b.txt', previousPath: 'a.txt' };
   const renamed = file(undefined, 'commented line', { ...change, status: 'renamed' });
   const copied = file(undefined, 'commented line', { ...change, status: 'copied' });
-  assert.equal(place([thread()], [renamed]).get(renamed).length, 1);
-  assert.equal(place([thread()], [copied]).size, 0);
+  assert.equal(placeThreads([thread()], [renamed]).get(renamed).length, 1);
+  assert.equal(placeThreads([thread()], [copied]).size, 0);
 });
 
 test('keeps the lines of a comment on a file that cannot be read', () => {
   const damaged = file('unstaged', '', { afterContent: undefined, problem: 'Damaged' });
-  const [placement] = place([thread({ startLine: 4, anchor: createAnchor(['one', 'two'], 0, 1) })], [damaged]).get(damaged);
+  const [placement] = placeThreads([thread({ startLine: 4, anchor: createAnchor(['one', 'two'], 0, 1) })], [damaged]).get(damaged);
   assert.deepEqual([placement.startLine, placement.endLine, placement.outdated], [4, 5, false]);
 });
 
@@ -88,19 +86,10 @@ test('keeps comments of a staged rename when the file is renamed again', () => {
     path: 'c.txt', previousPath: 'a.txt', stagedPath: 'b.txt', status: 'renamed',
   });
   const staged = thread({ path: 'b.txt' });
-  assert.equal(place([staged], [renamed]).get(renamed).length, 1);
-});
-
-test('shows a comment of another branch only where its code is', () => {
-  const other = thread({ branch: 'other' });
-  const same = file('unstaged', 'first\ncommented line');
-  assert.equal(place([other], [same]).get(same)[0].startLine, 1);
-  assert.equal(place([other], [file('unstaged', 'something else')]).size, 0);
-  assert.equal(place([other], [file('unstaged', '', { problem: 'Damaged' })]).size, 0);
-  assert.equal(place([other], [file('unstaged', 'commented line', { isUnknown: true })]).size, 0);
+  assert.equal(placeThreads([staged], [renamed]).get(renamed).length, 1);
 });
 
 test('does not call a comment outdated before its file is loaded', () => {
   const unknown = file('unstaged', '', { afterContent: undefined, isUnknown: true });
-  assert.equal(place([thread()], [unknown]).get(unknown)[0].outdated, false);
+  assert.equal(placeThreads([thread()], [unknown]).get(unknown)[0].outdated, false);
 });

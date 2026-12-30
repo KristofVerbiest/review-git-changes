@@ -521,26 +521,26 @@ test('a disposed session ignores late results and does not block waiting', async
   assert.equal(states.length, 0);
 });
 
-const createThread = (path, branch) => ({
-  id: path, path, branch, side: 'after', startLine: 0, anchor: { lines: ['b'], before: [], after: [] },
+const createThread = (path) => ({
+  id: path, path, side: 'after', startLine: 0, anchor: { lines: ['b'], before: [], after: [] },
   comments: [{ author: 'You', body: 'Hi' }],
 });
 
-test('lists the files with comments that belong to the review', async () => {
+test('lists the files with comments that are not changed, in every review', async () => {
   const { session, threads } = createSession();
   await session.select({});
   const commentedPaths = () => session.state.review.commentedFiles.map(({ path }) => path);
 
-  threads.push(createThread('main.txt', 'main'), createThread('local.txt', 'feature'));
+  threads.push(createThread('local.txt'));
   await session.commentsChanged();
   assert.deepEqual(commentedPaths(), []);
 
-  threads.push(createThread('feature.txt', 'feature'), createThread('detached.txt', undefined));
+  threads.push(createThread('b.txt'), createThread('a.txt'));
   await session.commentsChanged();
-  assert.deepEqual(commentedPaths(), ['detached.txt', 'feature.txt']);
+  assert.deepEqual(commentedPaths(), ['a.txt', 'b.txt']);
 
   await session.select({ mode: 'branch', targetBranch: 'main' });
-  assert.deepEqual(commentedPaths(), ['main.txt']);
+  assert.deepEqual(commentedPaths(), ['a.txt', 'b.txt', 'local.txt']);
 });
 
 test('loads the contents of a changed file when it gets a comment', async () => {
@@ -550,22 +550,56 @@ test('loads the contents of a changed file when it gets a comment', async () => 
   assert.equal(review.contents.size, 0);
 
   states.length = 0;
-  threads.push(createThread('local.txt', 'other'));
+  threads.push(createThread('local.txt'));
   await session.commentsChanged();
   assert.equal(review.contents.size, 1);
   assert.equal(states.length, 1);
 });
 
-test('comments stay with the branch during a rebase', async () => {
-  const { engine, session } = createSession();
+test('notices a switch to another branch while there are comments, until it is dismissed', async () => {
+  const { engine, session, states, threads } = createSession();
   await session.select({});
-  assert.equal(session.state.review.branch, 'feature');
+  await session.select({ mode: 'branch', targetBranch: 'main' });
+  threads.push(createThread('a.txt'));
+  await session.commentsChanged();
+  assert.equal(session.hasSwitchedWithComments, false, 'there were no comments yet');
 
-  engine.getCurrentBranch = async () => undefined;
+  await session.select({ targetBranch: 'feature' });
+  assert.equal(session.hasSwitchedWithComments, true);
   await session.refresh();
-  const { branch, commentBranches } = session.state.review;
-  assert.equal(branch, undefined);
-  assert.deepEqual([...commentBranches], [undefined, 'feature']);
+  assert.equal(session.hasSwitchedWithComments, true);
+  states.length = 0;
+  session.dismissSwitch();
+  assert.equal(session.hasSwitchedWithComments, false);
+  assert.equal(states.length, 1);
+
+  // The local changes are those of the active branch.
+  await session.select({ mode: 'local' });
+  await session.select({ mode: 'branch' });
+  assert.equal(session.hasSwitchedWithComments, false);
+
+  engine.getCurrentBranch = async () => 'main';
+  await session.refresh();
+  assert.equal(session.hasSwitchedWithComments, true, 'the review follows a checkout');
+
+  threads.length = 0;
+  await session.commentsChanged();
+  assert.equal(session.hasSwitchedWithComments, false);
+});
+
+test('a rebase is not a switch, but another branch after it is', async () => {
+  const { engine, session, threads } = createSession();
+  threads.push(createThread('a.txt'));
+  await session.select({});
+  const checkOut = async (branch) => {
+    engine.getCurrentBranch = async () => branch;
+    await session.refresh();
+    return session.hasSwitchedWithComments;
+  };
+  assert.equal(await checkOut(undefined), false);
+  assert.equal(await checkOut('feature'), false);
+  await checkOut(undefined);
+  assert.equal(await checkOut('main'), true);
 });
 
 const groupRule = (name, ...include) => ({ name, include, exclude: [], collapsed: false });

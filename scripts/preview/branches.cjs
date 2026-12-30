@@ -52,7 +52,7 @@ const uncommitted = {
 const allComments = {
   type: 'comments',
   review: { text: '12 comments, 10 answered' },
-  others: { text: '3 comments on other branches', details: 'old: 3\nShow the files' },
+  switched: { text: 'You switched to another review. The comments may be out of context.' },
   unreadable: ['cart.ts-17.md', 'calculateShippingCostsForInternationalOrders.ts-1234.md']
     .map((name) => ({ path: name, name, canOpen: true })),
   deleted: { text: '2 comments deleted.', details: 'cart.ts-1\ncart.ts-2' },

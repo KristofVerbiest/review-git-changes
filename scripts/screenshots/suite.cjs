@@ -51,7 +51,7 @@ const pictures = {
     await waitFor('the comment is counted', () =>
       user('evaluateInView', `Boolean(${row('cart.ts')}.querySelector('.comment-count'))`));
     const folder = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, '.review-git-changes', 'comments');
-    const commentFile = path.join(folder, readdirSync(folder, { recursive: true }).find((name) => name.endsWith('.md')));
+    const commentFile = path.join(folder, readdirSync(folder).find((name) => name.endsWith('.md')));
     writeFileSync(commentFile, readFileSync(commentFile, 'utf8').replace(/<!--.*-->/, reply));
     await waitFor('the reply is shown', () => user('evaluateInWindow',
       `document.querySelectorAll('.review-widget .review-comment').length === 2`));

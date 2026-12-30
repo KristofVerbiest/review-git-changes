@@ -11,11 +11,6 @@ export interface WrittenComment {
 /** What the file of a comment thread says. */
 export interface CommentFile {
   readonly path: string;
-  /**
-   * The branch with the commented code: a local one, or the full name of a remote one, such as
-   * `refs/remotes/origin/feature`. For local changes it is the active branch, if there is one.
-   */
-  readonly branch?: string;
   readonly side: 'before' | 'after';
   /** The first commented line, counted from 0. The anchor says how many lines there are. */
   readonly startLine: number;
@@ -30,10 +25,6 @@ export interface CommentThread extends CommentFile {
 
 const replyHint = '<!-- Write your reply here. Leave the rest of this file as it is, and do not delete it. -->';
 const beforeSide = 'Side: before the change';
-const noBranch = 'Review: local changes';
-const localBranchPrefix = 'Review: branch ';
-const remoteBranchPrefix = 'Review: remote branch ';
-const remoteRefPrefix = 'refs/remotes/';
 const codeFence = '```';
 
 /** Returns the text of a comment file. It ends with an empty place for the reply of an agent. */
@@ -44,9 +35,7 @@ export function formatCommentFile(file: CommentFile): string {
   return [
     `# ${file.path}:${lineRange}`,
     '',
-    formatBranch(file.branch),
-    ...file.side === 'before' ? [beforeSide] : [],
-    '',
+    ...file.side === 'before' ? [beforeSide, ''] : [],
     codeFence,
     ...formatCode(anchor, startLine),
     codeFence,
@@ -70,16 +59,15 @@ export function parseCommentFile(text: string): CommentFile | undefined {
   if (codeStart < 0 || codeEnd < 0) {
     return undefined;
   }
-  const [title, review, side, ...unknown] = lines.slice(0, codeStart).filter((line) => line.trim());
+  const [title, side, ...unknown] = lines.slice(0, codeStart).filter((line) => line.trim());
   const path = title?.match(/^# (.+):\d+(?:-\d+)?$/)?.[1];
-  const branch = parseBranch(review);
   const code = parseCode(lines.slice(codeStart + 1, codeEnd));
   const comments = parseComments(lines.slice(codeEnd + 1));
-  if (!path || !isInRepository(path) || !branch || !code || !comments || unknown.length > 0
+  if (!path || !isInRepository(path) || !code || !comments || unknown.length > 0
     || (side !== undefined && side !== beforeSide)) {
     return undefined;
   }
-  return { path, ...branch, side: side ? 'before' : 'after', ...code, comments };
+  return { path, side: side ? 'before' : 'after', ...code, comments };
 }
 
 /** Returns the last commented line, counted from 0. */
@@ -96,27 +84,6 @@ export function getLastUserCommentIndex(comments: readonly WrittenComment[]): nu
 function isInRepository(filePath: string): boolean {
   return !/^[a-z]:/i.test(filePath)
     && filePath.split(/[\\/]/).every((part) => part !== '' && part !== '.' && part !== '..');
-}
-
-function formatBranch(branch: string | undefined): string {
-  if (branch === undefined) {
-    return noBranch;
-  }
-  return branch.startsWith(remoteRefPrefix)
-    ? `${remoteBranchPrefix}${branch.slice(remoteRefPrefix.length)}`
-    : `${localBranchPrefix}${branch}`;
-}
-
-function parseBranch(line: string | undefined): Pick<CommentFile, 'branch'> | undefined {
-  if (line === noBranch) {
-    return {};
-  }
-  if (line?.startsWith(remoteBranchPrefix)) {
-    return { branch: `${remoteRefPrefix}${line.slice(remoteBranchPrefix.length)}` };
-  }
-  return line?.startsWith(localBranchPrefix)
-    ? { branch: line.slice(localBranchPrefix.length) }
-    : undefined;
 }
 
 /** Shows the code with line numbers, and a mark before the commented lines. */

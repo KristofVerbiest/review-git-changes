@@ -26,7 +26,7 @@ const invalidViewConfig = /** @type {HTMLElement} */ (document.getElementById('i
 const workspaceNotice = /** @type {HTMLElement} */ (document.getElementById('workspace-notice'));
 const comments = /** @type {HTMLElement} */ (document.getElementById('comments'));
 const reviewComments = /** @type {HTMLElement} */ (document.getElementById('review-comments'));
-const otherComments = /** @type {HTMLElement} */ (document.getElementById('other-comments'));
+const switchedComments = /** @type {HTMLElement} */ (document.getElementById('switched-comments'));
 const unreadableComments = /** @type {HTMLElement} */ (document.getElementById('unreadable-comments'));
 const deletedComments = /** @type {HTMLElement} */ (document.getElementById('deleted-comments'));
 const status = /** @type {HTMLElement} */ (document.getElementById('status'));
@@ -1019,10 +1019,10 @@ workspaceNotice.querySelector('button')?.addEventListener('click', () => {
 });
 
 /** @param {ViewComments} message */
-function showComments({ review, others, unreadable, deleted }) {
+function showComments({ review, switched, unreadable, deleted }) {
   const focused = comments.contains(document.activeElement) ? document.activeElement : null;
   showCommentLine(reviewComments, review);
-  showCommentLine(otherComments, others);
+  showCommentLine(switchedComments, switched);
   showCommentLine(deletedComments, deleted);
   unreadableComments.hidden = unreadable.length === 0;
   unreadableComments.replaceChildren('⚠ Could not read ', ...unreadable.flatMap(({ path, name, canOpen }, index) => {
@@ -1069,8 +1069,8 @@ function handleCommentButtons(line, messages) {
   }));
 }
 
-handleCommentButtons(reviewComments, [{ type: 'showCommentsPanel' }, { type: 'copyCommentsPath' }, { type: 'deleteAll', scope: 'review' }]);
-handleCommentButtons(otherComments, [{ type: 'showOtherComments' }, { type: 'deleteAll', scope: 'others' }]);
+handleCommentButtons(reviewComments, [{ type: 'showCommentsPanel' }, { type: 'copyCommentsPath' }, { type: 'deleteAll' }]);
+handleCommentButtons(switchedComments, [{ type: 'dismissSwitch' }]);
 handleCommentButtons(deletedComments, [{ type: 'undoDelete' }, { type: 'dismissDeleted' }]);
 
 window.addEventListener('message', (event) => {

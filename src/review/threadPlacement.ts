@@ -9,9 +9,6 @@ type LoadedFile = FileChange & FileContents & {
   readonly isUnknown?: boolean;
 };
 
-/** The branches whose comments belong to a review. Undefined stands for comments without a branch. */
-export type CommentBranches = ReadonlySet<string | undefined>;
-
 /** Where a comment thread is shown now. This is never stored. */
 export interface ThreadPlacement {
   readonly thread: CommentThread;
@@ -33,12 +30,11 @@ export function isThreadOnFile(
 /**
  * Places threads in the files of a review. A file can be listed twice, with staged and
  * unstaged changes. A thread is placed in each one that has the commented code. When none does,
- * it is placed in one of them as outdated, but only if it belongs to the branch of the review.
+ * it is placed in one of them as outdated.
  */
 export function placeThreads(
   threads: readonly CommentThread[],
   files: readonly LoadedFile[],
-  branches: CommentBranches,
 ): Map<FileChange, ThreadPlacement[]> {
   const linesByContent = new Map<Buffer | undefined, readonly string[]>();
   const getLines = (content: Buffer | undefined): readonly string[] => {
@@ -52,12 +48,11 @@ export function placeThreads(
 
   const placements = new Map<FileChange, ThreadPlacement[]>();
   for (const thread of threads) {
-    const isOwn = branches.has(thread.branch);
     const candidates = files
-      .filter((file) => isThreadOnFile(thread, file) && (isOwn || !isUnknown(file)))
+      .filter((file) => isThreadOnFile(thread, file))
       .map((file) => ({ file, placement: placeThread(thread, file, getLines) }));
     let shown = candidates.filter(({ placement }) => !placement.outdated);
-    if (shown.length === 0 && isOwn && candidates.length > 0) {
+    if (shown.length === 0 && candidates.length > 0) {
       // The staged version is the older one.
       shown = [candidates.find(({ file }) => file.stagingState !== 'staged') ?? candidates[0]];
     }

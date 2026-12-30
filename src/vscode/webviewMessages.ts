@@ -1,7 +1,7 @@
 import type { BranchSummary } from '../git/branchBase';
 import type { ComparisonMode, FileChangeStatus, StagingState } from '../git/comparison';
 import type { getRenameAction, splitRename } from '../git/renames';
-import type { CommentLine, CommentScope } from '../review/commentSummary';
+import type { CommentLine } from '../review/commentSummary';
 import type { ReviewOptions, ReviewSessionState } from '../review/reviewSession';
 import type { WorkspaceNotice } from '../review/workspaceDifference';
 import type { ReviewTarget } from '../storage/reviewIdentity';
@@ -47,10 +47,10 @@ export interface ViewStatus {
 /** The lines about comments. Each one is only there when there is something to say. */
 export interface ViewComments {
   readonly type: 'comments';
-  /** The comments of the review. */
+  /** The comments in the repository, which all belong to the review. */
   readonly review?: CommentLine;
-  /** The comments that are not in the review. */
-  readonly others?: CommentLine;
+  /** Says that the review switched to another branch while there were comments. */
+  readonly switched?: CommentLine;
   /** What could not be read, with paths in the repository. */
   readonly unreadable: readonly {
     readonly path: string;
@@ -97,10 +97,10 @@ export type WebviewMessage =
   | { readonly type: 'openViewConfig'; readonly name: string }
   | { readonly type: 'createViewConfig' }
   | { readonly type: 'showCommentsPanel' }
-  /** Shows where the files of the comments on other branches are. */
-  | { readonly type: 'showOtherComments' }
   | { readonly type: 'copyCommentsPath' }
-  | { readonly type: 'deleteAll'; readonly scope: CommentScope }
+  | { readonly type: 'deleteAll' }
+  /** Hides the line about switching to another review. */
+  | { readonly type: 'dismissSwitch' }
   | { readonly type: 'undoDelete' }
   /** Hides the line about deleted comments, which can then no longer be undone. */
   | { readonly type: 'dismissDeleted' }

@@ -158,25 +158,21 @@ const tests = {
     await waitFor('the groups follow the file', async () => await groups() === 'Source');
   },
 
-  async 'the line about comments on other branches shows their files in the Explorer'() {
-    const folder = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, '.review-git-changes', 'comments', 'elsewhere');
+  async 'the count of comments follows files that are added and deleted outside VS Code'() {
     const source = findCommentFile();
-    const text = readFileSync(source, 'utf8')
-      .replace(/^Review: .*$/m, 'Review: branch elsewhere')
-      .replace(/^# [^:]+/, '# src/gone.txt');
-    mkdirSync(folder);
-    writeFileSync(path.join(folder, 'gone.txt-1.md'), text);
-    await waitFor('the comment is counted', () => user('evaluateInView',
-      `Boolean(view.querySelector('#other-comments:not([hidden])'))`));
-    await user('evaluateInView', `view.querySelector('#other-comments button.comment-text').click() ?? true`);
-    await waitFor('the folder is selected', () => user('evaluateInWindow',
-      `Boolean([...document.querySelectorAll('.explorer-folders-view .monaco-list-row.selected')].find((row) => row.textContent.includes('elsewhere')))`));
+    const text = readFileSync(source, 'utf8');
+    const folder = path.dirname(source);
+    const shows = (count) => () => user('evaluateInView',
+      `view.querySelector('#review-comments:not([hidden]) .comment-text')?.textContent.startsWith('${count}') ?? ${!count}`);
+    writeFileSync(path.join(folder, 'gone.txt-1.md'), text.replace(/^# [^:]+/, '# src/gone.txt'));
+    await waitFor('the comment on a file that does not exist is counted', shows('2 comments'));
 
     // Deleting the folder is noticed too.
     rmSync(folder, { recursive: true });
-    await vscode.commands.executeCommand('reviewGitChanges.changes.focus');
-    await waitFor('the comment is no longer counted', () => user('evaluateInView',
-      `Boolean(view.querySelector('#other-comments[hidden]'))`));
+    await waitFor('no comments are counted', shows(''));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(source, text);
+    await waitFor('the first comment is counted again', shows('1 comment,'));
   },
 
   async 'the review follows a checkout'() {
@@ -195,6 +191,9 @@ const tests = {
     await waitFor('the active branch is shown', shows('main'));
     await checkOut('-c', 'another');
     await waitFor('the new branch is shown', shows('another'));
+    await waitFor('the comments may be out of context', () => user('evaluateInView', `Boolean(view.querySelector('#switched-comments:not([hidden])'))`));
+    await user('evaluateInView', `view.querySelector('#switched-comments button').click() ?? true`);
+    await waitFor('that is dismissed', () => user('evaluateInView', `view.querySelector('#switched-comments').hidden`));
     await waitFor('the uncommitted changes are mentioned', () => user('evaluateInView', `(() => {
       const notice = view.querySelector('#workspace-notice');
       return !notice.hidden && notice.textContent.includes('Uncommitted') && !notice.querySelector('button').hidden;
@@ -244,7 +243,7 @@ const tests = {
 /** Returns the path of the only comment, or undefined when there is none yet. */
 function findCommentFile() {
   const folder = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, '.review-git-changes', 'comments');
-  const name = existsSync(folder) && readdirSync(folder, { recursive: true }).find((file) => file.endsWith('.md'));
+  const name = existsSync(folder) && readdirSync(folder).find((file) => file.endsWith('.md'));
   return name ? path.join(folder, name) : undefined;
 }
 
