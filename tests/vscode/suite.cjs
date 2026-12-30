@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process');
 const { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const vscode = require('vscode');
-const { choose, openCommentBox, runSteps, user, waitFor, waitForComment } = require('./client.cjs');
+const { choose, openCommentBox, runSteps, submitComment, user, waitFor, waitForComment } = require('./client.cjs');
 
 const extensionId = 'kristofverbiest.review-git-changes';
 const row = `view.querySelector('.file-row[data-tree-key$="src/a.txt"]')`;
@@ -74,7 +74,7 @@ const tests = {
     await user('pressEnter');
     await user('typeText', 'Second');
     await waitForComment('First\nSecond');
-    await user('pressCtrlEnter');
+    await submitComment();
     const file = await waitFor('the comment is stored', findCommentFile);
     assert.match(readFileSync(file, 'utf8'), /^File: src\/a\.txt:2\n[^]*\n## You\n\nFirst\nSecond\n\n## Agent\n/);
     await waitFor('the comment is below its file', () =>

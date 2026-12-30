@@ -53,6 +53,14 @@ async function waitForComment(text) {
     await user('getFocusedComment') === text);
 }
 
+/** Submits the new comment that has the focus, with the keyboard. */
+async function submitComment() {
+  // VS Code enables the button a moment after the text changed, and ignores the shortcut until then.
+  await waitFor('the comment can be submitted', () => user('evaluateInWindow',
+    `Boolean(document.querySelector('.review-widget .form-actions .monaco-button:not(.disabled)'))`));
+  await user('pressCtrlEnter');
+}
+
 async function waitFor(description, check) {
   const deadline = Date.now() + 20_000;
   let lastError;
@@ -97,4 +105,4 @@ async function captureFailure(name) {
   }
 }
 
-module.exports = { choose, collapseOtherViews, openCommentBox, runSteps, user, waitFor, waitForComment };
+module.exports = { choose, collapseOtherViews, openCommentBox, runSteps, submitComment, user, waitFor, waitForComment };
