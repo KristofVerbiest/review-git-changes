@@ -2,6 +2,7 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import {
   getLastUserCommentIndex,
+  type CommentAuthor,
   type CommentFile,
   type CommentThread,
   type WrittenComment,
@@ -35,6 +36,7 @@ export class ReviewCommentController implements vscode.Disposable {
   constructor(
     private readonly files: CommentFiles,
     private readonly controller: vscode.CommentController,
+    private readonly extensionUri: vscode.Uri,
     private readonly onDidChange: () => void,
   ) {
     controller.options = { prompt: 'Add a comment' };
@@ -332,7 +334,7 @@ export class ReviewCommentController implements vscode.Disposable {
         index,
         // Agents write Markdown. The user sees exactly what they typed.
         body: author === 'Agent' ? new vscode.MarkdownString(body) : body,
-        author: { name: author },
+        author: { name: author, iconPath: this.getAuthorIcon(author) },
         mode: vscode.CommentMode.Preview,
         contextValue: index === editableIndex ? 'editable' : undefined,
       };
@@ -350,6 +352,11 @@ export class ReviewCommentController implements vscode.Disposable {
     thread.state = state;
     thread.contextValue = resolved ? 'resolved' : 'unresolved';
     this.shownComments.set(thread, getShownState(stored));
+  }
+
+  /** The view shows the same icons, see review.css. */
+  private getAuthorIcon(author: CommentAuthor): vscode.Uri {
+    return vscode.Uri.joinPath(this.extensionUri, 'media', `author-${author.toLowerCase()}.svg`);
   }
 
   private getLiveThreads(reference: ThreadReference): vscode.CommentThread[] {

@@ -19,7 +19,7 @@ function file(path, properties = {}) {
 }
 
 function thread(title, path, line, properties = {}) {
-  return { id: `${path}-${line}`, title, path, line, resolved: false, outdated: false, hasReply: false, ...properties };
+  return { id: `${path}-${line}`, title, path, line, resolved: false, outdated: false, lastAuthor: 'You', ...properties };
 }
 
 function directory(path, ...children) {
@@ -39,7 +39,7 @@ const nodes = [
           file('src/features/nested/discount.ts', {
             addedLines: 36, removedLines: 4,
             threads: [
-              thread('Check that the percentage is between 0 and 100', 'src/features/nested/discount.ts', 7, { hasReply: true }),
+              thread('Check that the percentage is between 0 and 100', 'src/features/nested/discount.ts', 7, { lastAuthor: 'Agent' }),
               thread('Rounding', 'src/features/nested/discount.ts', 1234),
             ],
           }),

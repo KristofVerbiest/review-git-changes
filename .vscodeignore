@@ -8,6 +8,7 @@
 !media/**/*.css
 !media/**/*.js
 !media/icon.png
+!media/author-*.svg
 !out/**/*.js
 !node_modules/jsonc-parser/package.json
 !node_modules/jsonc-parser/LICENSE.md

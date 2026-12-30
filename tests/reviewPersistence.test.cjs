@@ -399,7 +399,7 @@ test('a reply that an agent writes in the file appears in the open diff', async 
   await view.waitFor(() => thread.comments.length === 2, 'the reply is shown');
   assert.deepEqual(bodies(thread), ['Why?', 'Because `gamma`.']);
   assert.equal(view.shown.comments.review.text, '1 comment');
-  assert.equal(view.files()[0].threads[0].hasReply, true);
+  assert.equal(view.files()[0].threads[0].lastAuthor, 'Agent');
   assert.equal(thread.comments[1].author.name, 'Agent');
 
   await view.comments.addComment({ thread, text: 'Fine' });
@@ -447,7 +447,7 @@ test('an agent that only gets the path of the folder can write the first comment
   await view.comments.addComment({ thread, text: 'No' });
   assert.deepEqual(bodies(thread), ['Is this a *problem*?', 'No']);
   writeReply(view, root, 'a.txt-2.md', 'Fine');
-  await view.waitFor(() => view.files()[0].threads[0].hasReply, 'the reply is noticed');
+  await view.waitFor(() => view.files()[0].threads[0].lastAuthor === 'Agent', 'the reply is noticed');
   assert.deepEqual(view.errors, []);
 });
 

@@ -78,6 +78,7 @@ async function openView(t, root, context = createContext()) {
       },
       dispose() {},
     },
+    context.extensionUri,
     () => provider.refreshComments(),
   );
   const documents = new ReviewDocuments(comments, commentFiles, (target) => provider.loadReview(target));

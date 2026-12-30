@@ -73,7 +73,8 @@ change files there can answer it, in VS Code or in a terminal.
 2. Paste it in the chat with your agent, and say what to do. For example:
    *Respond to these comments, and fix the issues:* `.review-git-changes/comments/`
 
-The reply appears below your comment, and the comment gets another icon in the view.
+The reply appears below your comment, and the icon of the comment in the view shows
+who wrote last: you or the agent.
 
 <img src="docs/images/agent-reply.png" alt="A comment in the diff, with the reply of an agent" width="514">
 

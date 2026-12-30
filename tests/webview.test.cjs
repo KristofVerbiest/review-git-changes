@@ -768,11 +768,11 @@ test('names the comment files that cannot be read, and opens them', (t) => {
 });
 
 const thread = (id, properties) =>
-  ({ id, title: `About ${id}`, path: 'a.txt', line: 3, resolved: false, outdated: false, hasReply: false, ...properties });
+  ({ id, title: `About ${id}`, path: 'a.txt', line: 3, resolved: false, outdated: false, lastAuthor: 'You', ...properties });
 const threadRow = (id) => `.thread-row[data-thread-id="${id}"]`;
 
 /** Shows two files with comments, one in a closed folder, and a comment on another file. */
-function openThreads(t, threads = [thread('one', { hasReply: true }), thread('done', { resolved: true })]) {
+function openThreads(t, threads = [thread('one', { lastAuthor: 'Agent' }), thread('done', { resolved: true })]) {
   const page = openPage(t, { collapsedKeys: ['directory:src'] });
   const show = (first) => page.receive({
     type: 'nodes',
@@ -792,8 +792,10 @@ test('shows each comment below its file, and those on other files at the end', (
   assert.deepEqual(rows, ['a.txt', 'About one', 'About done', 'b.txt', 'About two', 'About three']);
   assert.equal(page.document.querySelector(`${threadRow('one')} .thread-place`), null);
   assert.equal(page.find(`#other-threads ${threadRow('three')} .thread-place`).textContent, 'c.txt:3');
-  assert.equal(page.find(`${threadRow('three')} .thread`).title, 'About three\nlib/c.txt:3\nOutdated');
-  assert.equal(page.find(`${threadRow('one')} .thread`).title, 'About one\na.txt:3\nAgent replied');
+  assert.equal(page.find(`${threadRow('three')} .thread`).title, 'About three\nlib/c.txt:3\nLast comment: You, Outdated');
+  assert.equal(page.find(`${threadRow('one')} .thread`).title, 'About one\na.txt:3\nLast comment: Agent');
+  const author = (id) => page.document.querySelector(`${threadRow(id)} .author-icon`)?.dataset.author;
+  assert.deepEqual(['one', 'two', 'done'].map(author), ['Agent', 'You', undefined]);
   assert.ok(page.find(`${threadRow('done')} .thread .codicon-check`));
 });
 

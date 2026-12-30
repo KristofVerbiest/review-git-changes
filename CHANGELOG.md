@@ -13,6 +13,7 @@ Versions with an odd second number, such as 0.5.2, are pre-releases.
 - Mark a comment as resolved, in the view or in the diff. Its file says so too, so that an agent can skip it.
 - Go to the next or previous comment that is not resolved, with the arrows above the changed files.
 - A comment of an agent can have any title, which is shown in the view.
+- You and the agent have your own icons, in the diff and in the view.
 
 ### Changed
 
@@ -27,7 +28,7 @@ Versions with an odd second number, such as 0.5.2, are pre-releases.
 - Comments that you wrote with an earlier version are no longer shown. Their files stay in
   `.review-git-changes/comments/`.
 - The count of comments on other branches.
-- The count of answered comments. A comment with a reply of an agent has another icon instead.
+- The count of answered comments. The icon of each comment shows who wrote last instead.
 - The link from the number of comments to the **Comments** panel.
 
 ## 0.5.6 (pre-release) - 2026-12-28

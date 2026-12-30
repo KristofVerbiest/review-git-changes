@@ -422,7 +422,7 @@ function createThreadRows(threads, depth, showFile) {
  * @param {number} depth
  * @param {boolean} showFile
  */
-function createThreadRow({ id, title, path, line, resolved, outdated, hasReply }, depth, showFile) {
+function createThreadRow({ id, title, path, line, resolved, outdated, lastAuthor }, depth, showFile) {
   const row = document.createElement('div');
   row.className = 'thread-row';
   row.dataset.threadId = id;
@@ -436,11 +436,12 @@ function createThreadRow({ id, title, path, line, resolved, outdated, hasReply }
   const button = document.createElement('button');
   button.className = 'thread';
   button.type = 'button';
-  const states = [resolved && 'Resolved', hasReply && 'Agent replied', outdated && 'Outdated'].filter(Boolean);
+  const states = [resolved && 'Resolved', 'Last comment: ' + lastAuthor, outdated && 'Outdated'].filter(Boolean);
   button.title = [title, path + ':' + line, states.join(', ')].filter(Boolean).join('\n');
   button.setAttribute('aria-label', ['Comment: ' + title, showFile && path, 'line ' + line, ...states].filter(Boolean).join(', '));
   const icon = document.createElement('span');
-  icon.className = 'codicon codicon-' + (resolved ? 'check' : hasReply ? 'comment-discussion' : 'comment');
+  icon.className = resolved ? 'codicon codicon-check' : 'author-icon';
+  icon.dataset.author = lastAuthor;
   icon.setAttribute('aria-hidden', 'true');
   const label = document.createElement('span');
   label.className = 'thread-title';

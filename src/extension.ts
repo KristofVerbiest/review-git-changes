@@ -31,6 +31,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const comments = new ReviewCommentController(
     commentFiles,
     nativeCommentController,
+    context.extensionUri,
     () => provider.refreshComments(),
   );
   const documents = new ReviewDocuments(

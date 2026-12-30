@@ -39,10 +39,9 @@ test('lists a thread once when its file has staged and unstaged changes', () => 
 
 test('a reply of an agent is not the same as resolved', () => {
   const row = (changes) => toThreadRow(place(thread('a', 'a.txt', changes), 4));
-  assert.deepEqual(row({}), { id: 'a', title: 'Why?', path: 'a.txt', line: 5, resolved: false, outdated: false, hasReply: false });
-  assert.deepEqual([row({ comments: [you, agent] }).hasReply, row({ comments: [you, agent] }).resolved], [true, false]);
-  assert.equal(row({ comments: [agent] }).hasReply, false, 'an agent started it');
-  assert.equal(row({ comments: [you, agent, you] }).hasReply, false);
+  assert.deepEqual(row({}), { id: 'a', title: 'Why?', path: 'a.txt', line: 5, resolved: false, outdated: false, lastAuthor: 'You' });
+  assert.deepEqual([row({ comments: [you, agent] }).lastAuthor, row({ comments: [you, agent] }).resolved], ['Agent', false]);
+  assert.equal(row({ comments: [you, agent, you] }).lastAuthor, 'You');
   assert.equal(row({ title: 'Quantity', resolved: true }).title, 'Quantity');
   assert.equal(row({ resolved: true }).resolved, true);
 });

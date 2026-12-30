@@ -79,6 +79,11 @@ const tests = {
       ${comments}.length === 2 && ${comments}[1].querySelectorAll('.comment-body li').length === 2
         && ${comments}[1].querySelector('.comment-body code')?.textContent === 'this'`));
 
+    // Both authors have their own icon, which is loaded in the diff and in the view.
+    await waitFor('the icons are shown', () => user('evaluateInWindow', `[...document.querySelectorAll('.review-widget .review-comment img.avatar')]
+      .map((image) => image.naturalWidth > 0 && image.src.match(/author-(\\w+)/)?.[1]).join() === 'you,agent'`));
+    await waitFor('the view shows who wrote last', () => user('evaluateInView', `${threadRow}.querySelector('.author-icon').dataset.author === 'Agent'`));
+
     // Clicking it would replace what the user has on the clipboard.
     await waitFor('the path can be copied', () => user('evaluateInWindow', `Boolean(document.querySelector('.review-widget .head .codicon-link'))`));
 

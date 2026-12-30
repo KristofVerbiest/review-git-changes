@@ -36,6 +36,8 @@ test('the package has the files of the view', async () => {
   const viewFiles = [
     'media/review.js',
     'media/review.css',
+    'media/author-you.svg',
+    'media/author-agent.svg',
     'node_modules/@vscode/codicons/dist/codicon.css',
     'node_modules/@vscode/codicons/dist/codicon.ttf',
   ];

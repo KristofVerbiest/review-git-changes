@@ -1,4 +1,4 @@
-import { getEndLine, getTitle, type CommentThread } from '../core/commentFile';
+import { getEndLine, getTitle, type CommentAuthor, type CommentThread } from '../core/commentFile';
 import type { FileChange } from '../git/comparison';
 import type { ThreadPlacement } from './threadPlacement';
 
@@ -11,8 +11,8 @@ export interface ThreadRow {
   readonly line: number;
   readonly resolved: boolean;
   readonly outdated: boolean;
-  /** True when an agent wrote last in a thread where the user wrote too. */
-  readonly hasReply: boolean;
+  /** Who wrote last. */
+  readonly lastAuthor: CommentAuthor;
 }
 
 export interface ThreadList {
@@ -71,7 +71,7 @@ export function toThreadRow({ thread, startLine, outdated }: ThreadPlacement): T
     line: startLine + 1,
     resolved: thread.resolved === true,
     outdated,
-    hasReply: comments.at(-1)?.author === 'Agent' && comments.some(({ author }) => author === 'You'),
+    lastAuthor: comments[comments.length - 1].author,
   };
 }
 

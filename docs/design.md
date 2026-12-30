@@ -133,7 +133,7 @@ What the two sides are in each mode:
 | Guide for agents | The `README.md` in the folder with comments. It says how to answer a comment and how to write a new one |
 | Thread anchor | The commented lines and a few lines around them. Stored with the thread, to show it at the right lines after the code changes |
 | Resolved thread | A thread that the user marked as done. Only the user does that, and nothing else changes it, such as a new reply |
-| Thread with a reply | A thread with a comment of the user, whose last comment is from an agent. It gets another icon, but this says nothing about whether it is done |
+| Last author | Who wrote last in a thread: the user or an agent. Its icon in the view shows this, but it says nothing about whether the thread is done |
 | Switch | The review goes to another branch, also because that is checked out. Going between local changes and a review of the same branch is not a switch |
 | Outdated thread | A thread whose commented code is gone. It is shown near the lines that were around it |
 
